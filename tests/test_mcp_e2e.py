@@ -20,7 +20,7 @@ def test_stdio_round_trip(tmp_path):
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "memlayer.server"],
-        env={**os.environ, "MEMLAYER_DB": str(tmp_path / "m.db"), "MEMLAYER_APP": "test-client"},
+        env={**os.environ, "MEMLAYER_DB": str(tmp_path / "m.db"), "MEMLAYER_APP": "test-client", "MEMLAYER_EMBEDDER": "none"},
     )
 
     async def run():

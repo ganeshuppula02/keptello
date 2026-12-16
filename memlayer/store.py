@@ -15,6 +15,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+import numpy as np
+
+from .embed import Embedder
 from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact
 
 SCHEMA = """
@@ -63,6 +66,13 @@ CREATE TABLE IF NOT EXISTS recall_log(
   query TEXT NOT NULL,
   returned_ids TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS embeddings(
+  id TEXT PRIMARY KEY,           -- ep_… or fa_…
+  kind TEXT NOT NULL,            -- ep | fa
+  model TEXT NOT NULL,
+  vec BLOB NOT NULL              -- float32, L2-normalised
+);
+CREATE INDEX IF NOT EXISTS emb_kind ON embeddings(kind, model);
 CREATE TABLE IF NOT EXISTS deletion_receipts(
   id TEXT PRIMARY KEY,
   at TEXT NOT NULL,
@@ -117,8 +127,11 @@ def _sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
+RRF_K = 60  # reciprocal rank fusion constant
+
+
 class MemoryStore:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, embedder: Embedder | None = None, min_similarity: float | None = None):
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
@@ -129,6 +142,16 @@ class MemoryStore:
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript(SCHEMA)
         self.db.commit()
+        self.embedder = embedder
+        self.min_similarity = (
+            min_similarity if min_similarity is not None else getattr(embedder, "min_similarity", 0.5)
+        )
+        self._vec_cache: dict[str, tuple[list[str], np.ndarray]] = {}
+        self.embed_error: str | None = None
+        if embedder:
+            # Vectors from a different model can't be compared; drop them and re-embed lazily.
+            with self.db:
+                self.db.execute("DELETE FROM embeddings WHERE model<>?", (embedder.name,))
 
     # ------------------------------------------------------------------ write
 
@@ -159,6 +182,7 @@ class MemoryStore:
             )
             self.db.execute("INSERT INTO episodes_fts(id, content) VALUES(?,?)", (ep, clean))
             results = [self._add_fact(f, origin, scope, ep, occurred, flagged) for f in facts]
+        self._embed_pending()
         out: dict[str, Any] = {"episode_id": ep, "scope": scope, "facts": results}
         if kinds:
             out["redacted"] = kinds
@@ -257,9 +281,10 @@ class MemoryStore:
         facts: list[dict[str, Any]] = []
         evidence: list[dict[str, Any]] = []
 
-        if q:
-            facts = self._search_facts(q, scope_n, as_of_iso, include_untrusted, limit)
-            evidence = self._search_episodes(q, scope_n, as_of_iso, include_untrusted, limit)
+        qvec = self._query_vector(query)
+        if q or qvec is not None:
+            facts = self._search_facts(q, qvec, scope_n, as_of_iso, include_untrusted, limit)
+            evidence = self._search_episodes(q, qvec, scope_n, as_of_iso, include_untrusted, limit)
             # The message each fact came from is evidence too, even if it shares no words with the query.
             seen = {e["episode_id"] for e in evidence}
             for f in facts:
@@ -291,35 +316,58 @@ class MemoryStore:
                 "INSERT INTO recall_log VALUES(?,?,?,?,?)", (_id("rc"), now_iso(), client_app, query, json.dumps(ids))
             )
         out: dict[str, Any] = {"facts": kept_f, "evidence": kept_e, "approx_tokens": used // 4}
+        out["search"] = "keyword + meaning" if qvec is not None else "keyword only"
+        if self.embedder and qvec is None and self.embed_error:
+            out["search_note"] = f"Meaning search unavailable: {self.embed_error}"
         if as_of_iso:
             out["as_of"] = as_of_iso
         if not kept_f and not kept_e:
             out["note"] = "No matching memories."
         return out
 
-    def _search_facts(self, q, scope, as_of, include_untrusted, limit):
-        statuses = ["active"]
-        if as_of:
-            statuses.append("superseded")
-        if include_untrusted:
-            statuses.append("proposed")
-        sql = (
-            "SELECT f.*, bm25(facts_fts) AS rank FROM facts_fts JOIN facts f ON f.id=facts_fts.id "
-            f"WHERE facts_fts MATCH ? AND f.status IN ({','.join('?' * len(statuses))})"
-        )
-        args: list[Any] = [q, *statuses]
+    # ---------------------------------------------------------------- search
+
+    def _search_facts(self, q, qvec, scope, as_of, include_untrusted, limit):
+        statuses = ["active"] + (["superseded"] if as_of else []) + (["proposed"] if include_untrusted else [])
+        where = f"f.status IN ({','.join('?' * len(statuses))})"
+        args: list[Any] = list(statuses)
         if scope:
-            sql += " AND f.scope=?"
+            where += " AND f.scope=?"
             args.append(scope)
         if as_of:
-            sql += " AND f.valid_from<=? AND (f.valid_to IS NULL OR f.valid_to>?)"
+            where += " AND f.valid_from<=? AND (f.valid_to IS NULL OR f.valid_to>?)"
             args += [as_of, as_of]
-        sql += " ORDER BY rank LIMIT ?"
-        args.append(limit * 3)
-        rows = self.db.execute(sql, args).fetchall()
+        n = limit * 4
+        kw = []
+        if q:
+            kw = [
+                r[0]
+                for r in self.db.execute(
+                    f"SELECT f.id FROM facts_fts JOIN facts f ON f.id=facts_fts.id WHERE facts_fts MATCH ? AND {where} "
+                    "ORDER BY bm25(facts_fts) LIMIT ?",
+                    [q, *args, n],
+                )
+            ]
+        vec = self._vector_hits("fa", qvec, f"SELECT f.id FROM facts f WHERE {where} AND f.id IN", args, n)
+        # Short facts embed poorly ("user allergy peanuts"); a fact also matches when its source message does.
+        src_hits = self._vector_hits("ep", qvec, "SELECT e.id FROM episodes e WHERE e.id IN", [], n)
+        if src_hits:
+            via = {
+                r[0]: r[1]
+                for r in self.db.execute(
+                    f"SELECT f.id, f.source_episode_id FROM facts f WHERE {where} AND f.source_episode_id IN "
+                    f"({','.join('?' * len(src_hits))})",
+                    [*args, *src_hits],
+                )
+            }
+            order = {e: i for i, e in enumerate(src_hits)}
+            seen = set(vec)
+            vec += sorted((f for f in via if f not in seen), key=lambda f: order[via[f]])
+        fused = self._fuse(kw, vec)
         scored = []
-        for r in rows:
-            score = -r["rank"] * self._recency(r["valid_from"]) * (0.5 + TRUST_RANK[r["origin"]] / 6)
+        for fid, (base, how) in fused.items():
+            r = self.db.execute("SELECT * FROM facts WHERE id=?", (fid,)).fetchone()
+            score = base * self._recency(r["valid_from"]) * (0.5 + TRUST_RANK[r["origin"]] / 6)
             score *= 1 + 0.1 * math.log1p(r["confirmations"])
             item = {
                 "fact_id": r["id"],
@@ -328,6 +376,7 @@ class MemoryStore:
                 "scope": r["scope"],
                 "origin": r["origin"],
                 "source": self._citation(r["source_episode_id"]),
+                "matched_by": how,
                 "_score": score,
             }
             if r["status"] != "active":
@@ -344,25 +393,127 @@ class MemoryStore:
             s.pop("_score")
         return scored[:limit]
 
-    def _search_episodes(self, q, scope, as_of, include_untrusted, limit):
-        sql = (
-            "SELECT e.*, bm25(episodes_fts) AS rank, snippet(episodes_fts, 1, '', '', ' … ', 48) AS snip "
-            "FROM episodes_fts JOIN episodes e ON e.id=episodes_fts.id WHERE episodes_fts MATCH ?"
-        )
-        args: list[Any] = [q]
+    def _search_episodes(self, q, qvec, scope, as_of, include_untrusted, limit):
+        where, args = "1=1", []
         if not include_untrusted:
-            sql += " AND e.flagged=0 AND e.origin IN ('user','assistant')"
+            where += " AND e.flagged=0 AND e.origin IN ('user','assistant')"
         if scope:
-            sql += " AND e.scope=?"
+            where += " AND e.scope=?"
             args.append(scope)
         if as_of:
-            sql += " AND e.occurred_at<=?"
+            where += " AND e.occurred_at<=?"
             args.append(as_of)
-        sql += " ORDER BY rank LIMIT ?"
-        args.append(limit * 3)
-        rows = self.db.execute(sql, args).fetchall()
-        scored = sorted(rows, key=lambda r: -r["rank"] * self._recency(r["occurred_at"]), reverse=True)
-        return [self._episode_item(r, r["snip"]) for r in scored[:limit]]
+        n = limit * 4
+        kw, snips = [], {}
+        if q:
+            for r in self.db.execute(
+                "SELECT e.id, snippet(episodes_fts, 1, '', '', ' … ', 48) FROM episodes_fts JOIN episodes e "
+                f"ON e.id=episodes_fts.id WHERE episodes_fts MATCH ? AND {where} ORDER BY bm25(episodes_fts) LIMIT ?",
+                [q, *args, n],
+            ):
+                kw.append(r[0])
+                snips[r[0]] = r[1]
+        vec = self._vector_hits("ep", qvec, f"SELECT e.id FROM episodes e WHERE {where} AND e.id IN", args, n)
+        fused = self._fuse(kw, vec)
+        rows = []
+        for eid, (base, how) in fused.items():
+            r = self.db.execute("SELECT * FROM episodes WHERE id=?", (eid,)).fetchone()
+            item = self._episode_item(r, snips.get(eid))
+            item["matched_by"] = how
+            rows.append((base * self._recency(r["occurred_at"]), item))
+        rows.sort(key=lambda x: x[0], reverse=True)
+        return [item for _, item in rows[:limit]]
+
+    @staticmethod
+    def _fuse(keyword: list[str], meaning: list[str]) -> dict[str, tuple[float, str]]:
+        """Reciprocal rank fusion: items ranked high by either method, or found by both, come first."""
+        out: dict[str, list] = {}
+        for label, ranked in (("keyword", keyword), ("meaning", meaning)):
+            for pos, i in enumerate(ranked):
+                e = out.setdefault(i, [0.0, []])
+                e[0] += 1 / (RRF_K + pos + 1)
+                e[1].append(label)
+        return {i: (s, "+".join(how)) for i, (s, how) in out.items()}
+
+    # ------------------------------------------------------------- vectors
+
+    def _query_vector(self, query: str) -> np.ndarray | None:
+        if not self.embedder:
+            return None
+        try:
+            self._embed_pending()
+            v = self.embedder.embed([query], "query")[0]
+            self.embed_error = None
+            return v
+        except Exception as e:  # network down, model missing: fall back to keywords
+            self.embed_error = f"{type(e).__name__}: {e}"[:200]
+            return None
+
+    def _vectors(self, kind: str) -> tuple[list[str], np.ndarray]:
+        if kind not in self._vec_cache:
+            rows = self.db.execute(
+                "SELECT id, vec FROM embeddings WHERE kind=? AND model=?", (kind, self.embedder.name)
+            ).fetchall()
+            ids = [r[0] for r in rows]
+            mat = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in rows]) if rows else np.zeros((0, 1), np.float32)
+            self._vec_cache[kind] = (ids, mat)
+        return self._vec_cache[kind]
+
+    def _vector_hits(self, kind: str, qvec, filter_sql: str, filter_args: list, n: int) -> list[str]:
+        if qvec is None:
+            return []
+        ids, mat = self._vectors(kind)
+        if not ids:
+            return []
+        sims = mat @ qvec.astype(np.float32)
+        order = np.argsort(-sims)[: n * 4]
+        cand = [ids[i] for i in order if sims[i] >= self.min_similarity]
+        if not cand:
+            return []
+        allowed: set[str] = set()
+        for i in range(0, len(cand), 500):
+            chunk = cand[i : i + 500]
+            allowed |= {
+                r[0]
+                for r in self.db.execute(f"{filter_sql} ({','.join('?' * len(chunk))})", [*filter_args, *chunk])
+            }
+        return [c for c in cand if c in allowed][:n]
+
+    def _embed_pending(self, max_items: int = 512) -> int:
+        """Embed messages and facts that have no vector yet. Failures leave them for next time."""
+        if not self.embedder:
+            return 0
+        model = self.embedder.name
+        todo = self.db.execute(
+            "SELECT id, 'ep', content FROM episodes WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) "
+            "UNION ALL SELECT id, 'fa', subject||' '||predicate||' '||value FROM facts "
+            "WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) LIMIT ?",
+            (model, model, max_items),
+        ).fetchall()
+        if not todo:
+            return 0
+        try:
+            vecs = self.embedder.embed([r[2] for r in todo], "document")
+        except Exception as e:
+            self.embed_error = f"{type(e).__name__}: {e}"[:200]
+            return 0
+        with self.db:
+            self.db.executemany(
+                "INSERT OR REPLACE INTO embeddings VALUES(?,?,?,?)",
+                [(r[0], r[1], model, v.astype(np.float32).tobytes()) for r, v in zip(todo, vecs)],
+            )
+        self._vec_cache.clear()
+        return len(todo)
+
+    def reindex(self) -> dict[str, Any]:
+        """Embed everything that is missing a vector (after enabling meaning search or changing model)."""
+        total = 0
+        while n := self._embed_pending():
+            total += n
+        out = {"embedded": total, "model": self.embedder.name if self.embedder else None}
+        if self.embed_error:
+            out["error"] = self.embed_error
+        return out
 
     @staticmethod
     def _episode_item(r: sqlite3.Row, snip: str | None) -> dict[str, Any]:
@@ -470,6 +621,8 @@ class MemoryStore:
             "facts_active": c("SELECT count(*) FROM facts WHERE status='active'"),
             "facts_history": c("SELECT count(*) FROM facts WHERE status IN ('superseded','retracted')"),
             "awaiting_review": c("SELECT count(*) FROM facts WHERE status='proposed'"),
+            "vectors": c("SELECT count(*) FROM embeddings"),
+            "search": f"keyword + meaning ({self.embedder.name})" if self.embedder else "keyword only",
             "scopes": [r[0] for r in self.db.execute("SELECT DISTINCT scope FROM episodes ORDER BY 1")],
             "db_path": self.path,
         }
@@ -507,6 +660,7 @@ class MemoryStore:
             )
             if f["status"] == "proposed":
                 self.db.execute("UPDATE facts SET status='retracted', valid_to=? WHERE id=?", (at, fact_id))
+        self._embed_pending()
         res["corrected_from"] = f["value"]
         res["previously_active"] = [r["id"] for r in active]
         return res
@@ -521,6 +675,7 @@ class MemoryStore:
         with self.db:
             self.db.execute("DELETE FROM facts WHERE id=?", (fact_id,))
             self.db.execute("DELETE FROM facts_fts WHERE id=?", (fact_id,))
+            self.db.execute("DELETE FROM embeddings WHERE id=?", (fact_id,))
             res = self._add_fact(
                 {"subject": f["subject"], "predicate": f["predicate"], "value": f["value"], "exclusive": bool(f["exclusive"])},
                 "user",
@@ -530,6 +685,8 @@ class MemoryStore:
                 False,
                 note=f"approved by user (originally from {f['origin']})",
             )
+        self._vec_cache.clear()
+        self._embed_pending()
         return res
 
     # ------------------------------------------------------------------ forget
@@ -594,9 +751,11 @@ class MemoryStore:
             for e in eps:
                 self.db.execute("DELETE FROM episodes WHERE id=?", (e["id"],))
                 self.db.execute("DELETE FROM episodes_fts WHERE id=?", (e["id"],))
+                self.db.execute("DELETE FROM embeddings WHERE id=?", (e["id"],))
             for f in fas:
                 self.db.execute("DELETE FROM facts WHERE id=?", (f["id"],))
                 self.db.execute("DELETE FROM facts_fts WHERE id=?", (f["id"],))
+                self.db.execute("DELETE FROM embeddings WHERE id=?", (f["id"],))
                 # Re-link the timeline around the deleted fact.
                 self.db.execute("UPDATE facts SET supersedes=NULL WHERE supersedes=?", (f["id"],))
                 self.db.execute("UPDATE facts SET superseded_by=NULL WHERE superseded_by=?", (f["id"],))
@@ -621,6 +780,7 @@ class MemoryStore:
             self.db.execute(
                 "INSERT INTO deletion_receipts VALUES(?,?,?,?)", (rid, now_iso(), reason, json.dumps(deleted))
             )
+        self._vec_cache.clear()
         self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return {
             "receipt_id": rid,

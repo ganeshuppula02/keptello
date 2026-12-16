@@ -13,6 +13,8 @@ One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP clien
 - **Secrets never stored.** API keys, passwords, tokens and card numbers are redacted before writing.
 - **Deletion you can prove.** `forget` previews first, then removes the text, derived facts, search
   index entries and related audit rows, overwrites freed disk pages, and returns a hash-only receipt.
+- **Search by meaning.** "What vehicle do I have?" finds "I drive a Tesla", with no shared words.
+  Keyword and meaning results are combined, and runs on your device by default.
 - **Readable and yours.** An inbox of what was learned, an audit log of which app recalled what, and a
   one-call JSON export. Everything lives in one local SQLite file.
 
@@ -21,9 +23,12 @@ One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP clien
 Requires Python 3.11+.
 
 ```bash
-cd memory-layer
-uv venv && uv pip install -e ".[dev]"
+cd memlayer
+uv venv && uv pip install -e ".[local,dev]"
 ```
+
+The `local` extra adds on-device search by meaning (fastembed, about 70 MB model downloaded once from
+Hugging Face). Leave it out for keyword search only.
 
 Run the tests:
 
@@ -60,6 +65,9 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `MEMLAYER_DB` | `~/.memlayer/memory.db` | Where memory is stored |
 | `MEMLAYER_APP` | `unknown` | Name of the app, shown in citations and the audit log |
 | `MEMLAYER_SCOPE` | `personal` | Default memory space |
+| `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
+| `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
+| `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.64 Gemini | Meaning-only matches below this are treated as unrelated |
 
 ## Tools
 
@@ -80,8 +88,15 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 ```
 app ──remember──▶ redact secrets ─▶ tag origin / injection check ─▶ raw log (episodes)
                                                                └─▶ fact timeline (valid_from / valid_to)
-app ◀──recall──── budget + cite ◀─ rank: BM25 × recency × trust ◀─ full-text search (SQLite FTS5)
+app ◀──recall──── budget + cite ◀─ fuse (RRF) × recency × trust ◀─ keyword search (SQLite FTS5)
+                                                                └─ meaning search (embeddings)
 ```
+
+- **Search by meaning.** Every message and fact gets a vector. Recall runs keyword and meaning search, then
+  merges them with reciprocal rank fusion, so items found by both rank first. Each result says how it
+  matched (`keyword`, `meaning`, or both). A fact also matches when its source message does, because short
+  facts like "user allergy peanuts" embed poorly. If the embedder is down, recall falls back to keywords
+  and says so. Memories saved before meaning search was on are embedded on the next recall.
 
 - `episodes` is the raw evidence log. `facts` is the timeline: a new value for an exclusive fact closes
   the old one (`valid_to`) instead of deleting it.
@@ -91,7 +106,8 @@ app ◀──recall──── budget + cite ◀─ rank: BM25 × recency × tr
 
 ## Roadmap
 
-- [ ] Vector search alongside keyword search (local embeddings), for recall by meaning
+- [x] Search by meaning alongside keyword search (local by default, Gemini opt-in)
+- [ ] Split long messages into chunks before embedding; approximate-nearest-neighbour index past ~100k memories
 - [ ] Nightly cleanup: merge near-duplicates, fade unused facts, build summaries per project
 - [ ] Streamable HTTP mode with auth, for sync across devices
 - [ ] Encryption at rest (SQLCipher)

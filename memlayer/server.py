@@ -10,6 +10,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
+from . import embed
 from .store import MemoryStore
 
 DB_PATH = os.environ.get("MEMLAYER_DB", str(Path.home() / ".memlayer" / "memory.db"))
@@ -43,7 +44,8 @@ _store: MemoryStore | None = None
 def store() -> MemoryStore:
     global _store
     if _store is None:
-        _store = MemoryStore(DB_PATH)
+        ms = os.environ.get("MEMLAYER_MIN_SIMILARITY")
+        _store = MemoryStore(DB_PATH, embedder=embed.from_env(), min_similarity=float(ms) if ms else None)
     return _store
 
 
