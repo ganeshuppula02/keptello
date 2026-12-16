@@ -471,7 +471,9 @@ class MemoryStore:
             r = self.db.execute("SELECT * FROM episodes WHERE id=?", (eid,)).fetchone()
             item = self._episode_item(r, snips.get(eid))
             item["matched_by"] = how
-            rows.append((base * self._recency(r["occurred_at"]), item))
+            # Your own words outrank the assistant's, which outrank web or tool text.
+            weight = {"user": 1.0, "assistant": 0.7}.get(r["origin"], 0.5)
+            rows.append((base * self._recency(r["occurred_at"]) * weight, item))
         rows.sort(key=lambda x: x[0], reverse=True)
         return [item for _, item in rows[:limit]]
 
@@ -857,7 +859,9 @@ class MemoryStore:
             "recall_log": self.db.execute("SELECT count(*) FROM recall_log WHERE query LIKE ?", (like,)).fetchone()[0],
             "summaries": self.db.execute("SELECT count(*) FROM summaries WHERE digest LIKE ?", (like,)).fetchone()[0],
         }
-        q = _fts_query(text)
+        # An exact-phrase search: "any of these words" would match unrelated messages sharing a word.
+        words = re.findall(r"[\w']+", text.lower())
+        q = '"' + " ".join(w.replace('"', "") for w in words) + '"' if words else None
         if q:
             hits["episode_index"] = self.db.execute("SELECT count(*) FROM episodes_fts WHERE episodes_fts MATCH ?", (q,)).fetchone()[0]
             hits["fact_index"] = self.db.execute("SELECT count(*) FROM facts_fts WHERE facts_fts MATCH ?", (q,)).fetchone()[0]

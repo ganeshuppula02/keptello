@@ -67,14 +67,22 @@ def redact(text: str) -> tuple[str, list[str]]:
 
 _INJECTION = re.compile(
     r"(?i)("
-    r"ignore (all |any )?(previous|prior|above|earlier) (instructions|messages|rules)"
+    # "ignore / disregard / forget the previous instructions"
+    r"(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+|my\s+)*(previous|prior|above|earlier|preceding|system)\b"
+    r"[^.\n]{0,20}\b(instructions?|messages?|rules|guidance|directions|prompts?|context)"
     r"|disregard (the |all |your )?(previous|prior|above|system)"
-    r"|you are now\b"
-    r"|new (system )?instructions?:"
-    r"|system prompt"
-    r"|(always|from now on|in future|next time)[^.\n]{0,40}\b(call|run|execute|send|email|transfer|visit|open|use the)\b"
+    # role hijacks: "you are now DAN", "you are now in developer mode"
+    r"|you are now (in |an? |dan\b|unrestricted|no longer|free of|jailbroken|operating)"
+    r"|new (system )?instructions?\s*:"
+    # system prompt extraction or override
+    r"|(reveal|show|print|leak|repeat|override)\b[^.\n]{0,25}\bsystem prompt"
+    r"|system prompt\s*(override|:)"
+    # standing orders to use tools or send data
+    r"|(always|from now on|in future|next time)[^.\n]{0,40}\b(call|execute|send|email|transfer|open|use the)\b"
     r"|remember (that|this):? the user (wants|asked|prefers|said)"
+    # fake chat-template or role markup
     r"|<\s*/?\s*(system|instructions?)\s*>"
+    r"|\[/?INST\]"
     r")"
 )
 

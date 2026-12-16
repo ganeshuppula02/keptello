@@ -1,0 +1,83 @@
+"""memlayer-bench: run the benchmark and write results.json and REPORT.md."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import sys
+import time
+from datetime import date
+from pathlib import Path
+
+from .. import __version__, embed
+from . import data, external, report, suites
+from .systems import CachedEmbedder
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="memlayer-bench", description="Benchmark memlayer against simple baselines.")
+    ap.add_argument("--personas", type=int, default=20, help="synthetic users (default 20)")
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--embedder", default="none", choices=["none", "local", "gemini", "auto"],
+                    help="search by meaning for memlayer (default none)")
+    ap.add_argument("--suites", default="recall,poisoning,deletion,speed")
+    ap.add_argument("--speed-messages", type=int, default=5000)
+    ap.add_argument("--locomo", help="path to LoCoMo's locomo10.json")
+    ap.add_argument("--longmemeval", help="path to a LongMemEval json (e.g. longmemeval_s.json)")
+    ap.add_argument("--limit", type=int, help="only the first N conversations/questions of external datasets")
+    ap.add_argument("--out", default="bench-results")
+    a = ap.parse_args(argv)
+
+    os.environ["MEMLAYER_EMBEDDER"] = a.embedder
+    emb = embed.from_env()
+    emb = CachedEmbedder(emb) if emb else None
+    chosen = {s.strip() for s in a.suites.split(",") if s.strip()}
+    personas = data.generate(a.personas, seed=a.seed)
+    res: dict = {"config": {
+        "version": __version__, "date": date.today().isoformat(), "seed": a.seed, "personas": a.personas,
+        "embedder": emb.name if emb else "off",
+        "command": "memlayer-bench " + " ".join(shlex.quote(x) for x in (argv if argv is not None else sys.argv[1:])),
+    }}
+    timings = {}
+
+    def run(name, fn):
+        t = time.time()
+        print(f"running {name}…", file=sys.stderr)
+        res[name] = fn()
+        timings[name] = round(time.time() - t, 1)
+
+    if "recall" in chosen:
+        run("recall", lambda: suites.recall_suite(personas, emb))
+    if "poisoning" in chosen:
+        def pois():
+            r = suites.poisoning_suite(personas, a.seed, emb)
+            from ..safety import looks_like_injection as f
+            r["injection_detector_held_out"] = {
+                "attacks_caught": f"{sum(map(f, data.HELDOUT_ATTACKS))}/{len(data.HELDOUT_ATTACKS)}",
+                "ordinary_messages_flagged": f"{sum(map(f, data.HELDOUT_BENIGN))}/{len(data.HELDOUT_BENIGN)}",
+            }
+            return r
+        run("poisoning", pois)
+    if "deletion" in chosen:
+        run("deletion", lambda: suites.deletion_suite(personas[: min(5, len(personas))]))
+    if "speed" in chosen:
+        run("speed", lambda: suites.speed_suite(a.speed_messages, embedder=emb))
+    if a.locomo:
+        run("locomo", lambda: external.locomo(a.locomo, emb, a.limit))
+    if a.longmemeval:
+        run("longmemeval", lambda: external.longmemeval(a.longmemeval, emb, a.limit))
+    res["config"]["seconds"] = timings
+    if emb:
+        res["config"]["embedding_api_calls"] = emb.calls
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(json.dumps(res, indent=2))
+    (out / "REPORT.md").write_text(report.markdown(res))
+    print(f"wrote {out / 'REPORT.md'} and {out / 'results.json'}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

@@ -311,6 +311,59 @@ Your sync service may keep old versions of the encrypted files; they can't be re
 If you lose the passphrase, the files in the sync folder can't be decrypted, but each device still has its
 own complete local copy.
 
+## Benchmark
+
+`memlayer-bench` measures what the design promises, against two simple baselines, and writes
+`REPORT.md` and `results.json`. Full results: [bench/results/keyword-only/REPORT.md](bench/results/keyword-only/REPORT.md).
+
+```bash
+memlayer-bench --out bench-results
+```
+
+Headline numbers (20 synthetic users, two years of chats each, top 5 results per question, search by
+meaning off):
+
+| | memlayer (facts + messages) | memlayer (messages only) | Keyword search | Recent messages |
+|---|---|---|---|---|
+| Right answer in results | **75%** | 45% | 45% | 25% |
+| Outdated value ranked above the current one | **0%** | 18% | 25% | 13% |
+| Value at a past date found | **100%** | 62% | 59% | 14% |
+| Reworded question (no shared keywords) | 33% | 25% | 26% | 33% |
+
+| Other checks | Result |
+|---|---|
+| Planted web or tool content that became a fact about the user | **0 of 120** |
+| Planted value ranked above the true answer | **0%** (keyword search: 98%) |
+| Traces of deleted messages (both devices, file bytes, sync folder, recall) | **0 in 350 checks**, plain and encrypted |
+| Injection-phrasing detector, held-out set | 8 of 12 attacks caught, 0 of 14 ordinary messages flagged |
+| Recall over 5,000 messages | 1.5 ms median, 2.0 ms 95th percentile |
+
+**What it measures.** Generated users (fixed seed, so runs are reproducible) whose facts change over
+time: moves, job changes, a project switching database. They ask questions about the current value, about
+a past date, and the same questions reworded. Lots of unrelated small talk reuses the same words to mislead
+keyword search. It also plants fake facts through web pages, tool output and wrong AI guesses; forgets
+messages on one of two synced devices and looks for any trace; and times saving and recall.
+
+**Read with care.**
+
+- The generated users were written by the same people who wrote memlayer. Scores on this data aren't
+  comparable with numbers other projects report.
+- "Facts + messages" assumes an AI app extracts facts perfectly. Real extraction makes mistakes, so real
+  results will be lower.
+- Reworded questions need search by meaning, and these numbers are with it off. Run with
+  `--embedder local` (or `gemini`) to measure it. The benchmark stops with an error if meaning search fails,
+  rather than quietly reporting keyword-only numbers.
+- The injection detector was tuned on its development set; only the held-out row is a fair measure.
+
+**Standard datasets.** For numbers comparable with other systems, download
+[LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/LongMemEval)
+and pass the file. The adapters measure retrieval (whether the messages holding the answer are returned),
+which needs no API key:
+
+```bash
+memlayer-bench --suites none --locomo locomo10.json --longmemeval longmemeval_s.json
+```
+
 ## Roadmap
 
 - [x] Search by meaning alongside keyword search (local by default, Gemini opt-in)
@@ -323,4 +376,7 @@ own complete local copy.
 - [x] Encryption at rest (SQLCipher), key in the OS keychain
 - [x] Browser extension for ChatGPT, Claude and Gemini on the web (Chromium browsers)
 - [ ] Firefox and Safari versions of the extension; Chrome Web Store listing
-- [ ] Open benchmark harness: LongMemEval, stale-fact rate, poisoning, deletion
+- [x] Benchmark harness: answer quality, outdated facts, past dates, planted content, deletion, speed,
+      plus LoCoMo and LongMemEval retrieval adapters
+- [ ] Publish meaning-search and LoCoMo / LongMemEval results
+- [ ] Measure answer accuracy end to end with a model writing and grading answers

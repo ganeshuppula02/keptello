@@ -82,6 +82,22 @@ class GeminiEmbedder:
             raise RuntimeError("MEMLAYER_EMBEDDER=gemini needs GEMINI_API_KEY")
         self.name = f"gemini:{self.model}:{dim}"
 
+    def _post(self, req: urllib.request.Request) -> dict:
+        import time
+
+        attempt = 0
+        while True:
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return json.load(r)
+            except Exception as e:
+                wait = _retry_wait(e, attempt)
+                if wait is None:
+                    raise
+                log.info("Gemini embedding request failed (%s); retrying in %.0fs", e, wait)
+                time.sleep(wait)
+                attempt += 1
+
     def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
         task = "RETRIEVAL_QUERY" if kind == "query" else "RETRIEVAL_DOCUMENT"
         out: list[list[float]] = []
@@ -102,9 +118,25 @@ class GeminiEmbedder:
                 data=json.dumps(body).encode(),
                 headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
             )
-            with urllib.request.urlopen(req, timeout=30) as r:
-                out += [e["values"] for e in json.load(r)["embeddings"]]
+            out += [e["values"] for e in self._post(req)["embeddings"]]
         return _normalise(np.array(out))
+
+
+def _retry_wait(err: Exception, attempt: int) -> float | None:
+    """Seconds to wait before retrying a rate-limited or temporarily failing request, or None to give up."""
+    import urllib.error
+
+    if attempt >= int(os.environ.get("MEMLAYER_EMBED_RETRIES", "5")):
+        return None
+    if isinstance(err, urllib.error.HTTPError):
+        if err.code not in (429, 500, 502, 503, 504):
+            return None
+        after = err.headers.get("Retry-After") if err.headers else None
+        if after and after.isdigit():
+            return min(float(after), 60.0)
+    elif not isinstance(err, (urllib.error.URLError, TimeoutError)):
+        return None
+    return min(2.0 ** attempt, 60.0)
 
 
 def from_env() -> Embedder | None:
