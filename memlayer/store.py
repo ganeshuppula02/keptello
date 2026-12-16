@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS facts(
   exclusive INTEGER NOT NULL DEFAULT 1,
   scope TEXT NOT NULL,
   origin TEXT NOT NULL,
-  status TEXT NOT NULL,          -- active | superseded | retracted | proposed
+  status TEXT NOT NULL,          -- active | superseded | retracted | proposed | merged | expired
   valid_from TEXT NOT NULL,
   valid_to TEXT,
   recorded_at TEXT NOT NULL,
@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS embeddings(
   vec BLOB NOT NULL              -- float32, L2-normalised
 );
 CREATE INDEX IF NOT EXISTS emb_kind ON embeddings(kind, model);
+CREATE TABLE IF NOT EXISTS summaries(
+  scope TEXT PRIMARY KEY,
+  built_at TEXT NOT NULL,
+  digest TEXT NOT NULL            -- JSON
+);
+CREATE TABLE IF NOT EXISTS maintenance_runs(
+  id TEXT PRIMARY KEY,
+  at TEXT NOT NULL,
+  dry_run INTEGER NOT NULL,
+  report TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS deletion_receipts(
   id TEXT PRIMARY KEY,
   at TEXT NOT NULL,
@@ -129,6 +140,15 @@ def _sha(s: str) -> str:
 
 RRF_K = 60  # reciprocal rank fusion constant
 
+# Different ways people and models refer to the user all mean the same subject.
+SUBJECT_ALIASES = {"i", "me", "myself", "the user", "user", "the human", "you (the user)", "my", "mine"}
+
+
+def canonical_subject(s: str) -> str:
+    s = _norm(s)
+    return "user" if s in SUBJECT_ALIASES else s
+
+
 
 class MemoryStore:
     def __init__(self, path: str | Path, embedder: Embedder | None = None, min_similarity: float | None = None):
@@ -141,6 +161,7 @@ class MemoryStore:
         # Overwrite deleted content on disk instead of leaving it in free pages.
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript(SCHEMA)
+        self._migrate()
         self.db.commit()
         self.embedder = embedder
         self.min_similarity = (
@@ -152,6 +173,16 @@ class MemoryStore:
             # Vectors from a different model can't be compared; drop them and re-embed lazily.
             with self.db:
                 self.db.execute("DELETE FROM embeddings WHERE model<>?", (embedder.name,))
+
+    def _migrate(self) -> None:
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(facts)")}
+        for name, ddl in (
+            ("use_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_used", "TEXT"),
+            ("salience", "REAL"),  # 0..1, set by maintenance; NULL until first run
+        ):
+            if name not in cols:
+                self.db.execute(f"ALTER TABLE facts ADD COLUMN {name} {ddl}")
 
     # ------------------------------------------------------------------ write
 
@@ -196,7 +227,7 @@ class MemoryStore:
     def _add_fact(
         self, f: dict[str, Any], origin: str, scope: str, ep: str | None, valid_from: str, flagged: bool, note: str | None = None
     ) -> dict[str, Any]:
-        subject, predicate = _norm(str(f.get("subject", ""))), _norm(str(f.get("predicate", "")))
+        subject, predicate = canonical_subject(str(f.get("subject", ""))), _norm(str(f.get("predicate", "")))
         value = str(f.get("value", "")).strip()
         if not subject or not predicate or not value:
             return {"error": "each fact needs subject, predicate and value", "fact": f}
@@ -295,6 +326,10 @@ class MemoryStore:
                     if e and (include_untrusted or (not e["flagged"] and e["origin"] in ("user", "assistant"))):
                         evidence.append(self._episode_item(e, None))
 
+        # Drop repeated copies of the same message (re-sent or re-imported).
+        seen_text: set[str] = set()
+        evidence = [e for e in evidence if not (_norm(e["excerpt"]) in seen_text or seen_text.add(_norm(e["excerpt"])))]
+
         # Fit to budget: facts first (dense), then evidence.
         used, kept_f, kept_e = 0, [], []
         for item in facts:
@@ -311,7 +346,11 @@ class MemoryStore:
             used += size
 
         ids = [f["fact_id"] for f in kept_f] + [e["episode_id"] for e in kept_e]
+        at = now_iso()
         with self.db:
+            self.db.executemany(
+                "UPDATE facts SET use_count=use_count+1, last_used=? WHERE id=?", [(at, f["fact_id"]) for f in kept_f]
+            )
             self.db.execute(
                 "INSERT INTO recall_log VALUES(?,?,?,?,?)", (_id("rc"), now_iso(), client_app, query, json.dumps(ids))
             )
@@ -369,6 +408,8 @@ class MemoryStore:
             r = self.db.execute("SELECT * FROM facts WHERE id=?", (fid,)).fetchone()
             score = base * self._recency(r["valid_from"]) * (0.5 + TRUST_RANK[r["origin"]] / 6)
             score *= 1 + 0.1 * math.log1p(r["confirmations"])
+            sal = r["salience"] if r["salience"] is not None else 0.6
+            score *= 0.6 + 0.4 * sal  # faded facts rank lower but are never hidden
             item = {
                 "fact_id": r["id"],
                 "text": self._fact_text(r),
@@ -732,6 +773,9 @@ class MemoryStore:
         # Facts derived from deleted episodes go too.
         for ep in list(ep_ids):
             fa_ids |= {r[0] for r in self.db.execute("SELECT id FROM facts WHERE source_episode_id=?", (ep,))}
+        # Duplicates merged into a deleted fact hold the same information.
+        for fid in list(fa_ids):
+            fa_ids |= {r[0] for r in self.db.execute("SELECT id FROM facts WHERE status='merged' AND superseded_by=?", (fid,))}
 
         eps = [self.db.execute("SELECT * FROM episodes WHERE id=?", (i,)).fetchone() for i in sorted(ep_ids)]
         fas = [self.db.execute("SELECT * FROM facts WHERE id=?", (i,)).fetchone() for i in sorted(fa_ids)]
@@ -769,6 +813,9 @@ class MemoryStore:
             for r in self.db.execute("SELECT id, returned_ids FROM recall_log").fetchall():
                 if gone & set(json.loads(r["returned_ids"])):
                     self.db.execute("DELETE FROM recall_log WHERE id=?", (r["id"],))
+            # Summaries may quote deleted facts: drop them for affected scopes; they rebuild on demand.
+            for sc in {e["scope"] for e in eps} | {f["scope"] for f in fas}:
+                self.db.execute("DELETE FROM summaries WHERE scope=?", (sc,))
             # Rewrite FTS index segments so deleted terms are gone from the index.
             self.db.execute("INSERT INTO episodes_fts(episodes_fts) VALUES('optimize')")
             self.db.execute("INSERT INTO facts_fts(facts_fts) VALUES('optimize')")
@@ -797,6 +844,7 @@ class MemoryStore:
             "episodes": self.db.execute("SELECT count(*) FROM episodes WHERE content LIKE ?", (like,)).fetchone()[0],
             "facts": self.db.execute("SELECT count(*) FROM facts WHERE value LIKE ? OR subject LIKE ?", (like, like)).fetchone()[0],
             "recall_log": self.db.execute("SELECT count(*) FROM recall_log WHERE query LIKE ?", (like,)).fetchone()[0],
+            "summaries": self.db.execute("SELECT count(*) FROM summaries WHERE digest LIKE ?", (like,)).fetchone()[0],
         }
         q = _fts_query(text)
         if q:

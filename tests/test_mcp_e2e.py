@@ -26,7 +26,7 @@ def test_stdio_round_trip(tmp_path):
     async def run():
         async with Client(params) as c:
             names = {t.name for t in (await c.list_tools()).tools}
-            assert {"remember", "recall", "forget", "explain", "correct", "memory_inbox", "review"} <= names
+            assert {"remember", "recall", "forget", "explain", "correct", "memory_inbox", "review", "memory_profile", "memory_cleanup"} <= names
 
             r = _data(await c.call_tool("remember", {
                 "content": "For project acme we use pnpm, not npm",
@@ -38,6 +38,12 @@ def test_stdio_round_trip(tmp_path):
             got = _data(await c.call_tool("recall", {"query": "acme package manager"}))
             assert got["facts"][0]["text"] == "project acme package manager pnpm"
             assert got["facts"][0]["source"]["app"] == "test-client"
+
+            # The first recall triggered the automatic daily cleanup, which built the summary.
+            prof = _data(await c.call_tool("memory_profile", {"scope": "acme"}))
+            assert "package manager: pnpm" in prof["text"]
+            rep = _data(await c.call_tool("memory_cleanup", {"dry_run": True}))
+            assert rep["dry_run"] and rep["last_run"]
 
             prev = _data(await c.call_tool("forget", {"query": "pnpm"}))
             assert prev["dry_run"]

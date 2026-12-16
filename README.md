@@ -15,6 +15,8 @@ One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP clien
   index entries and related audit rows, overwrites freed disk pages, and returns a hash-only receipt.
 - **Search by meaning.** "What vehicle do I have?" finds "I drive a Tesla", with no shared words.
   Keyword and meaning results are combined, and it runs on your device by default.
+- **Cleans itself up daily, without losing history.** Duplicates merge, unused facts fade in ranking,
+  stale review items expire, and each project gets a short summary. Nothing is deleted.
 - **Readable and yours.** An inbox of what was learned, an audit log of which app recalled what, and a
   one-call JSON export. Everything lives in one local SQLite file.
 
@@ -67,6 +69,8 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `MEMLAYER_SCOPE` | `personal` | Default memory space |
 | `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
+| `MEMLAYER_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
+| `MEMLAYER_CLEANUP_HOURS` | `24` | How often the automatic cleanup runs |
 | `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.64 Gemini | Meaning-only matches below this are treated as unrelated |
 
 ## Tools
@@ -81,6 +85,8 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `memory_inbox` | What was learned recently; facts awaiting review come first |
 | `review` | Approve or reject a fact held for review |
 | `memory_audit` | Which app recalled what, plus totals |
+| `memory_profile` | Short summary of a memory space: key facts and recent changes. Call at session start |
+| `memory_cleanup` | Run the cleanup now, or preview it with `dry_run` |
 | `export_memory` | Export everything to a JSON file |
 
 ## How it works
@@ -104,11 +110,35 @@ app ◀──recall──── budget + cite ◀─ fuse (RRF) × recency × tr
 - The calling model does the fact extraction (the server tells it how), so the server needs no API key
   and no network.
 
+## Daily cleanup
+
+The cleanup runs by itself on the first tool call after 24 hours have passed, so it needs no setup.
+Each step changes a fact's status, never deletes it, so `explain` still shows the full history:
+
+| Step | What it does |
+|---|---|
+| Unify subjects | "me", "I", "the user" all become `user` (also done on every new fact) |
+| Merge duplicates | The same fact in different words folds into the oldest copy (exact after normalising, or 0.93+ meaning similarity). Never across scopes or subjects |
+| Expire proposals | Facts held for review and not reviewed within 30 days are marked expired |
+| Salience | Scores each fact 0–1 from origin, confirmations, how often it is recalled, and time idle (half-life 120 days). Fading facts rank lower but still appear |
+| Summaries | Builds the `memory_profile` digest per scope: top facts and changes in the last 30 days |
+| Housekeeping | Embeds anything missing, removes orphan vectors, optimises search indexes |
+
+To run it on a schedule outside the server instead, for example from cron at 3:17 every night:
+
+```bash
+17 3 * * * /ABSOLUTE/PATH/memlayer/.venv/bin/memlayer-cleanup --if-due
+```
+
+`memlayer-cleanup --dry-run` prints what would change without changing anything.
+
 ## Roadmap
 
 - [x] Search by meaning alongside keyword search (local by default, Gemini opt-in)
 - [ ] Split long messages into chunks before embedding; approximate-nearest-neighbour index past ~100k memories
-- [ ] Nightly cleanup: merge near-duplicates, fade unused facts, build summaries per project
+- [x] Daily cleanup: merge duplicates, fade unused facts, expire stale proposals, summaries per project
+- [ ] Optional summaries written by an AI model (today's summaries are structured lists of facts)
+- [ ] Merge different wordings of the same relation ("lives in" vs "home city")
 - [ ] Streamable HTTP mode with auth, for sync across devices
 - [ ] Encryption at rest (SQLCipher)
 - [ ] Browser extension for ChatGPT, Claude and Gemini web

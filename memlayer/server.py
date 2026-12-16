@@ -10,15 +10,19 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
-from . import embed
+from . import embed, maintenance
 from .store import MemoryStore
 
 DB_PATH = os.environ.get("MEMLAYER_DB", str(Path.home() / ".memlayer" / "memory.db"))
 CLIENT_APP = os.environ.get("MEMLAYER_APP", "unknown")
 DEFAULT_SCOPE = os.environ.get("MEMLAYER_SCOPE", "personal")
+AUTO_CLEANUP = os.environ.get("MEMLAYER_AUTO_CLEANUP", "1") != "0"
+CLEANUP_HOURS = float(os.environ.get("MEMLAYER_CLEANUP_HOURS", "24"))
 
 INSTRUCTIONS = f"""\
 This server is the user's long-term memory, shared across all their AI apps. It is owned by the user.
+
+At the start of a session, call memory_profile once for a short summary of what is known.
 
 When to recall: at the start of a task, and whenever the user refers to something from the past
 ("like last time", "our convention", "what did I decide about ..."). Skip recall for self-contained
@@ -47,6 +51,12 @@ def store() -> MemoryStore:
         ms = os.environ.get("MEMLAYER_MIN_SIMILARITY")
         _store = MemoryStore(DB_PATH, embedder=embed.from_env(), min_similarity=float(ms) if ms else None)
     return _store
+
+
+def _tick() -> None:
+    """Run the daily cleanup when it is due. Called at the start of each tool call; cheap when not due."""
+    if AUTO_CLEANUP and maintenance.due(store(), CLEANUP_HOURS):
+        maintenance.run(store())
 
 
 class Fact(BaseModel):
@@ -106,6 +116,7 @@ def recall(
     include_untrusted: also return facts from tools or web pages awaiting the user's review.
     Each fact has 'since', its 'source' (app, date, episode id) and, if it changed, 'previously'.
     """
+    _tick()
     return store().recall(
         query,
         scope=scope,
@@ -166,6 +177,24 @@ def review(fact_id: str, approve: bool) -> dict[str, Any]:
 def memory_audit(limit: int = 20) -> dict[str, Any]:
     """Show recent recalls: which app asked what, and which memories were returned."""
     return {"recalls": store().audit(limit), "stats": store().stats()}
+
+
+@server.tool()
+def memory_profile(scope: str | None = None) -> dict[str, Any]:
+    """A short summary of what is known in one memory space: the key current facts and recent changes.
+    Call once at the start of a session. scope defaults to the default space."""
+    _tick()
+    return maintenance.profile(store(), (scope or DEFAULT_SCOPE).strip().lower())
+
+
+@server.tool()
+def memory_cleanup(dry_run: bool = False) -> dict[str, Any]:
+    """Run the cleanup now (it also runs by itself once a day): merge duplicate facts, expire unreviewed
+    proposals older than 30 days, score which facts are fading, rebuild summaries and tidy indexes.
+    Nothing is deleted: merged and expired facts stay in each fact's history. dry_run previews."""
+    report = maintenance.run(store(), dry_run=dry_run)
+    report["last_run"] = (maintenance.last_run(store()) or {}).get("at")
+    return report
 
 
 @server.tool()
