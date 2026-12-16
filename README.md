@@ -14,7 +14,7 @@ One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP clien
 - **Deletion you can prove.** `forget` previews first, then removes the text, derived facts, search
   index entries and related audit rows, overwrites freed disk pages, and returns a hash-only receipt.
 - **Search by meaning.** "What vehicle do I have?" finds "I drive a Tesla", with no shared words.
-  Keyword and meaning results are combined, and runs on your device by default.
+  Keyword and meaning results are combined, and it runs on your device by default.
 - **Readable and yours.** An inbox of what was learned, an audit log of which app recalled what, and a
   one-call JSON export. Everything lives in one local SQLite file.
 
