@@ -17,7 +17,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from . import oplog
+from . import dbcrypt, oplog
 from .embed import Embedder
 from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact
 
@@ -152,13 +152,21 @@ def canonical_subject(s: str) -> str:
 
 
 class MemoryStore:
-    def __init__(self, path: str | Path, embedder: Embedder | None = None, min_similarity: float | None = None):
+    def __init__(
+        self,
+        path: str | Path,
+        embedder: Embedder | None = None,
+        min_similarity: float | None = None,
+        key: str | None | object = "auto",
+    ):
+        """key: "auto" finds the key (key file, env or OS keychain) when the file is encrypted;
+        a string uses that key (a new file is created encrypted); None opens without encryption."""
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
             self.path = str(Path(self.path).expanduser())
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
+        self.db = dbcrypt.connect(self.path, key)
+        self.encrypted = type(self.db).__module__.startswith("sqlcipher3")
         # Overwrite deleted content on disk instead of leaving it in free pages.
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript(SCHEMA)
@@ -665,6 +673,7 @@ class MemoryStore:
             "facts_history": c("SELECT count(*) FROM facts WHERE status IN ('superseded','retracted')"),
             "awaiting_review": c("SELECT count(*) FROM facts WHERE status='proposed'"),
             "vectors": c("SELECT count(*) FROM embeddings"),
+            "encrypted_at_rest": bool(self.encrypted),
             "search": f"keyword + meaning ({self.embedder.name})" if self.embedder else "keyword only",
             "scopes": [r[0] for r in self.db.execute("SELECT DISTINCT scope FROM episodes ORDER BY 1")],
             "db_path": self.path,

@@ -245,7 +245,10 @@ def memory_sync() -> dict[str, Any]:
 def export_memory(path: str | None = None) -> dict[str, Any]:
     """Export all memories (messages, facts with history, deletion receipts) to a JSON file the user owns."""
     p = path or str(Path(DB_PATH).parent / f"export-{datetime.now():%Y%m%d-%H%M%S}.json")
-    return store().export(p)
+    out = store().export(p)
+    if store().encrypted:
+        out["warning"] = "The export file is NOT encrypted. Keep it somewhere safe or delete it after use."
+    return out
 
 
 def main() -> None:

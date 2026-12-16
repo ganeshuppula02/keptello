@@ -19,6 +19,8 @@ One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP clien
   stale review items expire, and each project gets a short summary. Nothing is deleted.
 - **Syncs across your devices, end-to-end encrypted.** Through a folder you already sync (Dropbox,
   iCloud Drive, Google Drive, Syncthing). No server, and the cloud only ever sees ciphertext.
+- **Encrypted at rest.** The whole memory file is encrypted with SQLCipher (AES-256), with the key kept
+  in your OS keychain. Search and everything else work as before.
 - **Readable and yours.** An inbox of what was learned, an audit log of which app recalled what, and a
   one-call JSON export. Everything lives in one local SQLite file.
 
@@ -28,11 +30,11 @@ Requires Python 3.11+.
 
 ```bash
 cd memlayer
-uv venv && uv pip install -e ".[local,sync,dev]"
+uv venv && uv pip install -e ".[local,sync,encrypt,dev]"
 ```
 
 The `local` extra adds on-device search by meaning (fastembed, about 70 MB model downloaded once from
-Hugging Face). Leave it out for keyword search only. The `sync` extra adds encryption for sync.
+Hugging Face). Leave it out for keyword search only. The `sync` extra adds encryption for sync, and `encrypt` adds encryption of the local file.
 
 Run the tests:
 
@@ -73,6 +75,8 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
 | `MEMLAYER_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
 | `MEMLAYER_CLEANUP_HOURS` | `24` | How often the automatic cleanup runs |
+| `MEMLAYER_DB_KEY_FILE` | not set | File holding the memory file's key, if not using the OS keychain |
+| `MEMLAYER_DB_KEY` | not set | The key itself (less safe: visible in app settings) |
 | `MEMLAYER_SYNC_DIR` | not set | A folder synced between your devices; turns sync on |
 | `MEMLAYER_SYNC_PASSPHRASE_FILE` | not set | File holding the sync passphrase (recommended; `chmod 600`) |
 | `MEMLAYER_SYNC_PASSPHRASE` | not set | The passphrase itself, if you prefer an environment variable |
@@ -138,6 +142,44 @@ To run it on a schedule outside the server instead, for example from cron at 3:1
 ```
 
 `memlayer-cleanup --dry-run` prints what would change without changing anything.
+
+## Encrypt the memory file
+
+Close your AI apps first, so nothing is writing to the file, then:
+
+```bash
+memlayer-encrypt encrypt
+```
+
+This creates a random 256-bit key, saves it in your OS keychain (macOS Keychain, Windows Credential
+Manager, or Linux Secret Service), copies everything into an encrypted file, checks that every row
+arrived, overwrites the old unencrypted file with zeros, and swaps in the encrypted one. Apps need no
+new settings: memlayer sees from the file that it is encrypted and fetches the key from the keychain.
+
+No keychain, or running on a server? Save the key to a file instead, and point your apps at it:
+
+```bash
+memlayer-encrypt encrypt --key-file ~/.memlayer/db.key
+```
+
+```json
+"env": { "MEMLAYER_DB_KEY_FILE": "/Users/you/.memlayer/db.key" }
+```
+
+Other commands: `memlayer-encrypt status` (is it encrypted, where is the key, does it work),
+`memlayer-encrypt rekey` (new key, same data) and `memlayer-encrypt decrypt`.
+
+To start encrypted from day one, set `MEMLAYER_DB_KEY_FILE` to a file holding 64 random hex characters
+(`openssl rand -hex 32`) before the first run.
+
+**What is covered:** tables, search indexes, vectors, the change log and the write-ahead log, all
+encrypted. Temporary data stays in memory. Wrong or missing keys give a clear error, never a silent
+empty memory.
+
+**What isn't:** `export_memory` writes plain JSON (the tool warns you). Overwriting the old file can't
+guarantee the old blocks are gone on SSDs or copy-on-write file systems; turn on full-disk encryption
+(FileVault, BitLocker, LUKS) for that. Anyone who can unlock your keychain can read the key. If you lose
+a key file, the memory file can't be opened, but synced devices still hold their own copies.
 
 ## Sync across devices
 
@@ -206,6 +248,6 @@ own complete local copy.
 - [ ] Merge different wordings of the same relation ("lives in" vs "home city")
 - [x] Sync across devices through a synced folder, end-to-end encrypted
 - [ ] Optional hosted sync relay, for people without a synced folder
-- [ ] Encryption at rest (SQLCipher)
+- [x] Encryption at rest (SQLCipher), key in the OS keychain
 - [ ] Browser extension for ChatGPT, Claude and Gemini web
 - [ ] Open benchmark harness: LongMemEval, stale-fact rate, poisoning, deletion
