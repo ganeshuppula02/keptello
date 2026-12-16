@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import atexit
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -10,7 +12,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
-from . import embed, maintenance
+from . import embed, maintenance, sync
 from .store import MemoryStore
 
 DB_PATH = os.environ.get("MEMLAYER_DB", str(Path.home() / ".memlayer" / "memory.db"))
@@ -18,6 +20,7 @@ CLIENT_APP = os.environ.get("MEMLAYER_APP", "unknown")
 DEFAULT_SCOPE = os.environ.get("MEMLAYER_SCOPE", "personal")
 AUTO_CLEANUP = os.environ.get("MEMLAYER_AUTO_CLEANUP", "1") != "0"
 CLEANUP_HOURS = float(os.environ.get("MEMLAYER_CLEANUP_HOURS", "24"))
+SYNC_SECONDS = float(os.environ.get("MEMLAYER_SYNC_SECONDS", "30"))
 
 INSTRUCTIONS = f"""\
 This server is the user's long-term memory, shared across all their AI apps. It is owned by the user.
@@ -43,6 +46,9 @@ Default scope is "{DEFAULT_SCOPE}". Use a project name as scope for project-spec
 
 server = MCPServer(name="memlayer", instructions=INSTRUCTIONS, version="0.1.0")
 _store: MemoryStore | None = None
+_folder: sync.SyncFolder | None = None
+_last_sync = 0.0
+_sync_error: str | None = None
 
 
 def store() -> MemoryStore:
@@ -53,10 +59,36 @@ def store() -> MemoryStore:
     return _store
 
 
+def _sync(force: bool = False) -> dict[str, Any] | None:
+    """Sync with other devices if a sync folder is configured and it has been SYNC_SECONDS since the last time."""
+    global _folder, _last_sync, _sync_error
+    if not os.environ.get("MEMLAYER_SYNC_DIR"):
+        return None
+    if not force and time.monotonic() - _last_sync < SYNC_SECONDS:
+        return None
+    _last_sync = time.monotonic()
+    try:
+        if _folder is None:
+            _folder = sync.from_env(store())
+        report = sync.sync(store(), _folder)
+        _sync_error = None
+        return report
+    except Exception as e:  # never let sync problems break memory itself
+        _sync_error = f"{type(e).__name__}: {e}"[:300]
+        return {"error": _sync_error}
+
+
 def _tick() -> None:
-    """Run the daily cleanup when it is due. Called at the start of each tool call; cheap when not due."""
+    """Called at the start of tool calls: sync when due, then the daily cleanup when due. Cheap when not due."""
+    _sync()
     if AUTO_CLEANUP and maintenance.due(store(), CLEANUP_HOURS):
         maintenance.run(store())
+
+
+@atexit.register
+def _push_on_exit() -> None:
+    if _store is not None:
+        _sync(force=True)
 
 
 class Fact(BaseModel):
@@ -87,6 +119,7 @@ def remember(
     occurred_at: when it was said, if not now (ISO date).
     Secrets such as passwords and API keys are redacted before anything is stored.
     """
+    _tick()
     return store().remember(
         content,
         source_app=CLIENT_APP,
@@ -194,6 +227,17 @@ def memory_cleanup(dry_run: bool = False) -> dict[str, Any]:
     Nothing is deleted: merged and expired facts stay in each fact's history. dry_run previews."""
     report = maintenance.run(store(), dry_run=dry_run)
     report["last_run"] = (maintenance.last_run(store()) or {}).get("at")
+    return report
+
+
+@server.tool()
+def memory_sync() -> dict[str, Any]:
+    """Sync memory with the user's other devices now (it also syncs by itself every 30 seconds of use).
+    Returns what was pulled and pushed and the list of devices. Needs MEMLAYER_SYNC_DIR to be set."""
+    if not os.environ.get("MEMLAYER_SYNC_DIR"):
+        return {"enabled": False, "how": "Set MEMLAYER_SYNC_DIR to a folder synced between devices, and a passphrase. See README."}
+    report = _sync(force=True) or {}
+    report["status"] = sync.status(store())
     return report
 
 

@@ -125,7 +125,7 @@ def _resolve_exclusive_clashes(store: MemoryStore, at: str) -> None:
     for g in groups:
         rows = db.execute(
             "SELECT * FROM facts WHERE status='active' AND exclusive=1 AND scope=? AND subject=? AND predicate=? "
-            "ORDER BY valid_from DESC, recorded_at DESC",
+            "ORDER BY valid_from DESC, recorded_at DESC, id DESC",
             tuple(g),
         ).fetchall()
         keep = rows[0]
@@ -137,6 +137,47 @@ def _resolve_exclusive_clashes(store: MemoryStore, at: str) -> None:
                     "UPDATE facts SET status='superseded', valid_to=?, superseded_by=? WHERE id=?",
                     (keep["valid_from"], keep["id"], r["id"]),
                 )
+
+
+def normalize_timelines(store: MemoryStore, keys: set[tuple[str, str, str]]) -> int:
+    """Rebuild the value history of exclusive facts from their start dates, deterministically.
+
+    Used after merging changes from other devices: each value ends when the next one starts, only the
+    newest is current, and the supersedes links follow that order. Retracted values keep their status
+    but still end their predecessor. Returns the number of facts changed.
+    """
+    db = store.db
+    changed = 0
+    for scope, subject, predicate in sorted(keys):
+        rows = db.execute(
+            "SELECT * FROM facts WHERE scope=? AND subject=? AND predicate=? AND exclusive=1 "
+            "AND status IN ('active','superseded','retracted')",
+            (scope, subject, predicate),
+        ).fetchall()
+        # Same start time (e.g. a correction in the same second): an explicit "replaces" link decides.
+        by_id = {r["id"]: r for r in rows}
+
+        def depth(r) -> int:
+            d, cur, seen = 0, r["supersedes"], {r["id"]}
+            while cur in by_id and cur not in seen:
+                seen.add(cur)
+                d, cur = d + 1, by_id[cur]["supersedes"]
+            return d
+
+        rows.sort(key=lambda r: (r["valid_from"], depth(r), r["recorded_at"], r["id"]))
+        for i, r in enumerate(rows):
+            nxt = rows[i + 1] if i + 1 < len(rows) else None
+            prev = rows[i - 1] if i > 0 else None
+            want = {"supersedes": prev["id"] if prev else None}
+            if r["status"] != "retracted":
+                want["status"] = "superseded" if nxt else "active"
+                want["valid_to"] = nxt["valid_from"] if nxt else None
+                want["superseded_by"] = nxt["id"] if nxt else None
+            diff = {k: v for k, v in want.items() if r[k] != v}
+            if diff:
+                db.execute(f"UPDATE facts SET {', '.join(f'{k}=?' for k in diff)} WHERE id=?", [*diff.values(), r["id"]])
+                changed += 1
+    return changed
 
 
 def _merge_into(store: MemoryStore, dup, keep) -> None:
@@ -163,7 +204,7 @@ def _merge_duplicates(store: MemoryStore, at: str, min_sim: float) -> list[dict[
     for g in groups:
         # Oldest first: the earliest statement is kept, later repeats fold into it.
         rows = db.execute(
-            "SELECT * FROM facts WHERE status='active' AND scope=? AND subject=? AND predicate=? ORDER BY valid_from, rowid",
+            "SELECT * FROM facts WHERE status='active' AND scope=? AND subject=? AND predicate=? ORDER BY valid_from, recorded_at, id",
             tuple(g),
         ).fetchall()
         kept: list[Any] = []

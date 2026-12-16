@@ -17,6 +17,8 @@ One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP clien
   Keyword and meaning results are combined, and it runs on your device by default.
 - **Cleans itself up daily, without losing history.** Duplicates merge, unused facts fade in ranking,
   stale review items expire, and each project gets a short summary. Nothing is deleted.
+- **Syncs across your devices, end-to-end encrypted.** Through a folder you already sync (Dropbox,
+  iCloud Drive, Google Drive, Syncthing). No server, and the cloud only ever sees ciphertext.
 - **Readable and yours.** An inbox of what was learned, an audit log of which app recalled what, and a
   one-call JSON export. Everything lives in one local SQLite file.
 
@@ -26,11 +28,11 @@ Requires Python 3.11+.
 
 ```bash
 cd memlayer
-uv venv && uv pip install -e ".[local,dev]"
+uv venv && uv pip install -e ".[local,sync,dev]"
 ```
 
 The `local` extra adds on-device search by meaning (fastembed, about 70 MB model downloaded once from
-Hugging Face). Leave it out for keyword search only.
+Hugging Face). Leave it out for keyword search only. The `sync` extra adds encryption for sync.
 
 Run the tests:
 
@@ -71,6 +73,10 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
 | `MEMLAYER_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
 | `MEMLAYER_CLEANUP_HOURS` | `24` | How often the automatic cleanup runs |
+| `MEMLAYER_SYNC_DIR` | not set | A folder synced between your devices; turns sync on |
+| `MEMLAYER_SYNC_PASSPHRASE_FILE` | not set | File holding the sync passphrase (recommended; `chmod 600`) |
+| `MEMLAYER_SYNC_PASSPHRASE` | not set | The passphrase itself, if you prefer an environment variable |
+| `MEMLAYER_SYNC_SECONDS` | `30` | Sync at most this often while you use it (and always on exit) |
 | `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.64 Gemini | Meaning-only matches below this are treated as unrelated |
 
 ## Tools
@@ -87,6 +93,7 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `memory_audit` | Which app recalled what, plus totals |
 | `memory_profile` | Short summary of a memory space: key facts and recent changes. Call at session start |
 | `memory_cleanup` | Run the cleanup now, or preview it with `dry_run` |
+| `memory_sync` | Sync with your other devices now, and list them |
 | `export_memory` | Export everything to a JSON file |
 
 ## How it works
@@ -132,6 +139,64 @@ To run it on a schedule outside the server instead, for example from cron at 3:1
 
 `memlayer-cleanup --dry-run` prints what would change without changing anything.
 
+## Sync across devices
+
+Sync uses a folder that your devices already keep in sync. memlayer never talks to a server.
+
+**1. On the first device**, pick a folder and a passphrase:
+
+```bash
+mkdir -p ~/.memlayer && printf '%s' 'your long passphrase' > ~/.memlayer/sync-pass && chmod 600 ~/.memlayer/sync-pass
+```
+
+```bash
+memlayer-sync init --dir ~/Dropbox/memlayer --passphrase-file ~/.memlayer/sync-pass --name laptop
+```
+
+**2. On each other device**, install memlayer, save the same passphrase, then:
+
+```bash
+memlayer-sync --dir ~/Dropbox/memlayer --passphrase-file ~/.memlayer/sync-pass --name desktop
+```
+
+**3. Turn on automatic sync** by adding the folder and passphrase file to each app's MCP config:
+
+```json
+"env": {
+  "MEMLAYER_APP": "cursor",
+  "MEMLAYER_SYNC_DIR": "/Users/you/Dropbox/memlayer",
+  "MEMLAYER_SYNC_PASSPHRASE_FILE": "/Users/you/.memlayer/sync-pass"
+}
+```
+
+The server then syncs at most every 30 seconds while you use it, and when it exits.
+`memlayer-sync status` lists your devices and when each last synced.
+
+**How it works**
+
+- Database triggers record every change this device makes (new memories, corrections, cleanup, deletions)
+  in a change log. Each device writes only its own file, `devices/<id>.log`, so the sync service never
+  has to merge two edits to the same file.
+- Each change is encrypted with AES-256-GCM using a key derived from your passphrase (scrypt). The
+  file name is bound into each line, so lines can't be moved between files. A wrong passphrase is rejected.
+- **Conflicts.** New memories are simply added. When two devices change the same field, the latest change
+  wins. When two devices give the same fact different values while apart ("moved to Goa", "moved to
+  Delhi"), every device rebuilds that fact's history from the dates in the same way, so all devices agree
+  and `as_of` questions still work.
+- **Deletion.** `forget` leaves a tombstone that stops the memory from coming back from an older log.
+  Each device removes the deleted content from its own log file when it next syncs, so once every device
+  has synced, the content is gone from the folder too.
+- **Copied databases.** If you copy `memory.db` to a new computer, both copies start with the same
+  identity. memlayer notices when another computer writes its file, gives itself a new identity and
+  re-logs its memories, so nothing is lost. Better still, install fresh on the new computer and sync.
+- **Not synced:** meaning-search vectors (each device computes its own), usage counts and fading scores,
+  the recall audit log, and deletion receipts.
+
+**Limits.** Each device's file is rewritten when it changes, so very large histories mean larger uploads.
+Your sync service may keep old versions of the encrypted files; they can't be read without your passphrase.
+If you lose the passphrase, the files in the sync folder can't be decrypted, but each device still has its
+own complete local copy.
+
 ## Roadmap
 
 - [x] Search by meaning alongside keyword search (local by default, Gemini opt-in)
@@ -139,7 +204,8 @@ To run it on a schedule outside the server instead, for example from cron at 3:1
 - [x] Daily cleanup: merge duplicates, fade unused facts, expire stale proposals, summaries per project
 - [ ] Optional summaries written by an AI model (today's summaries are structured lists of facts)
 - [ ] Merge different wordings of the same relation ("lives in" vs "home city")
-- [ ] Streamable HTTP mode with auth, for sync across devices
+- [x] Sync across devices through a synced folder, end-to-end encrypted
+- [ ] Optional hosted sync relay, for people without a synced folder
 - [ ] Encryption at rest (SQLCipher)
 - [ ] Browser extension for ChatGPT, Claude and Gemini web
 - [ ] Open benchmark harness: LongMemEval, stale-fact rate, poisoning, deletion

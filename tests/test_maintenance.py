@@ -42,8 +42,8 @@ def test_unify_old_alias_rows_and_resolve_clash(s):
 
 
 def test_merges_duplicates_by_text_and_keeps_history(s):
-    a = s.remember("I like Go", facts=[fact("user", "likes", "Go", exclusive=False)])["facts"][0]["fact_id"]
-    s.remember("I like the Go!", facts=[fact("user", "likes", "the Go!", exclusive=False)])
+    a = s.remember("I like Go", facts=[fact("user", "likes", "Go", exclusive=False)], occurred_at="2026-01-01")["facts"][0]["fact_id"]
+    s.remember("I like the Go!", facts=[fact("user", "likes", "the Go!", exclusive=False)], occurred_at="2026-02-01")
     s.remember("I like Rust", facts=[fact("user", "likes", "Rust", exclusive=False)])
     r = maintenance.run(s)
     assert len(r["merged"]) == 1 and r["merged"][0]["into"] == a

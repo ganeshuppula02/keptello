@@ -17,6 +17,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
+from . import oplog
 from .embed import Embedder
 from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact
 
@@ -162,6 +163,7 @@ class MemoryStore:
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript(SCHEMA)
         self._migrate()
+        oplog.install(self.db)
         self.db.commit()
         self.embedder = embedder
         self.min_similarity = (

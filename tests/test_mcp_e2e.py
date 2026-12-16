@@ -26,7 +26,7 @@ def test_stdio_round_trip(tmp_path):
     async def run():
         async with Client(params) as c:
             names = {t.name for t in (await c.list_tools()).tools}
-            assert {"remember", "recall", "forget", "explain", "correct", "memory_inbox", "review", "memory_profile", "memory_cleanup"} <= names
+            assert {"remember", "recall", "forget", "explain", "correct", "memory_inbox", "review", "memory_profile", "memory_cleanup", "memory_sync"} <= names
 
             r = _data(await c.call_tool("remember", {
                 "content": "For project acme we use pnpm, not npm",
@@ -52,5 +52,38 @@ def test_stdio_round_trip(tmp_path):
 
             audit = _data(await c.call_tool("memory_audit", {}))
             assert audit["stats"]["episodes"] == 0
+
+    anyio.run(run)
+
+
+def test_two_devices_sync_through_servers(tmp_path):
+    from memlayer import sync
+
+    share = tmp_path / "share"
+    sync.SyncFolder(share, "pw for test", create=True)
+
+    def params(name):
+        return StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "memlayer.server"],
+            env={**os.environ, "MEMLAYER_DB": str(tmp_path / f"{name}.db"), "MEMLAYER_APP": name,
+                 "MEMLAYER_EMBEDDER": "none", "MEMLAYER_SYNC_DIR": str(share),
+                 "MEMLAYER_SYNC_PASSPHRASE": "pw for test", "MEMLAYER_SYNC_SECONDS": "0"},
+        )
+
+    async def run():
+        async with Client(params("laptop")) as a:
+            await a.call_tool("remember", {
+                "content": "I always deploy with fly.io",
+                "facts": [{"subject": "user", "predicate": "deploys with", "value": "fly.io"}],
+            })
+            pushed = _data(await a.call_tool("memory_sync", {}))
+            assert pushed["pushed"]["written"]
+        async with Client(params("desktop")) as b:
+            got = _data(await b.call_tool("recall", {"query": "how does the user deploy"}))
+            assert got["facts"][0]["text"] == "user deploys with fly.io"
+            assert got["facts"][0]["source"]["app"] == "laptop"
+            st = _data(await b.call_tool("memory_sync", {}))
+            assert len(st["status"]["devices"]) == 2
 
     anyio.run(run)

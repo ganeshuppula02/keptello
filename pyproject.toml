@@ -7,11 +7,13 @@ dependencies = ["mcp>=2.3,<3", "pydantic>=2", "numpy>=1.26"]
 
 [project.optional-dependencies]
 local = ["fastembed>=0.5"]
+sync = ["cryptography>=42"]
 dev = ["pytest>=8"]
 
 [project.scripts]
 memlayer = "memlayer.server:main"
 memlayer-cleanup = "memlayer.maintenance:main"
+memlayer-sync = "memlayer.sync:main"
 
 [build-system]
 requires = ["hatchling"]
