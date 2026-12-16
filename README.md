@@ -1,7 +1,8 @@
 # memlayer
 
 A portable, user-owned memory layer for AI apps, served over [MCP](https://modelcontextprotocol.io).
-One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP client.
+One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP client, and by ChatGPT,
+Claude and Gemini in your browser through the memlayer extension.
 
 **What makes it different**
 
@@ -21,6 +22,8 @@ One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP clien
   iCloud Drive, Google Drive, Syncthing). No server, and the cloud only ever sees ciphertext.
 - **Encrypted at rest.** The whole memory file is encrypted with SQLCipher (AES-256), with the key kept
   in your OS keychain. Search and everything else work as before.
+- **Works in ChatGPT, Claude and Gemini on the web.** A browser extension saves your chats and shows
+  related memories by the message box, which you can insert into your message with one click.
 - **Readable and yours.** An inbox of what was learned, an audit log of which app recalled what, and a
   one-call JSON export. Everything lives in one local SQLite file.
 
@@ -40,6 +43,12 @@ Run the tests:
 
 ```bash
 .venv/bin/python -m pytest -q
+```
+
+The browser extension has its own end-to-end test, which needs Node.js and Playwright:
+
+```bash
+PYTHON=.venv/bin/python node tests/browser/extension.e2e.js
 ```
 
 ## Connect it to your AI apps
@@ -68,6 +77,7 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `MEMLAYER_CONFIG` | `~/.memlayer/config.json` | Settings file read by every memlayer program |
 | `MEMLAYER_DB` | `~/.memlayer/memory.db` | Where memory is stored |
 | `MEMLAYER_APP` | `unknown` | Name of the app, shown in citations and the audit log |
 | `MEMLAYER_SCOPE` | `personal` | Default memory space |
@@ -142,6 +152,68 @@ To run it on a schedule outside the server instead, for example from cron at 3:1
 ```
 
 `memlayer-cleanup --dry-run` prints what would change without changing anything.
+
+## Browser extension (ChatGPT, Claude, Gemini)
+
+The extension in [`extension/`](extension) works in Chrome, Edge, Brave, Arc and Chromium.
+
+**Set it up**
+
+1. Install memlayer (above), then connect it to your browsers:
+
+   ```bash
+   memlayer-browser install
+   ```
+
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the
+   `extension` folder.
+3. Open ChatGPT, Claude or Gemini. A **Memory** button appears above the message box.
+
+The browser starts memlayer by itself when needed, without your app settings, so put any settings in
+`~/.memlayer/config.json` (see below) rather than in environment variables.
+
+**What it does**
+
+- **Saves what you send**, read from the message box at the moment you send it, and the AI's replies
+  once they finish appearing (you can turn replies off). Chats already on the page when you open it
+  aren't saved.
+- **Shows related memories while you type.** The Memory button shows how many it found. Open it to see
+  them with their source and date, tick the ones you want, and they are inserted at the top of your
+  message as a clearly marked block. Nothing is ever added without you seeing it, and the block itself
+  isn't saved again.
+- **Controls:** pause everything, switch each site on or off, turn off reply saving, turn off
+  suggestions, and mark a single chat as "Don't remember this chat". Search your memory from the
+  toolbar popup.
+- **Never loses a message.** If memlayer can't be reached, messages wait in a queue (the badge shows how
+  many) and are saved once it is back.
+
+**How it connects.** The extension uses the browser's native messaging: the browser starts
+`memlayer.native_host` and talks to it over a pipe. There is no network port, and the browser only lets
+the extension ID listed by `memlayer-browser install` connect. The unpacked extension always has the ID
+`emnmimdcgdggdjfeneibcmdkkpfkkcap`, because its manifest carries a fixed public key.
+
+**Limits**
+
+- The extension saves your messages as evidence. Facts (subject / predicate / value) are still added
+  by AI apps connected over MCP, since the extension has no model of its own.
+- Chat sites change their page structure often. Everything site-specific is in
+  [`extension/adapters.js`](extension/adapters.js); if saving stops on one site, that's the file to update.
+  The automated test checks the extension against stand-in pages built to match those selectors, not
+  against the live sites.
+- Firefox and Safari aren't supported yet.
+
+**Config file** (`~/.memlayer/config.json`), read by every memlayer program; environment variables win:
+
+```json
+{
+  "db": "~/.memlayer/memory.db",
+  "embedder": "local",
+  "sync_dir": "~/Dropbox/memlayer",
+  "sync_passphrase_file": "~/.memlayer/sync-pass"
+}
+```
+
+Each key is a setting from the table above without its `MEMLAYER_` prefix.
 
 ## Encrypt the memory file
 
@@ -249,5 +321,6 @@ own complete local copy.
 - [x] Sync across devices through a synced folder, end-to-end encrypted
 - [ ] Optional hosted sync relay, for people without a synced folder
 - [x] Encryption at rest (SQLCipher), key in the OS keychain
-- [ ] Browser extension for ChatGPT, Claude and Gemini web
+- [x] Browser extension for ChatGPT, Claude and Gemini on the web (Chromium browsers)
+- [ ] Firefox and Safari versions of the extension; Chrome Web Store listing
 - [ ] Open benchmark harness: LongMemEval, stale-fact rate, poisoning, deletion

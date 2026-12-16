@@ -1,0 +1,184 @@
+// End-to-end: real Chromium + the extension + the real memlayer helper, on stand-in chat pages.
+// Run: node tests/browser/extension.e2e.js   (needs Playwright; PYTHON may point at memlayer's python)
+const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert/strict');
+const MOCKS = require('./mock-sites');
+
+const ROOT = path.resolve(__dirname, '../..');
+const PY = process.env.PYTHON || 'python3';
+const EXT_ID = 'emnmimdcgdggdjfeneibcmdkkpfkkcap';
+const SHOTS = process.env.SHOTS_DIR;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memlayer-ext-'));
+const db = path.join(tmp, 'memory.db');
+const udd = path.join(tmp, 'profile');
+const hostDir = path.join(udd, 'NativeMessagingHosts');
+const env = { ...process.env, MEMLAYER_HOME: path.join(tmp, 'home'), MEMLAYER_CONFIG: path.join(tmp, 'config.json') };
+fs.writeFileSync(env.MEMLAYER_CONFIG, JSON.stringify({ db, embedder: 'none', auto_cleanup: '0' }));
+
+// A test copy of the extension whose panel uses an open shadow root, so the test can see inside it.
+const ext = path.join(tmp, 'extension');
+fs.cpSync(path.join(ROOT, 'extension'), ext, { recursive: true });
+fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__MEMLAYER_TEST__ = true;\n');
+
+function installHost() {
+  execFileSync(PY, ['-m', 'memlayer.browser', 'install', '--browser', 'chromium', '--manifest-dir', hostDir], { env, cwd: ROOT });
+}
+function rows(sql) {
+  if (!fs.existsSync(db)) return [];
+  const out = execFileSync(PY, ['-c', `import sqlite3,json,sys; c=sqlite3.connect(sys.argv[1]); print(json.dumps(c.execute(sys.argv[2]).fetchall()))`, db, sql], { stdio: ['ignore', 'pipe', 'ignore'] });
+  return JSON.parse(out);
+}
+async function waitFor(fn, what, ms = 8000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try { if (await fn()) return; } catch {}
+    await sleep(150);
+  }
+  throw new Error(`timed out waiting for: ${what}`);
+}
+const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_app='${app}' AND role='${role}' ORDER BY created_at, rowid`).map((r) => r[0]);
+
+(async () => {
+  installHost();
+  const ctx = await chromium.launchPersistentContext(udd, {
+    headless: true,
+    channel: 'chromium', // the headless mode that supports extensions
+    env,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    viewport: { width: 1100, height: 760 },
+  });
+  // Keep every other request to these sites (icons and so on) off the network.
+  // Registered first: in Playwright the route added last wins, so the pages below take priority.
+  await ctx.route(/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//, (r) => r.fulfill({ status: 204, body: '' }));
+  for (const [url, html] of Object.entries(MOCKS)) {
+    await ctx.route(url + '*', (r) => r.fulfill({ contentType: 'text/html', body: html }));
+  }
+  let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
+  assert.ok(sw.url().startsWith(`chrome-extension://${EXT_ID}/`), 'extension has its fixed ID');
+  const results = [];
+  const step = async (name, fn) => { await fn(); results.push(name); console.log('ok -', name); };
+
+  const page = await ctx.newPage();
+  if (process.env.DEBUG) {
+    page.on('console', (m) => console.log('[page]', m.text()));
+    sw.on('console', (m) => console.log('[sw]', m.text()));
+  }
+
+  await step('ChatGPT: a sent message is saved, an old reply is not, the new reply is', async () => {
+    await page.goto('https://chatgpt.com/');
+    const box = page.locator('#prompt-textarea');
+    await box.click();
+    await page.keyboard.type('For project acme we deploy with fly.io and always use pnpm.');
+    await page.keyboard.press('Enter');
+    await waitFor(() => episodes('chatgpt-web', 'user').length === 1, 'user message saved');
+    assert.deepEqual(episodes('chatgpt-web', 'user'), ['For project acme we deploy with fly.io and always use pnpm.']);
+    await waitFor(() => episodes('chatgpt-web', 'assistant').length === 1, 'reply saved', 10000);
+    assert.match(episodes('chatgpt-web', 'assistant')[0], /^Sure\. Here is a considered answer about: For project acme/);
+    assert.ok(!rows("SELECT content FROM episodes").flat().some((c) => c.includes('old reply')), 'old reply not saved');
+  });
+
+  await step('Claude: send button works; memory panel finds it and inserts it visibly', async () => {
+    await page.goto('https://claude.ai/chat/abc123');
+    const box = page.locator('div.ProseMirror');
+    await box.click();
+    await page.keyboard.type('How do we deploy acme again?');
+    await page.waitForTimeout(1200); // suggestion while typing
+    const chip = page.locator('memlayer-ui .chip');
+    await waitFor(async () => (await chip.locator('.count').textContent()) !== '', 'suggestion count');
+    await chip.click();
+    const item = page.locator('memlayer-ui label.item').first();
+    await item.waitFor();
+    assert.match(await item.textContent(), /fly\.io/);
+    if (SHOTS) {
+      await sleep(300); // let the panel finish fading in
+      await page.screenshot({ path: path.join(SHOTS, 'panel.png') });
+    }
+    await item.locator('input').check();
+    await page.locator('memlayer-ui .insert').click();
+    const text = await box.innerText();
+    assert.match(text, /^\[memory context, from memlayer\]/);
+    assert.match(text, /fly\.io/);
+    assert.match(text, /How do we deploy acme again\?$/);
+    await page.locator('button[aria-label="Send message"]').click();
+    await waitFor(() => episodes('claude-web', 'user').length === 1, 'claude message saved');
+    assert.deepEqual(episodes('claude-web', 'user'), ['How do we deploy acme again?'], 'inserted memory block is not saved again');
+    await waitFor(() => episodes('claude-web', 'assistant').length === 1, 'claude reply saved', 10000);
+    assert.ok(!episodes('claude-web', 'assistant')[0].includes('memory context'), 'a reply quoting the block is stored without it');
+  });
+
+  await step("Claude: 'Don't remember this chat' stops saving that chat", async () => {
+    await page.locator('memlayer-ui .chip').click();
+    await page.locator('memlayer-ui .ignore').check();
+    await page.locator('memlayer-ui .close').click();
+    await page.locator('div.ProseMirror').click();
+    await page.keyboard.type('This is private and should not be kept.');
+    await page.keyboard.press('Enter');
+    await sleep(2500);
+    assert.equal(episodes('claude-web', 'user').length, 1);
+    assert.ok(!rows("SELECT content FROM episodes").flat().some((c) => c.includes('private')));
+  });
+
+  const popup = await ctx.newPage();
+  await step('Popup: shows connected, counts, and search', async () => {
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await waitFor(async () => (await popup.locator('#state').textContent()) === 'On', 'popup says On');
+    assert.equal(await popup.locator('#n-msgs').textContent(), String(rows('SELECT count(*) FROM episodes')[0][0]));
+    await popup.locator('#q').fill('pnpm');
+    await waitFor(async () => (await popup.locator('.res').count()) > 0, 'popup search results');
+    if (SHOTS) {
+      await popup.setViewportSize({ width: 360, height: 600 });
+      await popup.screenshot({ path: path.join(SHOTS, 'popup.png'), fullPage: true });
+    }
+  });
+
+  await step('Pause and per-site switches stop saving; turning back on resumes', async () => {
+    await popup.locator('#paused').check();
+    await page.goto('https://gemini.google.com/app');
+    await page.locator('.ql-editor').click();
+    await page.keyboard.type('Paused message should not be saved.');
+    await page.keyboard.press('Enter');
+    await sleep(1500);
+    assert.equal(episodes('gemini-web', 'user').length, 0);
+    await popup.locator('#paused').uncheck();
+    await popup.locator('[data-site="gemini"]').uncheck();
+    await page.locator('.ql-editor').click();
+    await page.keyboard.type('Gemini is switched off.');
+    await page.keyboard.press('Enter');
+    await sleep(1500);
+    assert.equal(episodes('gemini-web', 'user').length, 0);
+    await popup.locator('[data-site="gemini"]').check();
+    await page.locator('.ql-editor').click();
+    await page.keyboard.type('Gemini is back on now.');
+    await page.locator('button.send-button').click();
+    await waitFor(() => episodes('gemini-web', 'user').length === 1, 'gemini message saved');
+    await waitFor(() => episodes('gemini-web', 'assistant').length === 1, 'gemini reply saved', 10000);
+  });
+
+  await step('Helper unavailable: messages wait in a queue and are saved once it is back', async () => {
+    fs.renameSync(path.join(hostDir, 'com.memlayer.host.json'), path.join(tmp, 'hidden.json'));
+    // A new browser-side connection is needed for the missing helper to matter.
+    sw = ctx.serviceWorkers()[0];
+    await sw.evaluate(() => { try { port && port.disconnect(); } catch {} port = null; });
+    await page.goto('https://chatgpt.com/');
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('Saved later, when memlayer is reachable again.');
+    await page.keyboard.press('Enter');
+    await waitFor(async () => (await sw.evaluate(async () => (await chrome.storage.local.get('queue')).queue?.length || 0)) >= 1, 'message queued');
+    assert.ok(!rows("SELECT content FROM episodes").flat().some((c) => c.includes('Saved later')));
+    fs.renameSync(path.join(tmp, 'hidden.json'), path.join(hostDir, 'com.memlayer.host.json'));
+    await popup.reload(); // the popup's status check flushes the queue
+    await waitFor(() => rows("SELECT content FROM episodes").flat().some((c) => c.includes('Saved later')), 'queued message saved');
+  });
+
+  await ctx.close();
+  console.log(`\n${results.length} browser checks passed`);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

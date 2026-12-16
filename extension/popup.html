@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>memlayer</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <img src="icons/48.png" alt="" width="24" height="24">
+  <h1>memlayer</h1>
+  <span id="state" class="pill">Checking…</span>
+</header>
+
+<section id="connect" hidden>
+  <p><b>Not connected to memlayer on this computer.</b></p>
+  <p>Install memlayer, then run this once in a terminal:</p>
+  <pre><code>memlayer-browser install</code></pre>
+  <button id="copy" type="button" class="ghost">Copy command</button>
+  <p class="small" id="err"></p>
+</section>
+
+<section id="stats" class="stats" hidden>
+  <div><b id="n-msgs">0</b><span>messages</span></div>
+  <div><b id="n-facts">0</b><span>facts</span></div>
+  <div><b id="n-review">0</b><span>to review</span></div>
+</section>
+<p id="meta" class="small" hidden></p>
+
+<form id="search" role="search">
+  <input id="q" type="search" placeholder="Search your memory" aria-label="Search your memory" autocomplete="off">
+</form>
+<div id="results" aria-live="polite"></div>
+
+<section class="settings" aria-label="Settings">
+  <label class="row"><span>Pause memory everywhere</span><input type="checkbox" id="paused"></label>
+  <div class="row sites">
+    <span>Remember chats on</span>
+    <span class="chips">
+      <label><input type="checkbox" data-site="chatgpt"> ChatGPT</label>
+      <label><input type="checkbox" data-site="claude"> Claude</label>
+      <label><input type="checkbox" data-site="gemini"> Gemini</label>
+    </span>
+  </div>
+  <label class="row"><span>Also save AI replies</span><input type="checkbox" id="saveReplies"></label>
+  <label class="row"><span>Suggest memories while I type</span><input type="checkbox" id="suggest"></label>
+</section>
+
+<footer class="small">Stored only on your computer<span id="enc"></span>. Facts are extracted by AI apps connected to memlayer.</footer>
+<script src="popup.js"></script>
+</body>
+</html>

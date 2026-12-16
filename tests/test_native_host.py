@@ -1,0 +1,134 @@
+import io
+import json
+import os
+import struct
+import subprocess
+import sys
+
+from memlayer import browser, config
+from memlayer.native_host import Handler, read_message, serve, write_message
+from memlayer.store import MemoryStore
+
+
+def frame(obj):
+    data = json.dumps(obj).encode()
+    return struct.pack("=I", len(data)) + data
+
+
+def unframe(buf):
+    out, i = [], 0
+    while i < len(buf):
+        (n,) = struct.unpack("=I", buf[i : i + 4])
+        out.append(json.loads(buf[i + 4 : i + 4 + n]))
+        i += 4 + n
+    return out
+
+
+def test_framing_round_trip():
+    b = io.BytesIO()
+    write_message(b, {"id": 1, "x": "héllo"})
+    b.seek(0)
+    assert read_message(b) == {"id": 1, "x": "héllo"}
+    assert read_message(b) is None
+
+
+def test_handler_remember_recall_and_errors(tmp_path):
+    st = MemoryStore(tmp_path / "m.db")
+    h = Handler(lambda: st)
+    reqs = [
+        {"id": 1, "method": "remember", "params": {"site": "chatgpt", "role": "user", "content": "We deploy acme with fly.io"}},
+        {"id": 2, "method": "remember", "params": {"site": "claude", "role": "assistant", "content": "Noted: fly.io for acme."}},
+        {"id": 3, "method": "recall", "params": {"site": "gemini", "query": "acme deploy"}},
+        {"id": 4, "method": "remember", "params": {"site": "chatgpt", "role": "system", "content": "x"}},
+        {"id": 5, "method": "__init__", "params": {}},
+        {"id": 6, "method": "status", "params": {}},
+        {"id": 7, "method": "forget", "params": {"ids": "all"}},
+    ]
+    out = io.BytesIO()
+    serve(io.BytesIO(b"".join(frame(r) for r in reqs)), out, h)
+    res = {r["id"]: r for r in unframe(out.getvalue())}
+    assert res[1]["ok"] and res[2]["ok"]
+    ev = res[3]["result"]["evidence"]
+    assert {e["app"] for e in ev} == {"chatgpt-web", "claude-web"}
+    assert {e["said_by"] for e in ev} == {"user", "assistant"}
+    assert not res[4]["ok"] and "role" in res[4]["error"]
+    assert not res[5]["ok"] and "unknown method" in res[5]["error"]
+    assert res[6]["result"]["stats"]["episodes"] == 2
+    assert not res[7]["ok"]
+    # Replies are stored as the assistant's, so they can never become trusted facts about you.
+    assert st.db.execute("SELECT origin FROM episodes WHERE role='assistant'").fetchone()[0] == "assistant"
+    assert st.audit()[0]["app"] == "gemini-web"
+
+
+def test_forget_preview_then_confirm(tmp_path):
+    st = MemoryStore(tmp_path / "m.db")
+    h = Handler(lambda: st)
+    ep = h.handle({"id": 1, "method": "remember", "params": {"site": "chatgpt", "content": "secret plan"}})["result"]["episode_id"]
+    prev = h.handle({"id": 2, "method": "forget", "params": {"ids": [ep]}})["result"]
+    assert prev["dry_run"] and st.stats()["episodes"] == 1
+    h.handle({"id": 3, "method": "forget", "params": {"ids": [ep], "confirm": True}})
+    assert st.stats()["episodes"] == 0
+
+
+def test_real_process_with_config_file(tmp_path):
+    """The browser starts the helper with no app settings: it must work from the config file alone,
+    and nothing but framed messages may appear on stdout."""
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"db": str(tmp_path / "m.db"), "embedder": "none"}))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MEMLAYER_")}
+    env["MEMLAYER_CONFIG"] = str(cfg)
+    reqs = frame({"id": 1, "method": "remember", "params": {"site": "chatgpt", "content": "I prefer tea"}})
+    reqs += frame({"id": 2, "method": "recall", "params": {"query": "tea"}})
+    p = subprocess.run([sys.executable, "-m", "memlayer.native_host"], input=reqs, capture_output=True, env=env, timeout=60)
+    res = unframe(p.stdout)
+    assert [r["ok"] for r in res] == [True, True]
+    assert res[1]["result"]["evidence"][0]["excerpt"] == "I prefer tea"
+
+
+def test_setup_error_is_reported_to_extension(tmp_path):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"db": str(tmp_path / "m.db"), "embedder": "none", "db_key": "a" * 64}))
+    (tmp_path / "m.db").write_bytes(b"SQLite format 3\x00" + b"\x00" * 100)  # plain file, but a key is set
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MEMLAYER_")}
+    env["MEMLAYER_CONFIG"] = str(cfg)
+    p = subprocess.run([sys.executable, "-m", "memlayer.native_host"], input=frame({"id": 9, "method": "status"}),
+                       capture_output=True, env=env, timeout=60)
+    (r,) = unframe(p.stdout)
+    assert not r["ok"] and "not encrypted yet" in r["error"]
+
+
+def test_config_file_maps_to_env(tmp_path, monkeypatch):
+    cfg = tmp_path / "c.json"
+    cfg.write_text(json.dumps({"db": "~/x.db", "sync_dir": "~/Dropbox/m", "embedder": "none", "MEMLAYER_SCOPE": "work"}))
+    monkeypatch.setenv("MEMLAYER_CONFIG", str(cfg))
+    monkeypatch.setenv("MEMLAYER_EMBEDDER", "local")  # environment wins
+    for k in ("MEMLAYER_DB", "MEMLAYER_SYNC_DIR", "MEMLAYER_SCOPE"):
+        monkeypatch.delenv(k, raising=False)
+    applied = config.load()
+    assert os.environ["MEMLAYER_DB"] == os.path.expanduser("~/x.db")
+    assert os.environ["MEMLAYER_SYNC_DIR"] == os.path.expanduser("~/Dropbox/m")
+    assert os.environ["MEMLAYER_SCOPE"] == "work"
+    assert os.environ["MEMLAYER_EMBEDDER"] == "local" and "MEMLAYER_EMBEDDER" not in applied
+
+
+def test_browser_install_writes_manifest_and_launcher(tmp_path, monkeypatch):
+    monkeypatch.setenv("MEMLAYER_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    out = browser.install(browsers=["chrome", "brave"], extra_dirs=[str(tmp_path / "custom")])
+    assert set(out["installed"]) == {"chrome", "brave", str(tmp_path / "custom")}
+    m = json.loads(open(out["installed"]["chrome"]).read())
+    assert m["name"] == "com.memlayer.host" and m["type"] == "stdio"
+    assert m["allowed_origins"] == [f"chrome-extension://{browser.EXTENSION_ID}/"]
+    launcher = m["path"]
+    assert os.access(launcher, os.X_OK) and "memlayer.native_host" in open(launcher).read()
+    assert browser.status()["browsers"]["chrome"]["launcher_exists"]
+    assert set(browser.uninstall()["removed"]) == {"chrome", "brave"}
+
+
+def test_extension_id_matches_manifest_key():
+    import base64
+    import hashlib
+
+    key = json.load(open(os.path.join(os.path.dirname(__file__), "..", "extension", "manifest.json")))["key"]
+    h = hashlib.sha256(base64.b64decode(key)).hexdigest()[:32]
+    assert "".join(chr(ord("a") + int(c, 16)) for c in h) == browser.EXTENSION_ID

@@ -1,0 +1,114 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const ask = (type, data = {}) => chrome.runtime.sendMessage({ type, ...data });
+const appName = (a) => ({ "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini" })[a] || a || "";
+const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
+let settings = null;
+
+async function loadSettings() {
+  const r = await ask("getSettings");
+  settings = r.result.settings;
+  $("paused").checked = settings.paused;
+  $("saveReplies").checked = settings.saveReplies;
+  $("suggest").checked = settings.suggest;
+  for (const cb of document.querySelectorAll("[data-site]")) cb.checked = !!settings.sites[cb.dataset.site];
+}
+
+async function save(patch) {
+  const r = await ask("setSettings", { settings: patch });
+  settings = r.result;
+  showState(lastStatus);
+}
+
+let lastStatus = null;
+function showState(st) {
+  const pill = $("state");
+  if (!st) return;
+  if (!st.connected) {
+    pill.textContent = "Not connected";
+    pill.className = "pill bad";
+  } else if (settings?.paused) {
+    pill.textContent = "Paused";
+    pill.className = "pill paused";
+  } else {
+    pill.textContent = "On";
+    pill.className = "pill ok";
+  }
+}
+
+async function status() {
+  const r = await ask("status");
+  const st = r.ok ? r.result : { connected: false, error: r.error };
+  lastStatus = st;
+  showState(st);
+  $("connect").hidden = st.connected;
+  $("stats").hidden = !st.connected;
+  $("meta").hidden = !st.connected;
+  $("search").hidden = !st.connected;
+  if (!st.connected) {
+    $("err").textContent = st.queued ? `${st.queued} message(s) waiting to be saved. ` : "";
+    if (st.error && !/not found/i.test(st.error)) $("err").textContent += st.error;
+    return;
+  }
+  const s = st.stats;
+  $("n-msgs").textContent = s.episodes.toLocaleString();
+  $("n-facts").textContent = s.facts_active.toLocaleString();
+  $("n-review").textContent = s.awaiting_review.toLocaleString();
+  const devices = st.sync?.devices?.length || 1;
+  const meaning = s.search.startsWith("keyword + meaning") ? "Search by meaning is on" : "Search by meaning is off";
+  $("meta").textContent = [meaning, devices > 1 ? `synced across ${devices} devices` : null].filter(Boolean).join(" · ");
+  $("enc").textContent = s.encrypted_at_rest ? ", encrypted" : "";
+}
+
+async function search(q) {
+  const box = $("results");
+  box.replaceChildren();
+  if (!q.trim()) return;
+  const r = await ask("search", { query: q });
+  if (!r.ok) {
+    box.append(Object.assign(document.createElement("div"), { className: "none", textContent: r.error }));
+    return;
+  }
+  const { facts = [], evidence = [] } = r.result;
+  const rows = [
+    ...facts.map((f) => [f.text, [f.source && appName(f.source.app), f.since && `since ${fmtDate(f.since)}`].filter(Boolean).join(" · ")]),
+    ...evidence.map((e) => [e.excerpt, [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at)].filter(Boolean).join(" · ")]),
+  ];
+  if (!rows.length) {
+    box.append(Object.assign(document.createElement("div"), { className: "none", textContent: "Nothing matches yet." }));
+    return;
+  }
+  for (const [t, m] of rows) {
+    const d = Object.assign(document.createElement("div"), { className: "res" });
+    d.append(Object.assign(document.createElement("div"), { className: "t", textContent: t }),
+             Object.assign(document.createElement("div"), { className: "m", textContent: m }));
+    box.append(d);
+  }
+}
+
+let timer;
+$("q").addEventListener("input", (e) => {
+  clearTimeout(timer);
+  timer = setTimeout(() => search(e.target.value), 300);
+});
+$("search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  search($("q").value);
+});
+$("paused").addEventListener("change", (e) => save({ paused: e.target.checked }));
+$("saveReplies").addEventListener("change", (e) => save({ saveReplies: e.target.checked }));
+$("suggest").addEventListener("change", (e) => save({ suggest: e.target.checked }));
+for (const cb of document.querySelectorAll("[data-site]")) {
+  cb.addEventListener("change", () => save({ sites: { ...settings.sites, [cb.dataset.site]: cb.checked } }));
+}
+$("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText("memlayer-browser install");
+    $("copy").textContent = "Copied";
+  } catch {
+    $("copy").textContent = "Select the text above to copy";
+  }
+});
+
+loadSettings().then(status);

@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "memlayer",
+  "short_name": "memlayer",
+  "version": "0.1.0",
+  "description": "Your own memory for ChatGPT, Claude and Gemini. Stored on your computer, shared with every AI you use.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA16u6eb2Y+dg2k1UEq98fHVuvtwBvDMkXbMbMsFxazc16hKpYQwv3KLaFOZkVBnZBqByGcURL5ft5Mm9IoLq2QmFmD17zvAvP+RCYDPGfMHnRy1HCq2lmBL2IrlWN28/YYJtQEu6dE/Zd5Lk6R0iyWezb3gpE9cy7acAWA5tEaDs/nOlCVPjK9lH4VkPKj7q9RiZI5p4l2Trx2j3qUM3uQB1a+qUp2I7oeEok9DeHIygkMi7uw9NAC0iBbysHXF451YXo+EIssIs35HA50pG7CYDhporGTL4m8ztX5nBiREXGprpRFbruzqp4CYgffbmou8VpGinbLv8EhJHGkNmZxQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging", "storage", "alarms"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "memlayer",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*", "https://chat.openai.com/*", "https://claude.ai/*", "https://gemini.google.com/*"],
+      "js": ["adapters.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

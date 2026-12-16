@@ -16,6 +16,7 @@ memlayer = "memlayer.server:main"
 memlayer-cleanup = "memlayer.maintenance:main"
 memlayer-sync = "memlayer.sync:main"
 memlayer-encrypt = "memlayer.dbcrypt:main"
+memlayer-browser = "memlayer.browser:main"
 
 [build-system]
 requires = ["hatchling"]

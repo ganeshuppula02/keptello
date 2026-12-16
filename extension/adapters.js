@@ -1,0 +1,40 @@
+// How to find the message box, the send button and the assistant's replies on each site.
+// These sites change their page structure often; each entry lists fallbacks, newest first.
+// If capture stops working on a site, this is the file to update.
+"use strict";
+
+globalThis.MEMLAYER_ADAPTERS = [
+  {
+    site: "chatgpt",
+    label: "ChatGPT",
+    hosts: ["chatgpt.com", "chat.openai.com"],
+    composer: ["#prompt-textarea", "form div.ProseMirror[contenteditable='true']", "form textarea"],
+    send: ["button[data-testid='send-button']", "#composer-submit-button", "button[aria-label*='Send' i]"],
+    reply: ["[data-message-author-role='assistant']"],
+    streaming: ["button[data-testid='stop-button']", "button[aria-label*='Stop' i]"],
+    chatId: () => (location.pathname.match(/\/c\/([\w-]+)/) || [])[1] || null,
+  },
+  {
+    site: "claude",
+    label: "Claude",
+    hosts: ["claude.ai"],
+    composer: ["div.ProseMirror[contenteditable='true']", "fieldset [contenteditable='true']", "[contenteditable='true']"],
+    send: ["button[aria-label='Send message']", "button[aria-label*='Send' i]"],
+    reply: ["[data-is-streaming] .font-claude-response", ".font-claude-response", ".font-claude-message"],
+    streaming: ["[data-is-streaming='true']"],
+    chatId: () => (location.pathname.match(/\/chat\/([\w-]+)/) || [])[1] || null,
+  },
+  {
+    site: "gemini",
+    label: "Gemini",
+    hosts: ["gemini.google.com"],
+    composer: ["rich-textarea .ql-editor[contenteditable='true']", ".ql-editor[contenteditable='true']", "textarea"],
+    send: ["button.send-button", "button[aria-label*='Send' i]"],
+    reply: ["model-response message-content", "model-response .markdown"],
+    streaming: ["model-response .loading", "button[aria-label*='Stop' i]"],
+    chatId: () => (location.pathname.match(/\/app\/([\w-]+)/) || [])[1] || null,
+  },
+];
+
+globalThis.memlayerAdapterFor = (host) =>
+  globalThis.MEMLAYER_ADAPTERS.find((a) => a.hosts.some((h) => host === h || host.endsWith("." + h))) || null;
