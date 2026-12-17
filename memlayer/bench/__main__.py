@@ -22,6 +22,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--embedder", default="none", choices=["none", "local", "gemini", "auto"],
                     help="search by meaning for memlayer (default none)")
+    ap.add_argument("--extractor", default="ideal", choices=["ideal", "claude", "gemini"],
+                    help="fact extractor for the browser-chats system (default: ideal, no API calls)")
     ap.add_argument("--suites", default="recall,poisoning,deletion,speed")
     ap.add_argument("--speed-messages", type=int, default=5000)
     ap.add_argument("--locomo", help="path to LoCoMo's locomo10.json")
@@ -33,11 +35,18 @@ def main(argv: list[str] | None = None) -> None:
     os.environ["MEMLAYER_EMBEDDER"] = a.embedder
     emb = embed.from_env()
     emb = CachedEmbedder(emb) if emb else None
+    from .. import extract
+    from .systems import MemlayerExtractedLater
+
+    if a.extractor != "ideal":
+        os.environ["MEMLAYER_EXTRACTOR"] = a.extractor
+        MemlayerExtractedLater.extractor = extract.from_env()
     chosen = {s.strip() for s in a.suites.split(",") if s.strip()}
     personas = data.generate(a.personas, seed=a.seed)
     res: dict = {"config": {
         "version": __version__, "date": date.today().isoformat(), "seed": a.seed, "personas": a.personas,
         "embedder": emb.name if emb else "off",
+        "extractor": MemlayerExtractedLater.extractor.name if MemlayerExtractedLater.extractor else "ideal (no model)",
         "command": "memlayer-bench " + " ".join(shlex.quote(x) for x in (argv if argv is not None else sys.argv[1:])),
     }}
     timings = {}

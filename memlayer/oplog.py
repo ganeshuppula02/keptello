@@ -11,7 +11,9 @@ import secrets
 import socket
 import sqlite3
 
-EP_COLS = ["id", "created_at", "occurred_at", "source_app", "role", "origin", "scope", "content", "redactions", "flagged"]
+EP_COLS = ["id", "created_at", "occurred_at", "source_app", "role", "origin", "scope", "content", "redactions", "flagged",
+           "needs_extraction"]
+EX_COLS = ["episode_id", "at", "extractor", "facts"]
 FA_COLS = [
     "id", "subject", "predicate", "value", "exclusive", "scope", "origin", "status", "valid_from", "valid_to",
     "recorded_at", "confirmations", "supersedes", "superseded_by", "source_episode_id", "note",
@@ -66,6 +68,11 @@ END""",
         f"""CREATE TRIGGER IF NOT EXISTS sync_fa_add AFTER INSERT ON facts BEGIN
   {_emit('fa_add', 'NEW.id', _obj(FA_COLS, 'NEW'))}
 END""",
+        # "facts were extracted from this message", so other devices don't extract it again.
+        # Logged under the message's id, so forgetting the message scrubs this too.
+        f"""CREATE TRIGGER IF NOT EXISTS sync_ex_add AFTER INSERT ON extractions BEGIN
+  {_emit('ex_add', 'NEW.episode_id', _obj(EX_COLS, 'NEW'))}
+END""",
     ]
     for table in ("episodes", "facts"):
         # A delete also scrubs this device's earlier ops for the row, since they hold its content.
@@ -110,9 +117,11 @@ def _backfill(db: sqlite3.Connection) -> None:
     dev = db.execute("SELECT v FROM sync_meta WHERE k='device_id'").fetchone()[0]
     seq = int(db.execute("SELECT v FROM sync_meta WHERE k='seq'").fetchone()[0])
     rows = []
-    for table, cols, kind in (("episodes", EP_COLS, "ep_add"), ("facts", FA_COLS, "fa_add")):
+    for table, key, cols, kind in (("episodes", "id", EP_COLS, "ep_add"), ("facts", "id", FA_COLS, "fa_add"),
+                                   ("extractions", "episode_id", EX_COLS, "ex_add")):
         for r in db.execute(
-            f"SELECT id, {_obj(cols, table)} FROM {table} WHERE id NOT IN (SELECT row_id FROM oplog) ORDER BY rowid"
+            f"SELECT {key}, {_obj(cols, table)} FROM {table} "
+            f"WHERE {key} NOT IN (SELECT row_id FROM oplog WHERE type='{kind}') ORDER BY rowid"
         ):
             seq += 1
             rows.append((dev, seq, r[0], kind, r[0], r[1]))

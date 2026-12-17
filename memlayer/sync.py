@@ -227,7 +227,7 @@ def new_device(store: MemoryStore) -> str:
     return dev
 
 
-ORDER = {"ep_add": 0, "fa_add": 1, "fa_set": 2, "del": 3}
+ORDER = {"ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "del": 3}
 
 
 def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[str, int]:
@@ -268,6 +268,10 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
                     scopes.add(p["scope"])
                     keys.add((p["scope"], p["subject"], p["predicate"]))
                     counts["added"] += 1
+            elif kind == "ex_add":
+                vals = [p.get(c) for c in oplog.EX_COLS]
+                if db.execute("SELECT 1 FROM episodes WHERE id=?", (rid,)).fetchone():
+                    db.execute(f"INSERT OR IGNORE INTO extractions VALUES({','.join('?' * len(vals))})", vals)
             elif kind == "fa_set":
                 field = p["f"]
                 if field not in oplog.FA_FIELDS:

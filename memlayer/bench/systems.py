@@ -96,6 +96,46 @@ class MemlayerMessagesOnly(Memlayer):
     with_facts = False
 
 
+class MemlayerExtractedLater(Memlayer):
+    """memlayer as the browser extension uses it once facts are extracted afterwards: messages are saved
+    without facts, then an extractor adds them. With no extractor given, the facts an ideal extractor
+    would produce are applied in random order, which tests the deferred pipeline itself (dating facts to
+    their message, rebuilding history). With a real extractor, it measures that extractor."""
+
+    label = "memlayer (browser chats, facts extracted later)"
+    extractor = None  # set by the benchmark CLI for a real extractor
+    seed = 5
+
+    def ingest(self, messages: list[Message]) -> None:
+        import random
+
+        from .. import extract
+
+        oracle = {}
+        for m in messages:
+            out = self.store.remember(m.text, source_app="bench-web", role=m.role, origin=m.origin, scope=m.scope,
+                                      occurred_at=m.at.isoformat(), extract_later=m.role == "user")
+            self.ids.append(out["episode_id"])
+            oracle[out["episode_id"]] = [m.fact] if m.fact else []
+        if self.extractor is None:
+            pending = self.store.pending_extraction(limit=200)
+            while pending:
+                random.Random(self.seed).shuffle(pending)
+                for item in pending:
+                    self.store.save_extraction(item["episode_id"], oracle[item["episode_id"]], "oracle")
+                pending = self.store.pending_extraction(limit=200)
+        else:
+            res = extract.run(self.store, self.extractor, max_messages=10**6)
+            if "error" in res:
+                raise RuntimeError(f"Fact extraction failed: {res['error']}")
+        if self.embedder:
+            self.store.embedder = self.embedder
+            self.store.min_similarity = self.embedder.min_similarity
+            res = self.store.reindex()
+            if "error" in res:
+                raise RuntimeError(f"Search by meaning failed while embedding: {res['error']}")
+
+
 class KeywordSearch:
     """Plain keyword search (BM25) over every message, no time, trust or facts: a typical simple RAG."""
 
@@ -140,4 +180,4 @@ class RecentMessages:
         pass
 
 
-SYSTEMS = [Memlayer, MemlayerMessagesOnly, KeywordSearch, RecentMessages]
+SYSTEMS = [Memlayer, MemlayerExtractedLater, MemlayerMessagesOnly, KeywordSearch, RecentMessages]

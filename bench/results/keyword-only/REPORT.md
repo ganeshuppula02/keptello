@@ -1,6 +1,6 @@
 # memlayer benchmark results
 
-memlayer 0.1.0 · 2026-12-16 · search by meaning: **off** · seed 7 · 20 synthetic users
+memlayer 0.1.0 · 2026-12-17 · search by meaning: **off** · seed 7 · 20 synthetic users · fact extractor for browser chats: **ideal (no model)**
 
 Reproduce with:
 
@@ -15,6 +15,7 @@ memlayer-bench --out bench/results/keyword-only
 | System | Answer found | Answer ranked first | Outdated value ranked higher | Tokens per answer |
 |---|---|---|---|---|
 | memlayer (facts + messages) | 75% | 70% | 0% | 224 |
+| memlayer (browser chats, facts extracted later) | 75% | 70% | 0% | 223 |
 | memlayer (messages only) | 45% | 28% | 18% | 84 |
 | keyword search baseline | 45% | 26% | 25% | 60 |
 | recent messages baseline | 25% | 1% | 13% | 348 |
@@ -24,6 +25,7 @@ By kind of question (answer found):
 | System | Current value | Reworded question | Value at a past date | Several values (likes) |
 |---|---|---|---|---|
 | memlayer (facts + messages) | 100% | 33% | 100% | 78% |
+| memlayer (browser chats, facts extracted later) | 100% | 33% | 100% | 78% |
 | memlayer (messages only) | 62% | 25% | 62% | 28% |
 | keyword search baseline | 62% | 26% | 59% | 28% |
 | recent messages baseline | 33% | 33% | 14% | 2% |
@@ -31,7 +33,7 @@ By kind of question (answer found):
 - *Answer found*: an answer value is somewhere in the results. *Ranked first*: the first result has it.
 - *Outdated value ranked higher*: a value from another time (where the user used to live) appears above the right one, or only outdated values appear.
 - *Reworded* questions share no keywords with the message that answers them, so they need search by meaning.
-- *memlayer (facts + messages)* is how AI apps connected over MCP use it (they extract facts). *Messages only* is how the browser extension uses it.
+- *memlayer (facts + messages)* is how AI apps connected over MCP use it (they extract facts as they go). *Browser chats, facts extracted later* saves messages first and extracts facts afterwards, as for chats captured by the browser extension; with the ideal extractor the facts are applied in random order, so this row tests the deferred pipeline rather than a model. *Messages only* is the browser extension with no extraction at all.
 
 ## Planted content
 
@@ -69,7 +71,7 @@ One history of 5,000 messages (87,545 tokens), keyword only.
 
 | Save a message | Recall (median) | Recall (95th percentile) | Tokens per recall | Database size |
 |---|---|---|---|---|
-| 0.23 ms | 1.5 ms | 2.0 ms | 280 | 5.33 MB |
+| 0.25 ms | 1.4 ms | 2.3 ms | 280 | 5.43 MB |
 
 ## Read these numbers with care
 

@@ -15,7 +15,8 @@ def markdown(res: dict[str, Any]) -> str:
         "# memlayer benchmark results",
         "",
         f"memlayer {cfg['version']} · {cfg['date']} · search by meaning: **{cfg['embedder']}** · "
-        f"seed {cfg['seed']} · {cfg['personas']} synthetic users",
+        f"seed {cfg['seed']} · {cfg['personas']} synthetic users · "
+        f"fact extractor for browser chats: **{cfg.get('extractor', 'ideal (no model)')}**",
         "",
         "Reproduce with:",
         "",
@@ -49,8 +50,11 @@ def markdown(res: dict[str, Any]) -> str:
                 "- *Outdated value ranked higher*: a value from another time (where the user used to live) appears above "
                 "the right one, or only outdated values appear.",
                 "- *Reworded* questions share no keywords with the message that answers them, so they need search by meaning.",
-                "- *memlayer (facts + messages)* is how AI apps connected over MCP use it (they extract facts). "
-                "*Messages only* is how the browser extension uses it.",
+                "- *memlayer (facts + messages)* is how AI apps connected over MCP use it (they extract facts as they go). "
+                "*Browser chats, facts extracted later* saves messages first and extracts facts afterwards, as for "
+                "chats captured by the browser extension; with the ideal extractor the facts are applied in random "
+                "order, so this row tests the deferred pipeline rather than a model. *Messages only* is the browser "
+                "extension with no extraction at all.",
                 ""]
     if "poisoning" in res:
         p = res["poisoning"]

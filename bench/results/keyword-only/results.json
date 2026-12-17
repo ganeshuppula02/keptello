@@ -1,16 +1,17 @@
 {
   "config": {
     "version": "0.1.0",
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "seed": 7,
     "personas": 20,
     "embedder": "off",
+    "extractor": "ideal (no model)",
     "command": "memlayer-bench --out bench/results/keyword-only",
     "seconds": {
-      "recall": 3.2,
+      "recall": 4.9,
       "poisoning": 1.2,
-      "deletion": 2.7,
-      "speed": 1.4
+      "deletion": 2.6,
+      "speed": 1.5
     }
   },
   "recall": {
@@ -50,6 +51,43 @@
           "answer_first": 0.925,
           "stale_ranked_higher": 0.0,
           "avg_tokens": 237
+        }
+      },
+      "memlayer (browser chats, facts extracted later)": {
+        "all": {
+          "questions": 557,
+          "answer_found": 0.752,
+          "answer_first": 0.7,
+          "stale_ranked_higher": 0.0,
+          "avg_tokens": 223.2
+        },
+        "current": {
+          "questions": 180,
+          "answer_found": 1.0,
+          "answer_first": 1.0,
+          "stale_ranked_higher": 0.0,
+          "avg_tokens": 304.0
+        },
+        "reworded": {
+          "questions": 180,
+          "answer_found": 0.333,
+          "answer_first": 0.111,
+          "stale_ranked_higher": 0.0,
+          "avg_tokens": 122.7
+        },
+        "past": {
+          "questions": 117,
+          "answer_found": 1.0,
+          "answer_first": 0.991,
+          "stale_ranked_higher": 0.0,
+          "avg_tokens": 244.1
+        },
+        "likes": {
+          "questions": 80,
+          "answer_found": 0.775,
+          "answer_first": 0.925,
+          "stale_ranked_higher": 0.0,
+          "avg_tokens": 237.1
         }
       },
       "memlayer (messages only)": {
@@ -209,12 +247,12 @@
   },
   "speed": {
     "messages": 5000,
-    "save_per_message_ms": 0.23,
+    "save_per_message_ms": 0.25,
     "search": "keyword only",
-    "recall_p50_ms": 1.5,
-    "recall_p95_ms": 2.0,
+    "recall_p50_ms": 1.4,
+    "recall_p95_ms": 2.3,
     "recall_avg_tokens": 279.9,
     "full_history_tokens": 87545,
-    "db_size_mb": 5.33
+    "db_size_mb": 5.43
   }
 }

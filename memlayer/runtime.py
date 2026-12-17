@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import config, embed, maintenance, sync
+from . import config, embed, extract, maintenance, sync
 from .store import MemoryStore
 
 config.load()
@@ -23,6 +23,7 @@ _store: MemoryStore | None = None
 _folder: sync.SyncFolder | None = None
 _last_sync = 0.0
 sync_error: str | None = None
+_extractor: extract.Extractor | None | bool = False  # False: not looked up yet
 
 
 def store() -> MemoryStore:
@@ -52,11 +53,31 @@ def sync_now(force: bool = False) -> dict[str, Any] | None:
         return {"error": sync_error}
 
 
+def extractor() -> extract.Extractor | None:
+    global _extractor
+    if _extractor is False:
+        _extractor = extract.from_env()
+    return _extractor  # type: ignore[return-value]
+
+
+def maybe_extract() -> bool:
+    """If an extractor is configured and messages are waiting, extract facts in the background."""
+    ex = extractor()
+    if ex is None or store().pending_count() == 0:
+        return False
+    shared_embedder = store().embedder
+    return extract.run_in_background(lambda: MemoryStore(DB_PATH, embedder=shared_embedder), ex)
+
+
 def tick() -> None:
-    """Sync when due, then the daily cleanup when due. Cheap when neither is due."""
+    """Sync when due, the daily cleanup when due, and background fact extraction when configured."""
     sync_now()
     if AUTO_CLEANUP and maintenance.due(store(), CLEANUP_HOURS):
         maintenance.run(store())
+    try:
+        maybe_extract()
+    except extract.ExtractionError:
+        pass  # misconfigured extractor: memory keeps working, status shows the backlog
 
 
 @atexit.register

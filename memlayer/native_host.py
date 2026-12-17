@@ -89,21 +89,23 @@ class Handler:
         return out
 
     def m_remember(self, p: dict[str, Any]) -> dict[str, Any]:
-        """Save a chat message as evidence. Facts are extracted later by MCP-connected assistants."""
+        """Save a chat message as evidence. Facts are extracted from it later (see memlayer.extract)."""
         role = _str(p, "role", "user", 20)
         if role not in ("user", "assistant"):
             raise ValueError("role must be user or assistant")
         content = (_str(p, "content") or "").strip()
         if len(content) < 2:
             return {"skipped": "empty"}
-        self.tick()
-        return self.store().remember(
+        out = self.store().remember(
             content,
             source_app=_app(p),
             role=role,
             origin=role,  # what you typed is yours; replies are the assistant's
             scope=_str(p, "scope", "personal", 80) or "personal",
+            extract_later=role == "user",  # only your own words become facts
         )
+        self.tick()  # after saving, so a configured extractor sees this message too
+        return out
 
     def m_recall(self, p: dict[str, Any]) -> dict[str, Any]:
         self.tick()

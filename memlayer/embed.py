@@ -83,20 +83,7 @@ class GeminiEmbedder:
         self.name = f"gemini:{self.model}:{dim}"
 
     def _post(self, req: urllib.request.Request) -> dict:
-        import time
-
-        attempt = 0
-        while True:
-            try:
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    return json.load(r)
-            except Exception as e:
-                wait = _retry_wait(e, attempt)
-                if wait is None:
-                    raise
-                log.info("Gemini embedding request failed (%s); retrying in %.0fs", e, wait)
-                time.sleep(wait)
-                attempt += 1
+        return post_json(req)
 
     def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
         task = "RETRIEVAL_QUERY" if kind == "query" else "RETRIEVAL_DOCUMENT"
@@ -137,6 +124,24 @@ def _retry_wait(err: Exception, attempt: int) -> float | None:
     elif not isinstance(err, (urllib.error.URLError, TimeoutError)):
         return None
     return min(2.0 ** attempt, 60.0)
+
+
+def post_json(req: urllib.request.Request, timeout: float = 60) -> dict:
+    """POST and parse JSON, retrying on rate limits, server errors and network failures."""
+    import time
+
+    attempt = 0
+    while True:
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.load(r)
+        except Exception as e:
+            wait = _retry_wait(e, attempt)
+            if wait is None:
+                raise
+            log.info("request to %s failed (%s); retrying in %.0fs", req.full_url.split("?")[0], e, wait)
+            time.sleep(wait)
+            attempt += 1
 
 
 def from_env() -> Embedder | None:

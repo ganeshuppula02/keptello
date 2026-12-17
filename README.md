@@ -87,6 +87,9 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `MEMLAYER_CLEANUP_HOURS` | `24` | How often the automatic cleanup runs |
 | `MEMLAYER_DB_KEY_FILE` | not set | File holding the memory file's key, if not using the OS keychain |
 | `MEMLAYER_DB_KEY` | not set | The key itself (less safe: visible in app settings) |
+| `MEMLAYER_EXTRACTOR` | `none` | Extract facts from browser chats on its own: `claude` or `gemini` (sends message text to that provider) |
+| `MEMLAYER_EXTRACT_MODEL` | `claude-opus-5-5` / `gemini-flash-latest` | Model for the extractor |
+| `MEMLAYER_ANTHROPIC_KEY_FILE` | not set | File holding a Claude API key, if not using `ant auth login` or `ANTHROPIC_API_KEY` |
 | `MEMLAYER_SYNC_DIR` | not set | A folder synced between your devices; turns sync on |
 | `MEMLAYER_SYNC_PASSPHRASE_FILE` | not set | File holding the sync passphrase (recommended; `chmod 600`) |
 | `MEMLAYER_SYNC_PASSPHRASE` | not set | The passphrase itself, if you prefer an environment variable |
@@ -108,6 +111,8 @@ claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PA
 | `memory_profile` | Short summary of a memory space: key facts and recent changes. Call at session start |
 | `memory_cleanup` | Run the cleanup now, or preview it with `dry_run` |
 | `memory_sync` | Sync with your other devices now, and list them |
+| `memory_pending_extraction` | Browser-chat messages waiting for facts, oldest first |
+| `memory_save_extraction` | Save facts extracted from those messages |
 | `export_memory` | Export everything to a JSON file |
 
 ## How it works
@@ -194,13 +199,39 @@ the extension ID listed by `memlayer-browser install` connect. The unpacked exte
 
 **Limits**
 
-- The extension saves your messages as evidence. Facts (subject / predicate / value) are still added
-  by AI apps connected over MCP, since the extension has no model of its own.
+- The extension saves messages only; facts are extracted from them afterwards (see below).
 - Chat sites change their page structure often. Everything site-specific is in
   [`extension/adapters.js`](extension/adapters.js); if saving stops on one site, that's the file to update.
   The automated test checks the extension against stand-in pages built to match those selectors, not
   against the live sites.
 - Firefox and Safari aren't supported yet.
+
+**Facts from browser chats**
+
+Messages you send in the browser are saved first and marked as waiting for fact extraction (your own
+messages only, never the AI's replies). Facts get extracted in one of two ways:
+
+1. **By an AI app you already use, at no extra cost.** When Claude Code, Cursor or Claude Desktop starts a
+   session, `memory_profile` tells it how many messages are waiting. It reads them with
+   `memory_pending_extraction`, extracts facts, and saves them with `memory_save_extraction`.
+2. **By an extractor that runs on its own.** Off by default, because it sends your messages to the model's
+   provider. Set it in `~/.memlayer/config.json`:
+
+   ```json
+   { "extractor": "claude" }
+   ```
+
+   `claude` uses the Claude API (`pip install -e ".[extract]"`; sign in with `ant auth login`, set
+   `ANTHROPIC_API_KEY`, or point `anthropic_key_file` at a file holding the key). `gemini` uses
+   Google's API with `GEMINI_API_KEY`. Choose the model with `extract_model`. Extraction then runs in the
+   background after messages are saved, and `memlayer-extract` runs it by hand.
+
+Either way, each fact is dated to when its message was written, so working through older messages later
+still leaves the right value current and the history in order. A fact whose value doesn't appear in its
+message is held for your review, since the model may have guessed. Each batch is sent the relation
+names already in use ("lives in", "works at") so the same kind of fact keeps the same name, and
+extraction done on one device isn't repeated on your other synced devices. The popup shows how many
+messages are waiting.
 
 **Config file** (`~/.memlayer/config.json`), read by every memlayer program; environment variables win:
 
@@ -323,12 +354,12 @@ memlayer-bench --out bench-results
 Headline numbers (20 synthetic users, two years of chats each, top 5 results per question, search by
 meaning off):
 
-| | memlayer (facts + messages) | memlayer (messages only) | Keyword search | Recent messages |
-|---|---|---|---|---|
-| Right answer in results | **75%** | 45% | 45% | 25% |
-| Outdated value ranked above the current one | **0%** | 18% | 25% | 13% |
-| Value at a past date found | **100%** | 62% | 59% | 14% |
-| Reworded question (no shared keywords) | 33% | 25% | 26% | 33% |
+| | memlayer (facts + messages) | memlayer (browser chats, facts extracted later) | memlayer (messages only) | Keyword search | Recent messages |
+|---|---|---|---|---|---|
+| Right answer in results | **75%** | **75%** | 45% | 45% | 25% |
+| Outdated value ranked above the current one | **0%** | **0%** | 18% | 25% | 13% |
+| Value at a past date found | **100%** | **100%** | 62% | 59% | 14% |
+| Reworded question (no shared keywords) | 33% | 33% | 25% | 26% | 33% |
 
 | Other checks | Result |
 |---|---|
@@ -348,8 +379,9 @@ messages on one of two synced devices and looks for any trace; and times saving 
 
 - The generated users were written by the same people who wrote memlayer. Scores on this data aren't
   comparable with numbers other projects report.
-- "Facts + messages" assumes an AI app extracts facts perfectly. Real extraction makes mistakes, so real
-  results will be lower.
+- "Facts + messages" and "facts extracted later" assume perfect extraction (the second applies facts in
+  random order, which tests the deferred pipeline). Real extraction makes mistakes, so real results will be
+  lower. Measure a real extractor with `--extractor claude` or `--extractor gemini` (this makes API calls).
 - Reworded questions need search by meaning, and these numbers are with it off. Run with
   `--embedder local` (or `gemini`) to measure it. The benchmark stops with an error if meaning search fails,
   rather than quietly reporting keyword-only numbers.
@@ -370,7 +402,8 @@ memlayer-bench --suites none --locomo locomo10.json --longmemeval longmemeval_s.
 - [ ] Split long messages into chunks before embedding; approximate-nearest-neighbour index past ~100k memories
 - [x] Daily cleanup: merge duplicates, fade unused facts, expire stale proposals, summaries per project
 - [ ] Optional summaries written by an AI model (today's summaries are structured lists of facts)
-- [ ] Merge different wordings of the same relation ("lives in" vs "home city")
+- [x] Fact extraction for browser chats: by MCP-connected AI apps, or an opt-in Claude / Gemini extractor
+- [ ] Merge different wordings of the same relation ("lives in" vs "home city"); extractors already reuse known names
 - [x] Sync across devices through a synced folder, end-to-end encrypted
 - [ ] Optional hosted sync relay, for people without a synced folder
 - [x] Encryption at rest (SQLCipher), key in the OS keychain

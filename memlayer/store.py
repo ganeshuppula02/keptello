@@ -74,6 +74,12 @@ CREATE TABLE IF NOT EXISTS embeddings(
   vec BLOB NOT NULL              -- float32, L2-normalised
 );
 CREATE INDEX IF NOT EXISTS emb_kind ON embeddings(kind, model);
+CREATE TABLE IF NOT EXISTS extractions(
+  episode_id TEXT PRIMARY KEY,   -- facts have been extracted from this message
+  at TEXT NOT NULL,
+  extractor TEXT NOT NULL,
+  facts INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS summaries(
   scope TEXT PRIMARY KEY,
   built_at TEXT NOT NULL,
@@ -185,6 +191,10 @@ class MemoryStore:
                 self.db.execute("DELETE FROM embeddings WHERE model<>?", (embedder.name,))
 
     def _migrate(self) -> None:
+        ep_cols = {r[1] for r in self.db.execute("PRAGMA table_info(episodes)")}
+        if "needs_extraction" not in ep_cols:
+            # 1 for messages saved without facts (e.g. from the browser), until facts are extracted.
+            self.db.execute("ALTER TABLE episodes ADD COLUMN needs_extraction INTEGER")
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(facts)")}
         for name, ddl in (
             ("use_count", "INTEGER NOT NULL DEFAULT 0"),
@@ -206,7 +216,10 @@ class MemoryStore:
         scope: str = "personal",
         facts: Iterable[dict[str, Any]] = (),
         occurred_at: str | None = None,
+        extract_later: bool = False,
     ) -> dict[str, Any]:
+        """extract_later: no facts were given; mark the message so facts are extracted from it later
+        (by an AI app over MCP, or by a configured extractor)."""
         origin = normalize_origin(origin)
         scope = _norm(scope) or "personal"
         if not content or not content.strip():
@@ -218,8 +231,10 @@ class MemoryStore:
         ep = _id("ep")
         with self.db:
             self.db.execute(
-                "INSERT INTO episodes VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (ep, at, occurred, source_app, role, origin, scope, clean, json.dumps(kinds), int(flagged)),
+                "INSERT INTO episodes(id, created_at, occurred_at, source_app, role, origin, scope, content, redactions,"
+                " flagged, needs_extraction) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (ep, at, occurred, source_app, role, origin, scope, clean, json.dumps(kinds), int(flagged),
+                 int(extract_later and not flagged)),
             )
             self.db.execute("INSERT INTO episodes_fts(id, content) VALUES(?,?)", (ep, clean))
             results = [self._add_fact(f, origin, scope, ep, occurred, flagged) for f in facts]
@@ -235,7 +250,8 @@ class MemoryStore:
         return out
 
     def _add_fact(
-        self, f: dict[str, Any], origin: str, scope: str, ep: str | None, valid_from: str, flagged: bool, note: str | None = None
+        self, f: dict[str, Any], origin: str, scope: str, ep: str | None, valid_from: str, flagged: bool,
+        note: str | None = None, review_reason: str | None = None,
     ) -> dict[str, Any]:
         subject, predicate = canonical_subject(str(f.get("subject", ""))), _norm(str(f.get("predicate", "")))
         value = str(f.get("value", "")).strip()
@@ -264,7 +280,7 @@ class MemoryStore:
         )
         rank = TRUST_RANK[origin]
         outranked = any(TRUST_RANK[c["origin"]] > rank for c in current)
-        if flagged or rank == 1 or outranked or (origin != "user" and looks_like_injection(value)):
+        if review_reason or flagged or rank == 1 or outranked or (origin != "user" and looks_like_injection(value)):
             status = "proposed"
         else:
             status = "active"
@@ -289,8 +305,8 @@ class MemoryStore:
             out["replaced"] = replaced
         if status == "proposed":
             out["why"] = (
-                "held for review: lower-trust source than the current fact"
-                if outranked
+                f"held for review: {review_reason}" if review_reason
+                else "held for review: lower-trust source than the current fact" if outranked
                 else "held for review: came from a tool, web page or instruction-like text"
             )
         if kinds:
@@ -674,6 +690,7 @@ class MemoryStore:
             "facts_active": c("SELECT count(*) FROM facts WHERE status='active'"),
             "facts_history": c("SELECT count(*) FROM facts WHERE status IN ('superseded','retracted')"),
             "awaiting_review": c("SELECT count(*) FROM facts WHERE status='proposed'"),
+            "awaiting_extraction": self.pending_count(),
             "vectors": c("SELECT count(*) FROM embeddings"),
             "encrypted_at_rest": bool(self.encrypted),
             "search": f"keyword + meaning ({self.embedder.name})" if self.embedder else "keyword only",
@@ -743,6 +760,90 @@ class MemoryStore:
         self._embed_pending()
         return res
 
+    # ------------------------------------------------------------- extraction
+
+    _PENDING = (
+        "FROM episodes e WHERE e.needs_extraction=1 AND e.flagged=0 "
+        "AND NOT EXISTS (SELECT 1 FROM extractions x WHERE x.episode_id=e.id)"
+    )
+
+    def pending_count(self) -> int:
+        return self.db.execute(f"SELECT count(*) {self._PENDING}").fetchone()[0]
+
+    def pending_extraction(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Messages saved without facts, oldest first, so facts are extracted in the order they were said."""
+        rows = self.db.execute(
+            f"SELECT e.* {self._PENDING} ORDER BY e.occurred_at, e.rowid LIMIT ?", (max(1, min(limit, 200)),)
+        ).fetchall()
+        return [{"episode_id": r["id"], "text": r["content"], "said_at": r["occurred_at"],
+                 "app": r["source_app"], "scope": r["scope"]} for r in rows]
+
+    def known_predicates(self, limit: int = 60) -> list[str]:
+        """Existing subject/predicate pairs, so extractors reuse the same wording ("lives in", not "home city")."""
+        return [f"{r[0]} | {r[1]}" for r in self.db.execute(
+            "SELECT subject, predicate, count(*) n FROM facts WHERE status IN ('active','superseded') "
+            "GROUP BY subject, predicate ORDER BY n DESC LIMIT ?", (limit,))]
+
+    @staticmethod
+    def grounded(value: str, text: str) -> bool:
+        """Does the value come from the message? At least half of its words (by their first five letters)
+        must appear in it. Catches facts an extractor invented or inferred too freely."""
+        words = [w for w in re.findall(r"[\w']+", value.lower()) if len(w) > 2 or w.isdigit()]
+        if not words:
+            return value.strip().lower() in text.lower()
+        msg = {w[:5] for w in re.findall(r"[\w']+", text.lower())}
+        return sum(w[:5] in msg for w in words) * 2 >= len(words)
+
+    def save_extraction(self, episode_id: str, facts: Iterable[dict[str, Any]], extractor: str = "unknown") -> dict[str, Any]:
+        """Attach facts extracted from an earlier message. Facts take the message's date, so extracting old
+        messages later still gives the right current value and history. Facts whose value isn't found in
+        the message are held for review."""
+        from .maintenance import normalize_timelines
+
+        e = self.db.execute("SELECT * FROM episodes WHERE id=?", (episode_id,)).fetchone()
+        if not e:
+            raise ValueError(f"No message with id {episode_id}")
+        if self.db.execute("SELECT 1 FROM extractions WHERE episode_id=?", (episode_id,)).fetchone():
+            return {"episode_id": episode_id, "status": "already extracted", "facts": []}
+        results, keys = [], set()
+        with self.db:
+            for f in facts:
+                value = str(f.get("value", ""))
+                reason = None if self.grounded(value, e["content"]) else "the value isn't in the message it came from"
+                res = self._place_fact(f, e, reason)
+                results.append(res)
+                if "fact_id" in res:
+                    r = self.db.execute("SELECT scope, subject, predicate FROM facts WHERE id=?", (res["fact_id"],)).fetchone()
+                    keys.add(tuple(r))
+            normalize_timelines(self, keys)
+            self.db.execute("INSERT INTO extractions VALUES(?,?,?,?)",
+                            (episode_id, now_iso(), extractor[:80], sum("fact_id" in r for r in results)))
+        self._embed_pending()
+        return {"episode_id": episode_id, "status": "saved", "facts": results}
+
+    def _place_fact(self, f: dict[str, Any], e: sqlite3.Row, review_reason: str | None) -> dict[str, Any]:
+        """Like _add_fact, but for a statement made at e's time, which may be older than what we know."""
+        subject, predicate = canonical_subject(str(f.get("subject", ""))), _norm(str(f.get("predicate", "")))
+        value = redact(str(f.get("value", "")).strip())[0]
+        vf = e["occurred_at"]
+        if subject and predicate and value and f.get("exclusive", True) and not review_reason:
+            chain = self.db.execute(
+                "SELECT * FROM facts WHERE scope=? AND subject=? AND predicate=? AND exclusive=1 "
+                "AND status IN ('active','superseded') ORDER BY valid_from, recorded_at, id",
+                (e["scope"], subject, predicate)).fetchall()
+            before = [c for c in chain if c["valid_from"] <= vf]
+            after = [c for c in chain if c["valid_from"] > vf]
+            same = lambda c: c["value"].lower() == value.lower()  # noqa: E731
+            if before and same(before[-1]):  # already known to be true then
+                self.db.execute("UPDATE facts SET confirmations=confirmations+1 WHERE id=?", (before[-1]["id"],))
+                return {"fact_id": before[-1]["id"], "status": "confirmed", "text": self._fact_text(before[-1])}
+            if after and same(after[0]):  # we learned it later, but it was already true at this message
+                self.db.execute("UPDATE facts SET valid_from=?, confirmations=confirmations+1 WHERE id=?",
+                                (vf, after[0]["id"]))
+                return {"fact_id": after[0]["id"], "status": "confirmed earlier", "text": self._fact_text(after[0])}
+        return self._add_fact(f, e["origin"], e["scope"], e["id"], vf, bool(e["flagged"]),
+                              note="extracted later", review_reason=review_reason)
+
     # ------------------------------------------------------------------ forget
 
     def forget(
@@ -809,6 +910,7 @@ class MemoryStore:
                 self.db.execute("DELETE FROM episodes WHERE id=?", (e["id"],))
                 self.db.execute("DELETE FROM episodes_fts WHERE id=?", (e["id"],))
                 self.db.execute("DELETE FROM embeddings WHERE id=?", (e["id"],))
+                self.db.execute("DELETE FROM extractions WHERE episode_id=?", (e["id"],))
             for f in fas:
                 self.db.execute("DELETE FROM facts WHERE id=?", (f["id"],))
                 self.db.execute("DELETE FROM facts_fts WHERE id=?", (f["id"],))

@@ -57,7 +57,10 @@ async function status() {
   $("n-review").textContent = s.awaiting_review.toLocaleString();
   const devices = st.sync?.devices?.length || 1;
   const meaning = s.search.startsWith("keyword + meaning") ? "Search by meaning is on" : "Search by meaning is off";
-  $("meta").textContent = [meaning, devices > 1 ? `synced across ${devices} devices` : null].filter(Boolean).join(" · ");
+  const waiting = s.awaiting_extraction
+    ? `${s.awaiting_extraction.toLocaleString()} message${s.awaiting_extraction === 1 ? "" : "s"} waiting for facts to be extracted`
+    : null;
+  $("meta").textContent = [meaning, devices > 1 ? `synced across ${devices} devices` : null, waiting].filter(Boolean).join(" · ");
   $("enc").textContent = s.encrypted_at_rest ? ", encrypted" : "";
 }
 
