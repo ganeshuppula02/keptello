@@ -16,6 +16,9 @@ from typing import Any
 HOST_NAME = "com.memlayer.host"
 # The extension's manifest carries a fixed public key, so the unpacked extension always has this ID.
 EXTENSION_ID = "emnmimdcgdggdjfeneibcmdkkpfkkcap"
+# The Chrome Web Store assigns its own ID. Put it here once the listing is approved.
+STORE_EXTENSION_ID: str | None = None
+DEFAULT_IDS = [EXTENSION_ID] + ([STORE_EXTENSION_ID] if STORE_EXTENSION_ID else [])
 
 _MAC = "~/Library/Application Support"
 _DIRS = {
@@ -76,7 +79,7 @@ def manifest(launcher: Path, extension_ids: list[str]) -> dict[str, Any]:
 
 def install(browsers: list[str] | None = None, extension_ids: list[str] | None = None,
             extra_dirs: list[str] | None = None) -> dict[str, Any]:
-    ids = extension_ids or [EXTENSION_ID]
+    ids = extension_ids or DEFAULT_IDS
     launcher = write_launcher()
     data = manifest(launcher, ids)
     plat = _platform()

@@ -29,17 +29,62 @@ Claude and Gemini in your browser through the memlayer extension.
 
 ## Install
 
-Requires Python 3.11+.
+Two commands. memlayer finds your AI apps and browsers and connects them; it asks before each choice.
 
 ```bash
-cd memlayer
-uv venv && uv pip install -e ".[local,sync,encrypt,dev]"
+uv tool install "memlayer-mcp[all]"
 ```
 
-The `local` extra adds on-device search by meaning (fastembed, about 70 MB model downloaded once from
-Hugging Face). Leave it out for keyword search only. The `sync` extra adds encryption for sync, and `encrypt` adds encryption of the local file.
+```bash
+memlayer setup
+```
 
-Run the tests:
+Not on PyPI yet? Install from a copy of this repository instead:
+
+```bash
+uv tool install ".[all]"
+```
+
+`pipx install "memlayer-mcp[all]"` works too. Python 3.11 or newer is needed (uv installs it for you).
+
+**What `memlayer setup` does**
+
+- Connects **Claude Code, Claude Desktop, Cursor, Windsurf and VS Code**: whichever it finds. It backs up
+  each app's settings file before editing it and leaves every other setting alone.
+- Connects **Chrome, Edge, Brave, Arc and Chromium** to the browser extension, and copies the extension to
+  `~/.memlayer/extension` for you to load once.
+- Asks about **search by meaning**, **encrypting** the memory file (key in your OS keychain), **sync**
+  through a folder you already sync, and **fact extraction** for browser chats.
+- Writes everything to `~/.memlayer/config.json`, which every memlayer program reads.
+
+Run it again any time to change a choice; it only changes what you pick. `memlayer setup --yes` takes the
+defaults without asking, and `memlayer setup --help` lists the options.
+
+**Check it works**
+
+```bash
+memlayer doctor
+```
+
+It opens the memory file, starts the MCP server the way your apps do, asks the browser helper for its
+status, and checks each app's settings, then says how to fix anything that fails.
+
+**Remove it**
+
+```bash
+memlayer uninstall
+```
+
+This disconnects memlayer from your apps and browsers. Your memory stays in `~/.memlayer` until you delete it.
+
+**Extras.** `[all]` includes everything. Pick parts instead with `local` (search by meaning on your
+computer, about 70 MB model downloaded once), `sync`, `encrypt`, and `extract` (the Claude extractor).
+
+## For developers
+
+```bash
+uv venv && uv pip install -e ".[all,dev]"
+```
 
 ```bash
 .venv/bin/python -m pytest -q
@@ -51,29 +96,13 @@ The browser extension has its own end-to-end test, which needs Node.js and Playw
 PYTHON=.venv/bin/python node tests/browser/extension.e2e.js
 ```
 
-## Connect it to your AI apps
+Releasing to PyPI and the Chrome Web Store is described in [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
-Every app points at the same database file, so they share one memory. Set `MEMLAYER_APP` per app
-so recalls show where each memory came from.
+## Settings
 
-**Claude Code**
-
-```bash
-claude mcp add memlayer --scope user -e MEMLAYER_APP=claude-code -- /ABSOLUTE/PATH/memory-layer/.venv/bin/memlayer
-```
-
-**Cursor** (`~/.cursor/mcp.json`) and **Claude Desktop** (`claude_desktop_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "memlayer": {
-      "command": "/ABSOLUTE/PATH/memory-layer/.venv/bin/memlayer",
-      "env": { "MEMLAYER_APP": "cursor" }
-    }
-  }
-}
-```
+Set these in `~/.memlayer/config.json` without the `MEMLAYER_` prefix (`"sync_dir": "..."`), or as
+environment variables, which take priority. `memlayer setup` writes the common ones for you. If you
+connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP` to the app's name.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -164,14 +193,9 @@ The extension in [`extension/`](extension) works in Chrome, Edge, Brave, Arc and
 
 **Set it up**
 
-1. Install memlayer (above), then connect it to your browsers:
-
-   ```bash
-   memlayer-browser install
-   ```
-
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the
-   `extension` folder.
+1. Run `memlayer setup` (above) and say yes to connecting the browser extension.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose
+   `~/.memlayer/extension` (setup prints the exact path).
 3. Open ChatGPT, Claude or Gemini. A **Memory** button appears above the message box.
 
 The browser starts memlayer by itself when needed, without your app settings, so put any settings in
@@ -248,7 +272,8 @@ Each key is a setting from the table above without its `MEMLAYER_` prefix.
 
 ## Encrypt the memory file
 
-Close your AI apps first, so nothing is writing to the file, then:
+`memlayer setup` offers this. To do it by hand, close your AI apps first, so nothing is writing to the
+file, then:
 
 ```bash
 memlayer-encrypt encrypt
@@ -287,6 +312,9 @@ a key file, the memory file can't be opened, but synced devices still hold their
 ## Sync across devices
 
 Sync uses a folder that your devices already keep in sync. memlayer never talks to a server.
+
+The easy way: run `memlayer setup` on each device and give it the same folder and passphrase. It creates
+the sync folder on the first device and joins it on the others. The manual steps:
 
 **1. On the first device**, pick a folder and a passphrase:
 

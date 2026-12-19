@@ -1,8 +1,26 @@
 [project]
-name = "memlayer"
-version = "0.1.0"
-description = "A portable, user-owned memory layer for AI apps, served over MCP"
+# "memlayer" is taken on PyPI by an unrelated project, so the package has its own name.
+# The command you run is still `memlayer`.
+name = "memlayer-mcp"
+version = "0.2.0"
+description = "Your own memory for every AI app: one encrypted, portable memory shared by Claude, ChatGPT, Gemini, Cursor and more, over MCP"
+readme = "README.md"
 requires-python = ">=3.11"
+authors = [{ name = "memlayer contributors" }]
+keywords = ["mcp", "memory", "llm", "ai", "claude", "chatgpt", "cursor", "long-term memory"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = ["mcp>=2.3,<3", "pydantic>=2", "numpy>=1.26"]
 
 [project.optional-dependencies]
@@ -10,10 +28,15 @@ local = ["fastembed>=0.5"]
 sync = ["cryptography>=42"]
 encrypt = ["sqlcipher3-wheels>=0.5", "keyring>=24"]
 extract = ["anthropic>=2"]
+all = ["fastembed>=0.5", "cryptography>=42", "sqlcipher3-wheels>=0.5", "keyring>=24", "anthropic>=2"]
 dev = ["pytest>=8"]
 
+[project.urls]
+Homepage = "https://github.com/ganeshuppula02/memlayer"
+Issues = "https://github.com/ganeshuppula02/memlayer/issues"
+
 [project.scripts]
-memlayer = "memlayer.server:main"
+memlayer = "memlayer.cli:main"
 memlayer-cleanup = "memlayer.maintenance:main"
 memlayer-sync = "memlayer.sync:main"
 memlayer-encrypt = "memlayer.dbcrypt:main"
@@ -24,6 +47,16 @@ memlayer-extract = "memlayer.extract:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["memlayer"]
+
+[tool.hatch.build.targets.wheel.force-include]
+# The browser extension ships inside the package; `memlayer setup` copies it to ~/.memlayer/extension.
+"extension" = "memlayer/_extension"
+
+[tool.hatch.build.targets.sdist]
+include = ["memlayer", "extension", "tests", "README.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

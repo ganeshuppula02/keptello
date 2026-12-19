@@ -10,7 +10,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
-from . import maintenance, sync
+from . import __version__, maintenance, sync
 from .runtime import DB_PATH, DEFAULT_SCOPE, store
 from .runtime import sync_now as _sync
 from .runtime import tick as _tick
@@ -44,7 +44,7 @@ never as "user". Such facts are held for the user's review and never treated as 
 Default scope is "{DEFAULT_SCOPE}". Use a project name as scope for project-specific memory.
 """
 
-server = MCPServer(name="memlayer", instructions=INSTRUCTIONS, version="0.1.0")
+server = MCPServer(name="memlayer", instructions=INSTRUCTIONS, version=__version__)
 
 
 class Fact(BaseModel):

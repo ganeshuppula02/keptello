@@ -1,0 +1,165 @@
+"""memlayer setup / doctor / uninstall, in a throwaway home folder with pretend apps installed."""
+
+import json
+import os
+import stat
+import sys
+
+import pytest
+
+from memlayer import cli, clients, doctor, installer
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    h = tmp_path / "home"
+    h.mkdir()
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(h / ".config"))
+    monkeypatch.setenv("MEMLAYER_CONFIG", str(h / ".memlayer" / "config.json"))
+    monkeypatch.delenv("MEMLAYER_HOME", raising=False)
+    for k in list(os.environ):
+        if k.startswith("MEMLAYER_") and k not in ("MEMLAYER_CONFIG",):
+            monkeypatch.delenv(k, raising=False)
+    # A stand-in `claude` command that records what it was asked to do.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "claude"
+    fake.write_text('#!/bin/sh\necho "$@" >> "$HOME/claude-calls.log"\n'
+                    'case "$1 $2" in "mcp get") grep -q "mcp add memlayer" "$HOME/claude-calls.log" && exit 0; exit 1;; esac\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return h
+
+
+def pretend_installed(h, *apps):
+    dirs = {"cursor": ".cursor", "claude-desktop": ".config/Claude", "windsurf": ".codeium/windsurf",
+            "vscode": ".config/Code/User", "chromium": ".config/chromium"}
+    for a in apps:
+        (h / dirs[a]).mkdir(parents=True, exist_ok=True)
+
+
+COMMAND = [sys.executable, "-m", "memlayer"]
+
+
+def run_setup(**kw):
+    kw.setdefault("embedder", "none")
+    kw.setdefault("encrypt", False)
+    kw.setdefault("sync_dir", "")
+    kw.setdefault("extractor", "none")
+    return installer.setup(installer.Options(yes=True, **kw), installer.Asker(assume_yes=True, out=open(os.devnull, "w")))
+
+
+def steps(report):
+    return {s["step"]: s["result"] for s in report["steps"]}
+
+
+def test_connects_only_installed_apps_and_keeps_their_settings(home, monkeypatch):
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    pretend_installed(home, "cursor", "vscode")
+    (home / ".cursor" / "mcp.json").write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}))
+    r = steps(run_setup(browser=False))
+    assert "added" in r["Cursor"] and "added" in r["VS Code"] and "added" in r["Claude Code"]
+    assert "Windsurf" not in r and "Claude Desktop" not in r
+    cur = json.loads((home / ".cursor" / "mcp.json").read_text())
+    assert cur["theme"] == "dark" and cur["mcpServers"]["other"] == {"command": "x"}
+    assert cur["mcpServers"]["memlayer"] == {"command": COMMAND[0], "args": COMMAND[1:], "env": {"MEMLAYER_APP": "cursor"}}
+    assert (home / ".cursor" / "mcp.json.memlayer-backup").exists()
+    vs = json.loads((home / ".config" / "Code" / "User" / "mcp.json").read_text())
+    assert vs["servers"]["memlayer"]["type"] == "stdio"
+    assert "mcp add memlayer --scope user -e MEMLAYER_APP=claude-code" in (home / "claude-calls.log").read_text()
+
+
+def test_running_twice_changes_nothing_twice(home, monkeypatch):
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    pretend_installed(home, "cursor")
+    run_setup(browser=False)
+    first = (home / ".cursor" / "mcp.json").read_text()
+    run_setup(browser=False)
+    assert (home / ".cursor" / "mcp.json").read_text() == first
+
+
+def test_broken_app_config_is_reported_not_overwritten(home, monkeypatch):
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    pretend_installed(home, "cursor")
+    (home / ".cursor" / "mcp.json").write_text("{not json")
+    r = steps(run_setup(browser=False, clients=["cursor"]))
+    assert r["Cursor"].startswith("failed") and "isn't valid JSON" in r["Cursor"]
+    assert (home / ".cursor" / "mcp.json").read_text() == "{not json"
+
+
+def test_settings_encryption_sync_and_browser(home, tmp_path, monkeypatch):
+    pytest.importorskip("sqlcipher3")
+    pytest.importorskip("cryptography")
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    pretend_installed(home, "chromium")
+    pw = tmp_path / "pw"
+    pw.write_text("a long passphrase")
+    rep = run_setup(encrypt=True, sync_dir=str(tmp_path / "share"), sync_passphrase_file=str(pw), clients=[])
+    r = steps(rep)
+    assert r["encryption"].startswith("on") and "created a new" in r["sync"] and r["browsers"] == "chromium"
+    assert "encrypted" in r["memory file"]
+    cfg = json.loads((home / ".memlayer" / "config.json").read_text())
+    assert cfg["sync_dir"] == str(tmp_path / "share") and cfg["embedder"] == "none"
+    assert (home / ".memlayer" / "extension" / "manifest.json").exists()
+    assert any("Load unpacked" in n for n in rep["next"])
+    if "db_key_file" in cfg:
+        assert oct(os.stat(cfg["db_key_file"]).st_mode & 0o777) == "0o600"
+    assert steps(run_setup(encrypt=True, sync_dir=str(tmp_path / "share"), clients=[], browser=False))["sync"] == \
+        f"on: {tmp_path / 'share'}"
+
+
+def test_wrong_sync_passphrase_stops_setup(home, tmp_path):
+    pytest.importorskip("cryptography")
+    from memlayer import sync
+
+    sync.SyncFolder(tmp_path / "share", "the right passphrase", create=True)
+    pw = tmp_path / "pw"
+    pw.write_text("the wrong passphrase")
+    with pytest.raises(sync.SyncError, match="Wrong sync passphrase"):
+        run_setup(sync_dir=str(tmp_path / "share"), sync_passphrase_file=str(pw), clients=[], browser=False)
+
+
+def test_uninstall_keeps_memory(home, monkeypatch):
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    pretend_installed(home, "cursor", "chromium")
+    run_setup()
+    out = installer.uninstall()
+    assert "Cursor" in out["removed"] and out["removed"]["browsers"] == ["chromium"]
+    assert "memlayer" not in json.loads((home / ".cursor" / "mcp.json").read_text())["mcpServers"]
+    assert (home / ".memlayer" / "memory.db").exists()
+
+
+def test_doctor_runs_the_real_server_and_browser_helper(home, monkeypatch):
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    pretend_installed(home, "cursor", "chromium")
+    run_setup()
+    checks = {c.name: c for c in doctor.run_checks(command=COMMAND)}
+    assert checks["MCP server"].ok and "tools" in checks["MCP server"].detail
+    assert checks["Cursor"].ok and checks["Claude Code"].ok
+    assert checks["browser helper responds"].ok
+    assert checks["sync"].ok is None and checks["encryption"].ok is None
+    assert not [c for c in checks.values() if c.ok is False]
+
+
+def test_doctor_spots_a_moved_command(home, monkeypatch):
+    pretend_installed(home, "cursor")
+    clients.add(clients.BY_KEY["cursor"], ["/nowhere/memlayer"])
+    checks = {c.name: c for c in doctor._client_checks(["/nowhere/memlayer"])}
+    assert checks["Cursor"].ok is False and "missing command" in checks["Cursor"].detail
+
+
+def test_cli_dispatch(capsys):
+    cli.main(["--version"])
+    assert capsys.readouterr().out.strip() == __import__("memlayer").__version__
+    with pytest.raises(SystemExit):
+        cli.main(["nonsense"])
+    cli.main(["help"])
+    assert "memlayer setup" in capsys.readouterr().out
+
+
+def test_server_command_prefers_installed_script(monkeypatch, tmp_path):
+    script = tmp_path / "memlayer"
+    script.write_text("")
+    monkeypatch.setattr(sys, "argv", [str(script), "setup"])
+    assert installer.server_command() == [str(script.absolute())]

@@ -1,0 +1,63 @@
+"""The `memlayer` command.
+
+  memlayer            start the MCP server (what your AI apps run)
+  memlayer setup      connect memlayer to your AI apps and browsers
+  memlayer doctor     check that everything works
+  memlayer uninstall  disconnect memlayer from your apps (keeps your memory)
+  memlayer sync | encrypt | browser | extract | cleanup | bench   the individual tools
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+COMMANDS = {
+    "serve": ("memlayer.server", "main"),
+    "setup": ("memlayer.installer", "main"),
+    "doctor": ("memlayer.doctor", "main"),
+    "sync": ("memlayer.sync", "main"),
+    "encrypt": ("memlayer.dbcrypt", "main"),
+    "browser": ("memlayer.browser", "main"),
+    "extract": ("memlayer.extract", "main"),
+    "cleanup": ("memlayer.maintenance", "main"),
+    "bench": ("memlayer.bench.__main__", "main"),
+}
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = sys.argv[1:] if argv is None else argv
+    if not args:  # AI apps start memlayer with no arguments: run the MCP server on stdio
+        from .server import main as serve
+
+        serve()
+        return
+    cmd, rest = args[0], args[1:]
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    if cmd in ("-V", "--version", "version"):
+        from . import __version__
+
+        print(__version__)
+        return
+    if cmd == "uninstall":
+        from .installer import uninstall
+
+        print(json.dumps(uninstall(), indent=2))
+        return
+    if cmd not in COMMANDS:
+        print(f"memlayer: unknown command {cmd!r}\n\n{__doc__.strip()}", file=sys.stderr)
+        sys.exit(2)
+    import importlib
+
+    mod, fn = COMMANDS[cmd]
+    func = getattr(importlib.import_module(mod), fn)
+    if cmd == "serve":
+        func()
+    else:
+        func(rest)
+
+
+if __name__ == "__main__":
+    main()

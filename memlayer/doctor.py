@@ -1,0 +1,217 @@
+"""memlayer doctor: check that every part of memlayer works on this computer, and say how to fix what doesn't.
+
+It really runs things: opens the memory file, starts the MCP server the way your AI apps do and lists its
+tools, and asks the browser helper for its status the way the extension does.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from . import __version__, browser, clients, config
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool | None          # None: not set up (fine, just informational)
+    detail: str
+    fix: str = ""
+
+
+def _db_checks() -> list[Check]:
+    from . import dbcrypt
+    from .store import MemoryStore
+
+    db = Path(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")))
+    out = []
+    try:
+        st = MemoryStore(db)
+        s = st.stats()
+        out.append(Check("memory file", True, f"{db}: {s['episodes']} messages, {s['facts_active']} facts, "
+                                              f"{s['awaiting_review']} to review, {s['awaiting_extraction']} awaiting extraction"))
+        out.append(Check("encryption", True if st.encrypted else None,
+                         "on" if st.encrypted else "off",
+                         "" if st.encrypted else "Optional: memlayer setup --encrypt"))
+        st.close()
+    except dbcrypt.EncryptionError as e:
+        out.append(Check("memory file", False, str(e), "Check the key: memlayer encrypt status"))
+    except Exception as e:
+        out.append(Check("memory file", False, f"{type(e).__name__}: {e}", "Run memlayer setup"))
+    return out
+
+
+def _search_check(full: bool) -> Check:
+    from . import embed
+
+    try:
+        emb = embed.from_env()
+    except RuntimeError as e:
+        return Check("search by meaning", False, str(e), "Run memlayer setup and choose search again")
+    if emb is None:
+        return Check("search by meaning", None, "off (keyword search only)",
+                     "Optional: install the local model (memlayer-mcp[local]) and run memlayer setup")
+    if not full:
+        return Check("search by meaning", True, f"{emb.name} (not loaded; use --full to test it)")
+    try:
+        emb.embed(["memlayer doctor"], "query")
+        return Check("search by meaning", True, f"{emb.name}: working")
+    except Exception as e:
+        return Check("search by meaning", False, f"{emb.name}: {type(e).__name__}: {e}"[:300],
+                     "A local model downloads once from Hugging Face; check your connection")
+
+
+def _sync_check() -> Check:
+    d = os.environ.get("MEMLAYER_SYNC_DIR")
+    if not d:
+        return Check("sync", None, "off", "Optional: memlayer setup --sync-dir <folder you already sync>")
+    from . import sync
+    from .store import MemoryStore
+
+    try:
+        sync.from_env(None)
+    except Exception as e:
+        return Check("sync", False, f"{d}: {e}", "Check the folder and the passphrase file in ~/.memlayer/config.json")
+    st = MemoryStore(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")))
+    s = sync.status(st)
+    st.close()
+    return Check("sync", True, f"{d}; {len(s['devices'])} device(s); last sync {s['last_sync'] or 'never'}")
+
+
+def _extract_check() -> Check:
+    from . import extract
+
+    try:
+        ex = extract.from_env()
+    except extract.ExtractionError as e:
+        return Check("fact extraction", False, str(e), "Run memlayer setup and choose again")
+    if ex is None:
+        return Check("fact extraction", None, "by your AI apps over MCP (no extractor of its own)")
+    if ex.name.startswith("claude"):
+        try:
+            import anthropic  # noqa: F401
+        except ImportError:
+            return Check("fact extraction", False, f"{ex.name}: the anthropic package is missing",
+                         "pipx inject memlayer-mcp anthropic")
+        has_cred = (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("MEMLAYER_ANTHROPIC_KEY_FILE")
+                    or (Path.home() / ".config" / "anthropic").exists())
+        if not has_cred:
+            return Check("fact extraction", False, f"{ex.name}: no Claude credentials found",
+                         "Run: ant auth login   (or set ANTHROPIC_API_KEY)")
+    return Check("fact extraction", True, ex.name)
+
+
+def _server_check(command: list[str]) -> Check:
+    """Start the MCP server exactly as the apps do and list its tools."""
+    import anyio
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+
+    names: list[str] = []
+
+    async def run():
+        params = StdioServerParameters(command=command[0], args=command[1:], env=dict(os.environ))
+        with anyio.fail_after(60):
+            async with Client(params) as c:
+                names.extend(t.name for t in (await c.list_tools()).tools)
+
+    try:
+        anyio.run(run)
+    except Exception as e:
+        return Check("MCP server", False, f"{' '.join(command)}: {type(e).__name__}: {e}"[:300],
+                     "Run memlayer setup again; if it still fails, run `memlayer` in a terminal to see the error")
+    return Check("MCP server", "recall" in names, f"starts and offers {len(names)} tools")
+
+
+def _client_checks(command: list[str]) -> list[Check]:
+    out = []
+    for c in clients.CLIENTS:
+        if not c.installed():
+            continue
+        s = clients.status(c)
+        if s.get("error"):
+            out.append(Check(c.label, False, s["error"], "Run memlayer setup"))
+        elif not s.get("configured"):
+            out.append(Check(c.label, None, "installed, not connected", f"memlayer setup --apps {c.key}"))
+        elif s.get("command_exists") is False:
+            out.append(Check(c.label, False, f"points at a missing command: {s['command']}",
+                             "Run memlayer setup again (memlayer was moved or reinstalled)"))
+        else:
+            out.append(Check(c.label, True, "connected"))
+    return out
+
+
+def _browser_checks() -> list[Check]:
+    st = browser.status()
+    if not st["browsers"]:
+        return [Check("browser helper", None, "not installed", "Optional: memlayer setup (connects your browsers)")]
+    out = []
+    bad = [b for b, v in st["browsers"].items() if not v["launcher_exists"]]
+    out.append(Check("browser helper", not bad, f"registered for {', '.join(st['browsers'])}"
+                     + (f"; missing launcher for {', '.join(bad)}" if bad else ""), "Run memlayer setup"))
+    launcher = next(iter(st["browsers"].values()))
+    path = json.loads(Path(launcher["manifest"]).read_text())["path"]
+    msg = json.dumps({"id": 1, "method": "status"}).encode()
+    try:
+        p = subprocess.run([path], input=struct.pack("=I", len(msg)) + msg, capture_output=True, timeout=60)
+        n = struct.unpack("=I", p.stdout[:4])[0]
+        r = json.loads(p.stdout[4:4 + n])
+        ok = r.get("ok")
+        out.append(Check("browser helper responds", bool(ok), "yes" if ok else r.get("error", "no answer"),
+                         "" if ok else "Run memlayer doctor in a terminal to see the error"))
+    except Exception as e:
+        out.append(Check("browser helper responds", False, f"{type(e).__name__}: {e}"[:200], "Run memlayer setup"))
+    ext = Path(config.path().parent) / "extension" / "manifest.json"
+    out.append(Check("extension files", ext.exists() or None, str(ext.parent) if ext.exists() else "not copied yet",
+                     "" if ext.exists() else "Run memlayer setup"))
+    return out
+
+
+def run_checks(full: bool = False, command: list[str] | None = None) -> list[Check]:
+    from .installer import server_command
+
+    config.load()
+    command = command or server_command()
+    checks = [Check("memlayer", True, f"version {__version__}, Python {sys.version.split()[0]}")]
+    cfg = config.path()
+    checks.append(Check("settings file", cfg.exists() or None, str(cfg) if cfg.exists() else "none yet",
+                        "" if cfg.exists() else "Run memlayer setup"))
+    checks += _db_checks()
+    checks += [_search_check(full), _sync_check(), _extract_check(), _server_check(command)]
+    checks += _client_checks(command)
+    checks += _browser_checks()
+    return checks
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="memlayer doctor", description="Check that memlayer works on this computer.")
+    ap.add_argument("--full", action="store_true", help="also load the meaning-search model (may download it)")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    checks = run_checks(a.full)
+    if a.json:
+        print(json.dumps([c.__dict__ for c in checks], indent=2))
+    else:
+        mark = {True: "ok  ", False: "FAIL", None: "--  "}
+        for c in checks:
+            print(f"{mark[c.ok]} {c.name:<24} {c.detail}")
+            if c.fix and c.ok is not True:
+                print(f"     {'':<24} {c.fix}")
+        failed = [c for c in checks if c.ok is False]
+        print(f"\n{'All good.' if not failed else f'{len(failed)} problem(s) found.'}")
+    if any(c.ok is False for c in checks):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: uv venv && uv pip install -e ".[sync,encrypt,extract,dev]"
+      - name: Test
+        run: .venv/bin/python -m pytest -q
+
+  browser-extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv venv && uv pip install -e ".[dev]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: End-to-end test of the extension
+        run: PYTHON=.venv/bin/python node tests/browser/extension.e2e.js
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv build
+      - name: Install the built package in a clean environment and run setup + doctor
+        run: |
+          uv tool install "$(ls dist/*.whl)[sync]"
+          export HOME="$(mktemp -d)"
+          mkdir -p "$HOME/.cursor"
+          memlayer setup --yes --no-browser --no-encrypt --search none --extractor none --sync-dir ""
+          memlayer doctor
