@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install
-        run: uv venv && uv pip install -e ".[sync,encrypt,extract,dev]"
+        run: uv pip install -e ".[sync,encrypt,extract,dev]"
       - name: Test
         run: .venv/bin/python -m pytest -q
 
@@ -30,7 +30,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      - run: uv venv && uv pip install -e ".[dev]"
+      - run: uv pip install -e ".[dev]"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
