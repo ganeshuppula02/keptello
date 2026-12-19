@@ -264,6 +264,8 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
                 f"and choose {ext}")
     report["command"] = command
     report["next"].append("Restart your AI apps so they start memlayer, then run: memlayer doctor")
+    report["next"].append("Bring in your past chats: export your data from ChatGPT, Claude or Google Takeout (Gemini), "
+                          "then run: memlayer import <the export zip>")
     return report
 
 

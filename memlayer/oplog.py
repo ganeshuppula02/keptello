@@ -12,7 +12,7 @@ import socket
 import sqlite3
 
 EP_COLS = ["id", "created_at", "occurred_at", "source_app", "role", "origin", "scope", "content", "redactions", "flagged",
-           "needs_extraction"]
+           "needs_extraction", "conversation_id", "turn", "external_id"]
 EX_COLS = ["episode_id", "at", "extractor", "facts"]
 FA_COLS = [
     "id", "subject", "predicate", "value", "exclusive", "scope", "origin", "status", "valid_from", "valid_to",

@@ -69,6 +69,27 @@ memlayer doctor
 It opens the memory file, starts the MCP server the way your apps do, asks the browser helper for its
 status, and checks each app's settings, then says how to fix anything that fails.
 
+**Bring in your past chats**
+
+```bash
+memlayer import ~/Downloads/chatgpt-export.zip
+```
+
+Works with a ChatGPT data export (*Settings → Data controls → Export data*), a Claude export
+(*Settings → Privacy → Export data*), and Gemini from Google Takeout (*My Activity → Gemini Apps*,
+choose JSON). Give it the zip, the unzipped folder, or the JSON file. Add `--dry-run` to see what it found
+first, `--since 2025-01-01` for recent chats only, or `--no-replies` to skip the AI's answers.
+
+- Messages keep their original dates and conversations, and secrets are removed as usual.
+- For ChatGPT, only the version of each conversation you kept is imported, not messages you edited away.
+  Saved memories and custom instructions come in too when the export includes them. Saved memories count
+  as ChatGPT's notes about you, so your own words outrank them.
+- Your own messages are queued for fact extraction; the popup and `memlayer doctor` show how many wait.
+- Importing the same export again adds nothing, even on two synced devices, and a message you deleted
+  isn't brought back.
+- The export formats aren't officially documented. memlayer recognises them by their structure and
+  reports any file it doesn't recognise rather than guessing.
+
 **Remove it**
 
 ```bash

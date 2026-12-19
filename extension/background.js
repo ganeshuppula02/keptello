@@ -123,7 +123,7 @@ async function remember(msg) {
   const content = String(msg.content || "").trim();
   if (content.length < 2) return { skipped: "empty" };
   if (await seenRecently(await hashText(`${msg.site}|${msg.role}|${content}`))) return { skipped: "duplicate" };
-  const item = { site: msg.site, role: msg.role, content, scope: s.scope };
+  const item = { site: msg.site, role: msg.role, content, scope: s.scope, chat: msg.chatId || null };
   try {
     const r = await call("remember", item);
     flushQueue();

@@ -195,6 +195,12 @@ class MemoryStore:
         if "needs_extraction" not in ep_cols:
             # 1 for messages saved without facts (e.g. from the browser), until facts are extracted.
             self.db.execute("ALTER TABLE episodes ADD COLUMN needs_extraction INTEGER")
+        for name in ("conversation_id", "turn", "external_id"):
+            # Which conversation a message belongs to and its position in it; external_id is the source's
+            # own message id, for messages imported from another app.
+            if name not in ep_cols:
+                self.db.execute(f"ALTER TABLE episodes ADD COLUMN {name} {'INTEGER' if name == 'turn' else 'TEXT'}")
+        self.db.execute("CREATE INDEX IF NOT EXISTS ep_conv ON episodes(conversation_id, turn)")
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(facts)")}
         for name, ddl in (
             ("use_count", "INTEGER NOT NULL DEFAULT 0"),
@@ -217,9 +223,16 @@ class MemoryStore:
         facts: Iterable[dict[str, Any]] = (),
         occurred_at: str | None = None,
         extract_later: bool = False,
+        conversation_id: str | None = None,
+        turn: int | None = None,
+        external_id: str | None = None,
     ) -> dict[str, Any]:
         """extract_later: no facts were given; mark the message so facts are extracted from it later
-        (by an AI app over MCP, or by a configured extractor)."""
+        (by an AI app over MCP, or by a configured extractor).
+        conversation_id / turn: the conversation the message belongs to and its position in it.
+        external_id: the message's id in the app it came from. The memlayer id is derived from it, so the
+        same message imported twice, even on two synced devices, is stored once, and a message you deleted
+        isn't brought back by importing it again."""
         origin = normalize_origin(origin)
         scope = _norm(scope) or "personal"
         if not content or not content.strip():
@@ -228,13 +241,20 @@ class MemoryStore:
         flagged = origin in ("tool", "web", "assistant") and looks_like_injection(clean)
         at = now_iso()
         occurred = parse_time(occurred_at) or at
-        ep = _id("ep")
+        if external_id:
+            ep = "ep_" + _sha(f"{source_app}|{external_id}")[:16]
+            if self.db.execute("SELECT 1 FROM episodes WHERE id=?", (ep,)).fetchone():
+                return {"episode_id": ep, "duplicate": True}
+            if self.db.execute("SELECT 1 FROM tombstones WHERE id=?", (ep,)).fetchone():
+                return {"episode_id": ep, "skipped": "you deleted this message earlier"}
+        else:
+            ep = _id("ep")
         with self.db:
             self.db.execute(
                 "INSERT INTO episodes(id, created_at, occurred_at, source_app, role, origin, scope, content, redactions,"
-                " flagged, needs_extraction) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                " flagged, needs_extraction, conversation_id, turn, external_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ep, at, occurred, source_app, role, origin, scope, clean, json.dumps(kinds), int(flagged),
-                 int(extract_later and not flagged)),
+                 int(extract_later and not flagged), conversation_id, turn, external_id),
             )
             self.db.execute("INSERT INTO episodes_fts(id, content) VALUES(?,?)", (ep, clean))
             results = [self._add_fact(f, origin, scope, ep, occurred, flagged) for f in facts]

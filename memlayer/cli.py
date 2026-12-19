@@ -4,6 +4,7 @@
   memlayer setup      connect memlayer to your AI apps and browsers
   memlayer doctor     check that everything works
   memlayer uninstall  disconnect memlayer from your apps (keeps your memory)
+  memlayer import F   bring in your ChatGPT, Claude or Gemini history from a data export
   memlayer sync | encrypt | browser | extract | cleanup | bench   the individual tools
 """
 
@@ -22,6 +23,7 @@ COMMANDS = {
     "extract": ("memlayer.extract", "main"),
     "cleanup": ("memlayer.maintenance", "main"),
     "bench": ("memlayer.bench.__main__", "main"),
+    "import": ("memlayer.importers", "main"),
 }
 
 

@@ -103,6 +103,7 @@ class Handler:
             origin=role,  # what you typed is yours; replies are the assistant's
             scope=_str(p, "scope", "personal", 80) or "personal",
             extract_later=role == "user",  # only your own words become facts
+            conversation_id=f"{_app(p)}:{chat}" if (chat := _str(p, "chat", None, 200)) else None,
         )
         self.tick()  # after saving, so a configured extractor sees this message too
         return out
