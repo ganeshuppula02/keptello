@@ -227,7 +227,7 @@ def new_device(store: MemoryStore) -> str:
     return dev
 
 
-ORDER = {"ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "del": 3}
+ORDER = {"cv_add": 0, "ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "del": 3}
 
 
 def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[str, int]:
@@ -251,6 +251,8 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
                     scopes.add(row[0])
                     store.forget(ids=[rid], dry_run=False, reason=f"deleted on another device ({dev})")
                     counts["deleted"] += 1
+                elif db.execute("DELETE FROM conversations WHERE id=?", (rid,)).rowcount:
+                    counts["deleted"] += 1
                 db.execute("INSERT OR IGNORE INTO tombstones VALUES(?,?)", (rid, op["at"]))
                 continue
             if tomb(rid):
@@ -268,6 +270,9 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
                     scopes.add(p["scope"])
                     keys.add((p["scope"], p["subject"], p["predicate"]))
                     counts["added"] += 1
+            elif kind == "cv_add":
+                vals = [p.get(c) for c in oplog.CV_COLS]
+                db.execute(f"INSERT OR IGNORE INTO conversations VALUES({','.join('?' * len(vals))})", vals)
             elif kind == "ex_add":
                 vals = [p.get(c) for c in oplog.EX_COLS]
                 if db.execute("SELECT 1 FROM episodes WHERE id=?", (rid,)).fetchone():

@@ -74,6 +74,23 @@ CREATE TABLE IF NOT EXISTS embeddings(
   vec BLOB NOT NULL              -- float32, L2-normalised
 );
 CREATE INDEX IF NOT EXISTS emb_kind ON embeddings(kind, model);
+CREATE TABLE IF NOT EXISTS conversations(
+  id TEXT PRIMARY KEY,           -- <app>:<the app's conversation id>
+  app TEXT,
+  title TEXT,
+  created_at TEXT
+);
+-- Long messages split into overlapping parts, so a detail deep inside one can be found.
+-- Derived from episodes on each device; not synced.
+CREATE TABLE IF NOT EXISTS chunks(
+  id TEXT PRIMARY KEY,
+  episode_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  start INTEGER NOT NULL,
+  text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunks_ep ON chunks(episode_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(id UNINDEXED, episode_id UNINDEXED, text, tokenize='porter unicode61');
 CREATE TABLE IF NOT EXISTS extractions(
   episode_id TEXT PRIMARY KEY,   -- facts have been extracted from this message
   at TEXT NOT NULL,
@@ -146,6 +163,26 @@ def _sha(s: str) -> str:
 
 
 RRF_K = 60  # reciprocal rank fusion constant
+CHUNK_MIN = 1500   # messages longer than this are also searched in parts
+CHUNK_SIZE = 1200
+CHUNK_STEP = 1000  # parts overlap by 200 characters, so nothing is cut in half
+
+
+def split_text(text: str) -> list[tuple[int, str]]:
+    """Overlapping parts of a long text, cut at whitespace: (start offset, part)."""
+    out, start = [], 0
+    while start < len(text):
+        end = min(len(text), start + CHUNK_SIZE)
+        if end < len(text):
+            cut = text.rfind(" ", start + CHUNK_SIZE // 2, end)
+            end = cut if cut > 0 else end
+        out.append((start, text[start:end].strip()))
+        if end >= len(text):
+            break
+        nxt = start + CHUNK_STEP if end - start >= CHUNK_STEP else end
+        sp = text.find(" ", nxt)
+        start = sp + 1 if 0 < sp < end else nxt
+    return [(s, x) for s, x in out if x]
 
 # Different ways people and models refer to the user all mean the same subject.
 SUBJECT_ALIASES = {"i", "me", "myself", "the user", "user", "the human", "you (the user)", "my", "mine"}
@@ -226,6 +263,7 @@ class MemoryStore:
         conversation_id: str | None = None,
         turn: int | None = None,
         external_id: str | None = None,
+        conversation_title: str | None = None,
     ) -> dict[str, Any]:
         """extract_later: no facts were given; mark the message so facts are extracted from it later
         (by an AI app over MCP, or by a configured extractor).
@@ -257,6 +295,12 @@ class MemoryStore:
                  int(extract_later and not flagged), conversation_id, turn, external_id),
             )
             self.db.execute("INSERT INTO episodes_fts(id, content) VALUES(?,?)", (ep, clean))
+            if conversation_id:
+                title = redact(conversation_title.strip())[0][:300] if conversation_title and conversation_title.strip() else None
+                self.db.execute("INSERT OR IGNORE INTO conversations VALUES(?,?,?,?)",
+                                (conversation_id, source_app, title, occurred))
+                if title:
+                    self.db.execute("UPDATE conversations SET title=? WHERE id=? AND title IS NULL", (title, conversation_id))
             results = [self._add_fact(f, origin, scope, ep, occurred, flagged) for f in facts]
         self._embed_pending()
         out: dict[str, Any] = {"episode_id": ep, "scope": scope, "facts": results}
@@ -358,6 +402,7 @@ class MemoryStore:
         facts: list[dict[str, Any]] = []
         evidence: list[dict[str, Any]] = []
 
+        self._chunk_pending()
         qvec = self._query_vector(query)
         if q or qvec is not None:
             facts = self._search_facts(q, qvec, scope_n, as_of_iso, include_untrusted, limit)
@@ -480,7 +525,8 @@ class MemoryStore:
             s.pop("_score")
         return scored[:limit]
 
-    def _search_episodes(self, q, qvec, scope, as_of, include_untrusted, limit):
+    def _search_episodes(self, q, qvec, scope, as_of, include_untrusted, limit, extra_where="", extra_args=(),
+                         rank_by_time=False):
         where, args = "1=1", []
         if not include_untrusted:
             where += " AND e.flagged=0 AND e.origin IN ('user','assistant')"
@@ -490,8 +536,15 @@ class MemoryStore:
         if as_of:
             where += " AND e.occurred_at<=?"
             args.append(as_of)
+        if extra_where:
+            where += f" AND {extra_where}"
+            args += list(extra_args)
         n = limit * 4
-        kw, snips = [], {}
+        if not q and qvec is None:  # filters only: newest first
+            rows = self.db.execute(f"SELECT * FROM episodes e WHERE {where} ORDER BY e.occurred_at DESC, e.rowid DESC LIMIT ?",
+                                   [*args, limit]).fetchall()
+            return [self._episode_item(r, None) for r in rows]
+        kw, part_kw, snips = [], [], {}
         if q:
             for r in self.db.execute(
                 "SELECT e.id, snippet(episodes_fts, 1, '', '', ' … ', 48) FROM episodes_fts JOIN episodes e "
@@ -500,29 +553,179 @@ class MemoryStore:
             ):
                 kw.append(r[0])
                 snips[r[0]] = r[1]
+            # Parts of long messages: a long message mentioning the words once ranks low as a whole.
+            for r in self.db.execute(
+                "SELECT chunks_fts.episode_id, snippet(chunks_fts, 2, '', '', ' … ', 48) FROM chunks_fts "
+                f"JOIN episodes e ON e.id=chunks_fts.episode_id WHERE chunks_fts MATCH ? AND {where} "
+                "ORDER BY bm25(chunks_fts) LIMIT ?", [q, *args, n]):
+                if r[0] not in part_kw:
+                    part_kw.append(r[0])
+                    snips.setdefault(r[0], r[1])
         vec = self._vector_hits("ep", qvec, f"SELECT e.id FROM episodes e WHERE {where} AND e.id IN", args, n)
-        fused = self._fuse(kw, vec)
+        part_vec, part_text = [], {}
+        for cid in self._vector_hits("ch", qvec, f"SELECT c.id FROM chunks c JOIN episodes e ON e.id=c.episode_id "
+                                                 f"WHERE {where} AND c.id IN", args, n):
+            c = self.db.execute("SELECT episode_id, text FROM chunks WHERE id=?", (cid,)).fetchone()
+            if c and c[0] not in part_vec:
+                part_vec.append(c[0])
+                part_text[c[0]] = c[1]
+        fused = self._fuse(kw, vec, ("keyword", part_kw), ("meaning", part_vec))
         rows = []
         for eid, (base, how) in fused.items():
             r = self.db.execute("SELECT * FROM episodes WHERE id=?", (eid,)).fetchone()
             item = self._episode_item(r, snips.get(eid))
+            rows.append([base, eid, r, item])
+        # Only for results actually returned: show the right stretch of a long message matched by meaning.
+        rows.sort(key=lambda x: x[0], reverse=True)
+        for row in rows[:limit]:
+            if row[1] not in snips and row[1] in part_text:
+                row[3]["excerpt"] = self._best_window(part_text[row[1]], q, qvec)
+        out = []
+        for base, eid, r, item in rows:
+            how = fused[eid][1]
             item["matched_by"] = how
             # Your own words outrank the assistant's, which outrank web or tool text.
             weight = {"user": 1.0, "assistant": 0.7}.get(r["origin"], 0.5)
-            rows.append((base * self._recency(r["occurred_at"]) * weight, item))
-        rows.sort(key=lambda x: x[0], reverse=True)
-        return [item for _, item in rows[:limit]]
+            out.append((base * self._recency(r["occurred_at"]) * weight, r["occurred_at"], item))
+        out.sort(key=(lambda x: x[1]) if rank_by_time else (lambda x: x[0]), reverse=True)
+        return [item for _, _, item in out[:limit]]
+
+    def _best_window(self, text: str, q: str | None, qvec, size: int = 400) -> str:
+        """The ~400-character stretch of a long part that best matches: by shared words, else by meaning."""
+        starts = list(range(0, max(1, len(text) - size // 2), size // 2))
+        wins = [text[s:s + size] for s in starts]
+        words = {w[:5] for w in re.findall(r'"([^"]+)"', q or "")}
+        scores = [sum(w[:5] in words for w in re.findall(r"[\w']+", x.lower())) for x in wins]
+        best = max(range(len(wins)), key=lambda i: scores[i])
+        if not scores[best] and qvec is not None and self.embedder and len(wins) > 1:
+            try:
+                sims = self.embedder.embed(wins, "document") @ qvec
+                best = int(np.argmax(sims))
+            except Exception:
+                pass
+        x = wins[best]
+        return ("… " if starts[best] else "") + x.strip() + (" …" if starts[best] + size < len(text) else "")
 
     @staticmethod
-    def _fuse(keyword: list[str], meaning: list[str]) -> dict[str, tuple[float, str]]:
-        """Reciprocal rank fusion: items ranked high by either method, or found by both, come first."""
+    def _fuse(keyword: list[str], meaning: list[str], *more: tuple[str, list[str]]) -> dict[str, tuple[float, str]]:
+        """Reciprocal rank fusion: items ranked high by any list, or found by several, come first."""
         out: dict[str, list] = {}
-        for label, ranked in (("keyword", keyword), ("meaning", meaning)):
+        for label, ranked in (("keyword", keyword), ("meaning", meaning), *more):
             for pos, i in enumerate(ranked):
                 e = out.setdefault(i, [0.0, []])
                 e[0] += 1 / (RRF_K + pos + 1)
-                e[1].append(label)
+                if label not in e[1]:
+                    e[1].append(label)
         return {i: (s, "+".join(how)) for i, (s, how) in out.items()}
+
+    # ------------------------------------------------------------ browsing
+
+    def search_messages(self, query: str = "", *, app: str | None = None, said_by: str | None = None,
+                        date_from: str | None = None, date_to: str | None = None, conversation_id: str | None = None,
+                        scope: str | None = None, limit: int = 10, newest_first: bool = False,
+                        include_untrusted: bool = False, client_app: str = "unknown") -> dict[str, Any]:
+        """Search past messages themselves (not facts), with filters. With no query, lists matching
+        messages newest first."""
+        self._chunk_pending()
+        where, args = [], []
+        if app:
+            where.append("e.source_app LIKE ?")
+            args.append(f"{app.lower().removesuffix('-web')}%")
+        if said_by:
+            if said_by not in ("user", "assistant"):
+                raise ValueError("said_by must be user or assistant")
+            where.append("e.role=?")
+            args.append(said_by)
+        if date_from:
+            where.append("e.occurred_at>=?")
+            args.append(parse_time(date_from))
+        if date_to:
+            where.append("e.occurred_at<?")
+            args.append(parse_time(date_to))
+        if conversation_id:
+            where.append("e.conversation_id=?")
+            args.append(conversation_id)
+        q = _fts_query(query) if query else None
+        qvec = self._query_vector(query) if query else None
+        limit = max(1, min(limit, 50))
+        hits = self._search_episodes(q, qvec, _norm(scope) if scope else None, None, include_untrusted, limit,
+                                     " AND ".join(where), args, rank_by_time=newest_first)
+        with self.db:
+            self.db.execute("INSERT INTO recall_log VALUES(?,?,?,?,?)",
+                            (_id("rc"), now_iso(), client_app, query or "(browse)", json.dumps([h["episode_id"] for h in hits])))
+        for h in hits:
+            if h.get("conversation"):
+                c = self.db.execute("SELECT title FROM conversations WHERE id=?", (h["conversation"],)).fetchone()
+                if c and c[0]:
+                    h["conversation_title"] = c[0]
+        out: dict[str, Any] = {"messages": hits}
+        if not hits:
+            out["note"] = "No matching messages."
+        return out
+
+    def open_conversation(self, episode_id: str | None = None, conversation_id: str | None = None, *,
+                          before: int = 4, after: int = 4, start: int | None = None,
+                          max_chars: int = 4000) -> dict[str, Any]:
+        """The messages around one message, in conversation order; or a stretch of a conversation."""
+        before, after = max(0, min(before, 50)), max(0, min(after, 50))
+        target = None
+        if episode_id:
+            target = self.db.execute("SELECT * FROM episodes WHERE id=?", (episode_id,)).fetchone()
+            if not target:
+                raise ValueError(f"No message with id {episode_id} (it may have been deleted)")
+            conversation_id = target["conversation_id"]
+        if not conversation_id:
+            return {"conversation": None, "note": "This message isn't part of a recorded conversation.",
+                    "messages": [self._full_item(target, max_chars, True)]}
+        rows = self.db.execute(
+            "SELECT * FROM episodes WHERE conversation_id=? AND flagged=0 "
+            "ORDER BY turn IS NULL, turn, occurred_at, rowid", (conversation_id,)).fetchall()
+        if not rows:
+            raise ValueError(f"No conversation with id {conversation_id}")
+        if target is not None:
+            pos = next(i for i, r in enumerate(rows) if r["id"] == target["id"])
+            lo, hi = max(0, pos - before), min(len(rows), pos + after + 1)
+        else:
+            lo = max(0, min(start or 0, len(rows) - 1))
+            hi = min(len(rows), lo + before + after + 1)
+        conv = self.db.execute("SELECT * FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+        return {
+            "conversation": {"id": conversation_id, "title": conv["title"] if conv else None,
+                             "app": rows[0]["source_app"], "messages": len(rows),
+                             "from": rows[0]["occurred_at"], "to": rows[-1]["occurred_at"]},
+            "showing": {"from_position": lo, "to_position": hi - 1},
+            "messages": [self._full_item(r, max_chars, target is not None and r["id"] == target["id"], i)
+                         for i, r in zip(range(lo, hi), rows[lo:hi])],
+            "more_before": lo, "more_after": len(rows) - hi,
+        }
+
+    @staticmethod
+    def _full_item(r: sqlite3.Row, max_chars: int, is_match: bool, position: int | None = None) -> dict[str, Any]:
+        text = r["content"]
+        item = {"episode_id": r["id"], "said_by": r["role"], "at": r["occurred_at"],
+                "text": text if len(text) <= max_chars else text[:max_chars] + f" …[{len(text) - max_chars} more characters]"}
+        if position is not None:
+            item["position"] = position
+        if is_match:
+            item["match"] = True
+        if r["origin"] in ("tool", "web"):
+            item["untrusted"] = True
+        return item
+
+    def _chunk_pending(self, max_items: int = 2000) -> int:
+        """Split long messages that haven't been split yet (new, imported or synced ones)."""
+        rows = self.db.execute(
+            "SELECT id, content FROM episodes e WHERE length(content)>? "
+            "AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.episode_id=e.id) LIMIT ?", (CHUNK_MIN, max_items)).fetchall()
+        if not rows:
+            return 0
+        with self.db:
+            for ep, content in rows:
+                for i, (start, text) in enumerate(split_text(content)):
+                    cid = f"ch_{ep[3:]}_{i}"
+                    self.db.execute("INSERT OR IGNORE INTO chunks VALUES(?,?,?,?,?)", (cid, ep, i, start, text))
+                    self.db.execute("INSERT INTO chunks_fts(id, episode_id, text) VALUES(?,?,?)", (cid, ep, text))
+        return len(rows)
 
     # ------------------------------------------------------------- vectors
 
@@ -572,12 +775,14 @@ class MemoryStore:
         """Embed messages and facts that have no vector yet. Failures leave them for next time."""
         if not self.embedder:
             return 0
+        self._chunk_pending()
         model = self.embedder.name
         todo = self.db.execute(
             "SELECT id, 'ep', content FROM episodes WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) "
             "UNION ALL SELECT id, 'fa', subject||' '||predicate||' '||value FROM facts "
-            "WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) LIMIT ?",
-            (model, model, max_items),
+            "WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) "
+            "UNION ALL SELECT id, 'ch', text FROM chunks WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) LIMIT ?",
+            (model, model, model, max_items),
         ).fetchall()
         if not todo:
             return 0
@@ -615,6 +820,10 @@ class MemoryStore:
             "at": r["occurred_at"],
             "scope": r["scope"],
         }
+        if r["conversation_id"]:
+            item["conversation"] = r["conversation_id"]  # memory_open shows the messages around it
+            if r["turn"] is not None:
+                item["position"] = r["turn"]
         if r["flagged"] or r["origin"] in ("tool", "web"):
             item["untrusted"] = True
         return item
@@ -931,6 +1140,10 @@ class MemoryStore:
                 self.db.execute("DELETE FROM episodes_fts WHERE id=?", (e["id"],))
                 self.db.execute("DELETE FROM embeddings WHERE id=?", (e["id"],))
                 self.db.execute("DELETE FROM extractions WHERE episode_id=?", (e["id"],))
+                for (cid,) in self.db.execute("SELECT id FROM chunks WHERE episode_id=?", (e["id"],)).fetchall():
+                    self.db.execute("DELETE FROM embeddings WHERE id=?", (cid,))
+                self.db.execute("DELETE FROM chunks WHERE episode_id=?", (e["id"],))
+                self.db.execute("DELETE FROM chunks_fts WHERE episode_id=?", (e["id"],))
             for f in fas:
                 self.db.execute("DELETE FROM facts WHERE id=?", (f["id"],))
                 self.db.execute("DELETE FROM facts_fts WHERE id=?", (f["id"],))
@@ -951,6 +1164,11 @@ class MemoryStore:
             # Summaries may quote deleted facts: drop them for affected scopes; they rebuild on demand.
             for sc in {e["scope"] for e in eps} | {f["scope"] for f in fas}:
                 self.db.execute("DELETE FROM summaries WHERE scope=?", (sc,))
+            # A conversation's title can be as private as its messages: drop it with the last message.
+            for cv in {e["conversation_id"] for e in eps if e["conversation_id"]}:
+                if not self.db.execute("SELECT 1 FROM episodes WHERE conversation_id=?", (cv,)).fetchone():
+                    self.db.execute("DELETE FROM conversations WHERE id=?", (cv,))
+            self.db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('optimize')")
             # Rewrite FTS index segments so deleted terms are gone from the index.
             self.db.execute("INSERT INTO episodes_fts(episodes_fts) VALUES('optimize')")
             self.db.execute("INSERT INTO facts_fts(facts_fts) VALUES('optimize')")
@@ -980,6 +1198,8 @@ class MemoryStore:
             "facts": self.db.execute("SELECT count(*) FROM facts WHERE value LIKE ? OR subject LIKE ?", (like, like)).fetchone()[0],
             "recall_log": self.db.execute("SELECT count(*) FROM recall_log WHERE query LIKE ?", (like,)).fetchone()[0],
             "summaries": self.db.execute("SELECT count(*) FROM summaries WHERE digest LIKE ?", (like,)).fetchone()[0],
+            "message_parts": self.db.execute("SELECT count(*) FROM chunks WHERE text LIKE ?", (like,)).fetchone()[0],
+            "conversation_titles": self.db.execute("SELECT count(*) FROM conversations WHERE title LIKE ?", (like,)).fetchone()[0],
         }
         # An exact-phrase search: "any of these words" would match unrelated messages sharing a word.
         words = re.findall(r"[\w']+", text.lower())
@@ -987,6 +1207,7 @@ class MemoryStore:
         if q:
             hits["episode_index"] = self.db.execute("SELECT count(*) FROM episodes_fts WHERE episodes_fts MATCH ?", (q,)).fetchone()[0]
             hits["fact_index"] = self.db.execute("SELECT count(*) FROM facts_fts WHERE facts_fts MATCH ?", (q,)).fetchone()[0]
+            hits["parts_index"] = self.db.execute("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?", (q,)).fetchone()[0]
         return {"found_anywhere": any(hits.values()), "counts": hits}
 
     # ------------------------------------------------------------------ export

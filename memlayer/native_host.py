@@ -104,6 +104,7 @@ class Handler:
             scope=_str(p, "scope", "personal", 80) or "personal",
             extract_later=role == "user",  # only your own words become facts
             conversation_id=f"{_app(p)}:{chat}" if (chat := _str(p, "chat", None, 200)) else None,
+            conversation_title=_str(p, "title", None, 300),
         )
         self.tick()  # after saving, so a configured extractor sees this message too
         return out

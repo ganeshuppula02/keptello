@@ -305,7 +305,8 @@ def import_parsed(store, parsed: Parsed, *, replies: bool = True, extract: bool 
                 r = store.remember(
                     m.text, source_app=conv.app, role=m.role, origin=m.role, scope=scope,
                     occurred_at=m.at.isoformat() if m.at else None, extract_later=want_facts,
-                    conversation_id=f"{conv.app}:{conv.conv_id}", turn=turn, external_id=f"{conv.conv_id}:{m.ext_id}")
+                    conversation_id=f"{conv.app}:{conv.conv_id}", turn=turn, external_id=f"{conv.conv_id}:{m.ext_id}",
+                    conversation_title=conv.title or None)
                 if r.get("duplicate"):
                     counts["already_imported"] += 1
                 elif r.get("skipped"):

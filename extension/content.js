@@ -30,6 +30,12 @@
     });
   }
 
+  // The chat's title from the browser tab, without the site's name ("Trip ideas - ChatGPT" -> "Trip ideas").
+  const chatTitle = () => {
+    const t = document.title.replace(/\s*[-|–]\s*(ChatGPT|Claude|Gemini|Google Gemini)\s*$/i, "").trim();
+    return t && !/^(ChatGPT|Claude|Gemini|Google Gemini|New chat)$/i.test(t) ? t.slice(0, 200) : null;
+  };
+
   const chatKey = () => {
     const id = A.chatId();
     return id ? `${A.site}:${id}` : null;
@@ -65,7 +71,7 @@
     const now = Date.now();
     if (text === lastSent.text && now - lastSent.at < 3000) return; // Enter and click both fired
     lastSent = { text, at: now };
-    ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId() });
+    ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle() });
     closePanel();
   }
 
@@ -118,7 +124,7 @@
       watching.delete(el);
       seenReplies.add(el);
       const reply = clean(now); // a reply that quotes an inserted memory block mustn't store it again
-      if (reply.length >= 2) ask("remember", { site: A.site, role: "assistant", content: reply, chatId: A.chatId() });
+      if (reply.length >= 2) ask("remember", { site: A.site, role: "assistant", content: reply, chatId: A.chatId(), title: chatTitle() });
     }, REPLY_SETTLE_MS);
     watching.set(el, { text, timer });
   }

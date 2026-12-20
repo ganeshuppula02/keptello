@@ -152,6 +152,8 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 |---|---|
 | `remember` | Save the original text plus extracted facts (subject / predicate / value) |
 | `recall` | Search memory; returns current facts with sources and the original messages, within a token budget. Supports `as_of` and `scope` |
+| `memory_search` | Search past messages themselves, filtered by app, who said it, dates or conversation; or list them newest first |
+| `memory_open` | Read a conversation around a message, or page through a whole conversation, with its title and dates |
 | `explain` | Full history of a fact, with the source message for each value |
 | `correct` | Fix or retract a wrong memory; history is kept |
 | `forget` | Preview, then permanently delete by id or query; returns a receipt |
@@ -185,6 +187,24 @@ app ◀──recall──── budget + cite ◀─ fuse (RRF) × recency × tr
 - Trust ranks: user 3, assistant 2, tool and web 1. A lower-ranked source can only *propose* a change.
 - The calling model does the fact extraction (the server tells it how), so the server needs no API key
   and no network.
+
+## Browsing the full history
+
+Facts are a summary. The original conversations are kept too, and AI apps can read them:
+
+- `recall` results point to the conversation each message came from. When a snippet isn't enough,
+  `memory_open` shows the messages around it in order, with the conversation's title, and says how many
+  more come before and after.
+- `memory_search` looks through past messages with filters ("what did I ask Claude about the budget in
+  March?"), and an AI app can keep searching with different words when the first try misses.
+- Long messages (pasted documents, long answers) are also searched in overlapping parts of about 1,200
+  characters, by keyword and by meaning, so a detail deep inside one is found, and the snippet shows that
+  part rather than the start of the message.
+- Conversations come from imports and from the browser extension, which also records the chat's title.
+  Deleting a conversation's last message deletes its title too, on every synced device.
+
+This follows recent research finding that letting the model search and read the original history does
+as well as, or better than, building ever richer memory structures.
 
 ## Daily cleanup
 

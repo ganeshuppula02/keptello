@@ -14,6 +14,7 @@ import sqlite3
 EP_COLS = ["id", "created_at", "occurred_at", "source_app", "role", "origin", "scope", "content", "redactions", "flagged",
            "needs_extraction", "conversation_id", "turn", "external_id"]
 EX_COLS = ["episode_id", "at", "extractor", "facts"]
+CV_COLS = ["id", "app", "title", "created_at"]
 FA_COLS = [
     "id", "subject", "predicate", "value", "exclusive", "scope", "origin", "status", "valid_from", "valid_to",
     "recorded_at", "confirmations", "supersedes", "superseded_by", "source_episode_id", "note",
@@ -70,11 +71,14 @@ END""",
 END""",
         # "facts were extracted from this message", so other devices don't extract it again.
         # Logged under the message's id, so forgetting the message scrubs this too.
+        f"""CREATE TRIGGER IF NOT EXISTS sync_cv_add AFTER INSERT ON conversations BEGIN
+  {_emit('cv_add', 'NEW.id', _obj(CV_COLS, 'NEW'))}
+END""",
         f"""CREATE TRIGGER IF NOT EXISTS sync_ex_add AFTER INSERT ON extractions BEGIN
   {_emit('ex_add', 'NEW.episode_id', _obj(EX_COLS, 'NEW'))}
 END""",
     ]
-    for table in ("episodes", "facts"):
+    for table in ("episodes", "facts", "conversations"):
         # A delete also scrubs this device's earlier ops for the row, since they hold its content.
         t.append(
             f"""CREATE TRIGGER IF NOT EXISTS sync_{table}_del AFTER DELETE ON {table} BEGIN
@@ -118,7 +122,8 @@ def _backfill(db: sqlite3.Connection) -> None:
     seq = int(db.execute("SELECT v FROM sync_meta WHERE k='seq'").fetchone()[0])
     rows = []
     for table, key, cols, kind in (("episodes", "id", EP_COLS, "ep_add"), ("facts", "id", FA_COLS, "fa_add"),
-                                   ("extractions", "episode_id", EX_COLS, "ex_add")):
+                                   ("extractions", "episode_id", EX_COLS, "ex_add"),
+                                   ("conversations", "id", CV_COLS, "cv_add")):
         for r in db.execute(
             f"SELECT {key}, {_obj(cols, table)} FROM {table} "
             f"WHERE {key} NOT IN (SELECT row_id FROM oplog WHERE type='{kind}') ORDER BY rowid"

@@ -26,6 +26,11 @@ When to recall: at the start of a task, and whenever the user refers to somethin
 ("like last time", "our convention", "what did I decide about ..."). Skip recall for self-contained
 questions. Cite memories you use (app and date) when it helps the user trust the answer.
 
+When recall's evidence is only a snippet, or the question needs the surrounding discussion, call
+memory_open with that message's episode_id to read the messages around it. Use memory_search to look
+through past messages with filters (which app, who said it, dates, one conversation), and to keep
+searching with different words when the first recall misses.
+
 Chats from the user's browser (ChatGPT, Claude, Gemini on the web) are saved without facts. When
 memory_profile shows awaiting_extraction above 0 and you are not in the middle of something for the user,
 call memory_pending_extraction, extract facts from each message by the rules below, and save them with
@@ -115,6 +120,47 @@ def recall(
         max_tokens=max_tokens,
         client_app=CLIENT_APP,
     )
+
+
+@server.tool()
+def memory_search(
+    query: str = "",
+    app: str | None = None,
+    said_by: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    conversation_id: str | None = None,
+    scope: str | None = None,
+    limit: int = 10,
+    newest_first: bool = False,
+) -> dict[str, Any]:
+    """Search the user's past messages themselves (their own words and the AI's replies), with filters.
+
+    query: what to look for; leave empty to list messages matching the filters, newest first.
+    app: chatgpt, claude, gemini, claude-code, cursor, ... (the app the message was written in).
+    said_by: user or assistant. date_from / date_to: ISO dates. conversation_id: one conversation.
+    newest_first: sort by date instead of relevance.
+    Each result has an episode_id; call memory_open with it to read the conversation around it."""
+    _tick()
+    return store().search_messages(query, app=app, said_by=said_by, date_from=date_from, date_to=date_to,
+                                   conversation_id=conversation_id, scope=scope, limit=limit,
+                                   newest_first=newest_first, client_app=CLIENT_APP)
+
+
+@server.tool()
+def memory_open(
+    episode_id: str | None = None,
+    conversation_id: str | None = None,
+    before: int = 4,
+    after: int = 4,
+    start: int | None = None,
+) -> dict[str, Any]:
+    """Read a past conversation: the messages around one message (episode_id), or a stretch of a
+    conversation (conversation_id, from position start). Shows the conversation's title and dates, each
+    message in full, and how many more messages come before and after, so you can keep reading."""
+    if not episode_id and not conversation_id:
+        raise ValueError("Give an episode_id or a conversation_id")
+    return store().open_conversation(episode_id, conversation_id, before=before, after=after, start=start)
 
 
 @server.tool()
