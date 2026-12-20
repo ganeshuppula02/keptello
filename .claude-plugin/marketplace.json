@@ -1,0 +1,15 @@
+{
+  "name": "memlayer",
+  "owner": { "name": "memlayer contributors" },
+  "description": "memlayer: your own long-term memory for every AI app.",
+  "plugins": [
+    {
+      "name": "memlayer",
+      "source": "./plugin",
+      "description": "Long-term memory shared by Claude Code and your other AI apps, stored on your computer.",
+      "version": "0.2.0",
+      "category": "productivity",
+      "tags": ["memory", "mcp", "privacy"]
+    }
+  ]
+}

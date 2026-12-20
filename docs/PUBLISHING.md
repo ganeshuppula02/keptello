@@ -63,6 +63,49 @@ memlayer setup
 4. After approval, copy the store's extension ID into `STORE_EXTENSION_ID` in `memlayer/browser.py` and
    release a new version, so `memlayer setup` lets the store version connect.
 
+## 4. Claude Code plugin
+
+The repository is its own plugin marketplace: `.claude-plugin/marketplace.json` lists the plugin in
+`plugin/`. Check it with the Claude Code CLI before each release:
+
+```bash
+claude plugin validate . --strict
+```
+
+```bash
+claude plugin validate ./plugin --strict --profile directory
+```
+
+Keep `version` in `plugin/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` equal to the
+package version (a test checks this).
+
+**Anthropic's plugin directory** (reaches claude.ai, Cowork and Claude Code users): submit through the
+developer portal at claude.ai/directory/manage, which needs a paid Claude plan. The directory requires a
+license (a LICENSE file at the repository root counts) and uses the icon at
+`plugin/.claude-plugin/icon.png`; the first submission fixes the listing icon. It also runs a safety scan
+and policy review. Add `documentationUrl`, `supportUrl` and `privacyPolicyUrl` to plugin.json once those
+pages are public.
+
+## 5. MCP Registry and directories
+
+`server.json` describes memlayer for the official MCP Registry (namespace `io.github.ganeshuppula02`). The
+registry checks that the PyPI package belongs to you through the hidden `mcp-name:` line at the top of
+README.md, so publish to PyPI first, then:
+
+```bash
+mcp-publisher login github
+```
+
+```bash
+mcp-publisher publish
+```
+
+Update `version` in `server.json` with each release. If you rename the package, change `identifier`
+there too.
+
+Glama and Smithery list servers from public GitHub repositories: once the repository is public, add it
+through their "add server" pages. claude-plugins.dev and similar sites pick up public plugin marketplaces.
+
 ## Before the first public release
 
 - Add a license file and the matching `license` field in `pyproject.toml`.

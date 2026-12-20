@@ -141,6 +141,11 @@ def _client_checks(command: list[str]) -> list[Check]:
             out.append(Check(c.label, False, s["error"], "Run memlayer setup"))
         elif not s.get("configured"):
             out.append(Check(c.label, None, "installed, not connected", f"memlayer setup --apps {c.key}"))
+        elif s.get("duplicate"):
+            out.append(Check(c.label, False, "connected twice: through the plugin and by hand, so every tool appears twice",
+                             "Run memlayer setup (it removes the hand-added entry)"))
+        elif s.get("via") == "plugin":
+            out.append(Check(c.label, True, "connected through the memlayer plugin"))
         elif s.get("command_exists") is False:
             out.append(Check(c.label, False, f"points at a missing command: {s['command']}",
                              "Run memlayer setup again (memlayer was moved or reinstalled)"))

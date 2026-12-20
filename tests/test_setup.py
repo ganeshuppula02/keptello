@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -163,3 +164,20 @@ def test_server_command_prefers_installed_script(monkeypatch, tmp_path):
     script.write_text("")
     monkeypatch.setattr(sys, "argv", [str(script), "setup"])
     assert installer.server_command() == [str(script.absolute())]
+
+
+def test_claude_code_plugin_takes_over(home, monkeypatch):
+    """With the memlayer plugin installed, setup doesn't add a second, hand-made entry, and removes an old one."""
+    fake = next(p for p in os.environ["PATH"].split(os.pathsep) if (Path(p) / "claude").exists())
+    script = Path(fake) / "claude"
+    script.write_text(script.read_text().replace(
+        'case "$1 $2" in',
+        'if [ "$1 $2 $3" = "plugin list --json" ]; then echo \'[{"id": "memlayer@memlayer", "enabled": true}]\'; exit 0; fi\n'
+        'case "$1 $2" in'))
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    r = steps(run_setup(browser=False, clients=["claude-code"]))
+    assert r["Claude Code"] == "connected through the memlayer plugin"
+    log = (home / "claude-calls.log").read_text()
+    assert "mcp add" not in log and "mcp remove memlayer --scope user" in log
+    st = clients.status(clients.BY_KEY["claude-code"])
+    assert st == {"configured": True, "via": "plugin"}

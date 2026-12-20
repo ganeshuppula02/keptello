@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ganeshuppula02/memlayer",
+  "title": "memlayer",
+  "description": "Your own long-term memory for every AI app: local, encrypted, synced, with sources for every memory.",
+  "repository": { "url": "https://github.com/ganeshuppula02/memlayer", "source": "github" },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "memlayer-mcp",
+      "version": "0.2.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "MEMLAYER_APP", "description": "Name of the app using memlayer, shown with each memory's source", "isRequired": false },
+        { "name": "MEMLAYER_DB", "description": "Where the memory file lives (default ~/.memlayer/memory.db)", "isRequired": false }
+      ]
+    }
+  ]
+}

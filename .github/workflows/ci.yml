@@ -51,3 +51,15 @@ jobs:
           mkdir -p "$HOME/.cursor"
           memlayer setup --yes --no-browser --no-encrypt --search none --extractor none --sync-dir ""
           memlayer doctor
+
+  claude-code-plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate the marketplace and plugin with the Claude Code CLI
+        run: |
+          npx -y @anthropic-ai/claude-code plugin validate . --strict
+          npx -y @anthropic-ai/claude-code plugin validate ./plugin --strict

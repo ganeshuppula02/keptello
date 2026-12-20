@@ -1,0 +1,10 @@
+{
+  "name": "memlayer",
+  "displayName": "memlayer",
+  "version": "0.2.0",
+  "description": "Your own long-term memory, shared by Claude Code, Claude, ChatGPT, Gemini, Cursor and more. Stored on your computer, encrypted if you like, with every memory traceable to where it came from.",
+  "author": { "name": "memlayer contributors" },
+  "homepage": "https://github.com/ganeshuppula02/memlayer",
+  "repository": "https://github.com/ganeshuppula02/memlayer",
+  "keywords": ["memory", "long-term memory", "mcp", "context", "recall", "privacy", "local-first"]
+}

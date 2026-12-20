@@ -24,6 +24,7 @@ COMMANDS = {
     "cleanup": ("memlayer.maintenance", "main"),
     "bench": ("memlayer.bench.__main__", "main"),
     "import": ("memlayer.importers", "main"),
+    "hook": ("memlayer.hooks", "main"),
 }
 
 

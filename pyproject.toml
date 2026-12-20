@@ -56,7 +56,7 @@ packages = ["memlayer"]
 "extension" = "memlayer/_extension"
 
 [tool.hatch.build.targets.sdist]
-include = ["memlayer", "extension", "tests", "README.md", "pyproject.toml"]
+include = ["memlayer", "extension", "plugin", ".claude-plugin", "server.json", "tests", "README.md", "PRIVACY.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

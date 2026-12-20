@@ -1,0 +1,27 @@
+{
+  "description": "Loads your memory summary when a session starts, and saves the session's messages to memlayer after each reply.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" session-start", "timeout": 20 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" capture", "timeout": 60, "async": true }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" capture", "timeout": 60 }
+        ]
+      }
+    ]
+  }
+}

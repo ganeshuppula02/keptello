@@ -93,16 +93,42 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def claude_plugin_installed() -> bool:
+    """Is the memlayer Claude Code plugin installed and enabled? (It brings its own MCP server.)"""
+    if not shutil.which("claude"):
+        return False
+    try:
+        p = subprocess.run(["claude", "plugin", "list", "--json"], capture_output=True, text=True, timeout=30)
+        plugins = json.loads(p.stdout or "[]")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return False
+    return any(isinstance(x, dict) and str(x.get("id", "")).startswith(f"{NAME}@") and x.get("enabled", True)
+               for x in plugins)
+
+
+def _manual_claude_entry(client: Client) -> bool:
+    try:
+        p = subprocess.run([client.cli, "mcp", "get", NAME], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return p.returncode == 0
+
+
 def status(client: Client) -> dict[str, Any]:
     """Is memlayer configured in this app, and does its command still exist?"""
     if client.cli:
         if not shutil.which(client.cli):
             return {"configured": False}
         try:
-            p = subprocess.run([client.cli, "mcp", "get", NAME], capture_output=True, text=True, timeout=30)
-        except (OSError, subprocess.TimeoutExpired):
+            manual = _manual_claude_entry(client)
+        except Exception:
             return {"configured": False, "error": "couldn't ask the claude command"}
-        return {"configured": p.returncode == 0, "detail": p.stdout.strip()[:300]}
+        if claude_plugin_installed():
+            out = {"configured": True, "via": "plugin"}
+            if manual:
+                out["duplicate"] = True  # both the plugin and a hand-added entry: every tool would appear twice
+            return out
+        return {"configured": manual}
     path = client.config_file()
     try:
         entry = _read(path).get(client.servers_key, {}).get(NAME)
@@ -116,6 +142,10 @@ def status(client: Client) -> dict[str, Any]:
 
 
 def add(client: Client, command: list[str]) -> str:
+    if client.cli and claude_plugin_installed():
+        # The plugin already runs memlayer for Claude Code; a second entry would double every tool.
+        subprocess.run([client.cli, "mcp", "remove", NAME, "--scope", "user"], capture_output=True, timeout=30)
+        return "connected through the memlayer plugin"
     if client.cli:
         # Replace any earlier entry so the command path stays current.
         subprocess.run([client.cli, "mcp", "remove", NAME, "--scope", "user"], capture_output=True, timeout=30)

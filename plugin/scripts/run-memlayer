@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts the memlayer program installed on this computer (the plugin doesn't contain it).
+# Looks on PATH and in the places uv and pipx install tools, since apps don't always start with your
+# shell's PATH. Falls back to uvx, which fetches memlayer from PyPI once it's published there.
+for c in "$(command -v memlayer 2>/dev/null)" "$HOME/.local/bin/memlayer" "$HOME/.cargo/bin/memlayer" \
+         "/opt/homebrew/bin/memlayer" "/usr/local/bin/memlayer"; do
+  if [ -n "$c" ] && [ -x "$c" ]; then exec "$c" "$@"; fi
+done
+if command -v uvx >/dev/null 2>&1; then
+  exec uvx --from "memlayer-mcp[all]" memlayer "$@"
+fi
+echo "memlayer isn't installed. Install it with:  uv tool install 'memlayer-mcp[all]'  then: memlayer setup" >&2
+exit 1

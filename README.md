@@ -1,5 +1,7 @@
 # memlayer
 
+<!-- mcp-name: io.github.ganeshuppula02/memlayer -->
+
 A portable, user-owned memory layer for AI apps, served over [MCP](https://modelcontextprotocol.io).
 One memory shared by Claude Code, Cursor, Claude Desktop and any other MCP client, and by ChatGPT,
 Claude and Gemini in your browser through the memlayer extension.
@@ -68,6 +70,33 @@ memlayer doctor
 
 It opens the memory file, starts the MCP server the way your apps do, asks the browser helper for its
 status, and checks each app's settings, then says how to fix anything that fails.
+
+**Claude Code plugin**
+
+In Claude Code, install the plugin (after installing memlayer itself, above):
+
+```text
+/plugin install memlayer --marketplace ganeshuppula02/memlayer
+```
+
+Or in two steps: `/plugin marketplace add ganeshuppula02/memlayer`, then `/plugin install memlayer@memlayer`.
+While the repository is private, this needs your git credentials for GitHub on that computer.
+
+The plugin:
+
+- **Connects memlayer to Claude Code**, with no config to edit. If you connected it by hand before,
+  `memlayer setup` removes that entry so the tools don't appear twice.
+- **Loads your memory at the start of each session**: a short summary of what's known about you and about
+  the project you're in (matched by the repository's folder name), and how many saved messages are waiting
+  for fact extraction.
+- **Saves your Claude Code conversations** to memlayer after each reply, like the browser extension does for
+  ChatGPT, Claude and Gemini on the web: what you typed and Claude's written answers, not tool calls, tool
+  output or Claude's reasoning. Turn this off with `"claude_code_capture": false` in `~/.memlayer/config.json`.
+- **Adds commands:** `/memlayer:remember`, `/memlayer:recall`, `/memlayer:forget` (always previews first),
+  `/memlayer:extract` (works through the extraction queue), and `/memlayer:status` (runs `memlayer doctor`).
+
+The plugin runs memlayer from your computer, so install memlayer first. It works on macOS and Linux; on
+Windows, use `memlayer setup` to connect Claude Code instead.
 
 **Bring in your past chats**
 
