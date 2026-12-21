@@ -126,11 +126,20 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     assert.ok(!rows("SELECT content FROM episodes").flat().some((c) => c.includes('private')));
   });
 
-  const popup = await ctx.newPage();
+  let popup = await ctx.newPage();
   await step('Popup: shows connected, counts, and search', async () => {
     await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
     await waitFor(async () => (await popup.locator('#state').textContent()) === 'On', 'popup says On');
     assert.equal(await popup.locator('#n-msgs').textContent(), String(rows('SELECT count(*) FROM episodes')[0][0]));
+    // "Open memory inbox" starts the inbox on this computer and opens it in a new tab.
+    const [inboxTab] = await Promise.all([ctx.waitForEvent('page'), popup.locator('#open-inbox').click()]);
+    await inboxTab.waitForSelector('text=Your memory', { timeout: 20000 });
+    assert.match(inboxTab.url(), /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    await inboxTab.close();
+    // The popup closes itself once the inbox is open; open it again.
+    popup = await ctx.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await waitFor(async () => (await popup.locator('#state').textContent()) === 'On', 'popup says On again');
     await popup.locator('#q').fill('pnpm');
     await waitFor(async () => (await popup.locator('.res').count()) > 0, 'popup search results');
     if (SHOTS) {

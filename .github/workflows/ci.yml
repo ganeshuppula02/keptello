@@ -37,6 +37,8 @@ jobs:
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: End-to-end test of the extension
         run: PYTHON=.venv/bin/python node tests/browser/extension.e2e.js
+      - name: End-to-end test of the memory inbox page
+        run: PYTHON=.venv/bin/python node tests/browser/inbox.e2e.js
 
   package:
     runs-on: ubuntu-latest

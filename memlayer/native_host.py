@@ -132,6 +132,17 @@ class Handler:
         self.tick()
         return maintenance.profile(self.store(), (_str(p, "scope", "personal", 80) or "personal").lower())
 
+    def m_inbox(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Start the memory inbox as its own process (it outlives this helper) and return its address."""
+        import subprocess
+
+        proc = subprocess.Popen([sys.executable, "-m", "memlayer", "inbox", "--no-open"], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, text=True)
+        url = (proc.stdout.readline() if proc.stdout else "").strip()
+        if not url.startswith("http://127.0.0.1:"):
+            raise RuntimeError("the memory inbox didn't start")
+        return {"url": url}
+
     def m_feedback(self, p: dict[str, Any]) -> dict[str, Any]:
         items = p.get("items")
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):

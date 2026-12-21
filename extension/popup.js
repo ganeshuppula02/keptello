@@ -46,6 +46,7 @@ async function status() {
   $("stats").hidden = !st.connected;
   $("meta").hidden = !st.connected;
   $("search").hidden = !st.connected;
+  $("open-inbox").hidden = !st.connected;
   if (!st.connected) {
     $("err").textContent = st.queued ? `${st.queued} message(s) waiting to be saved. ` : "";
     if (st.error && !/not found/i.test(st.error)) $("err").textContent += st.error;
@@ -105,6 +106,12 @@ $("suggest").addEventListener("change", (e) => save({ suggest: e.target.checked 
 for (const cb of document.querySelectorAll("[data-site]")) {
   cb.addEventListener("change", () => save({ sites: { ...settings.sites, [cb.dataset.site]: cb.checked } }));
 }
+$("open-inbox").addEventListener("click", async () => {
+  $("open-inbox").textContent = "Opening…";
+  const r = await ask("openInbox");
+  if (!r.ok) $("open-inbox").textContent = "Couldn't open it: " + r.error;
+  else window.close();
+});
 $("copy").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText("memlayer-browser install");

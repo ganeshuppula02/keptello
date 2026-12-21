@@ -119,6 +119,28 @@ first, `--since 2025-01-01` for recent chats only, or `--no-replies` to skip the
 - The export formats aren't officially documented. memlayer recognises them by their structure and
   reports any file it doesn't recognise rather than guessing.
 
+**See and fix your memory**
+
+```bash
+memlayer inbox
+```
+
+Opens a page in your browser (also from the extension's popup: *Open memory inbox*):
+
+- **Review**: facts held because they came from a web page, a tool or an AI's guess (approve or reject),
+  and facts flagged as wrong or out of date (still true, correct, or no longer true).
+- **Facts**: search everything memlayer knows; open a fact to see every value it has had, when, and the
+  message each came from.
+- **Conversations**: search your saved chats from every app and read them in order.
+- **Activity**: which app looked up what, and a list of deletions.
+- **Add a memory** in your own words.
+
+Deleting always shows exactly what will go first, and removes it from your synced devices too.
+
+The page runs on this computer only (127.0.0.1). Each time it opens it gets a one-time key, and requests
+without that key, or addressed to any other host name, are refused, so other websites can't read your
+memory through it. It stops after 30 minutes without use.
+
 **Remove it**
 
 ```bash

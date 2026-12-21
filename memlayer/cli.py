@@ -3,6 +3,7 @@
   memlayer            start the MCP server (what your AI apps run)
   memlayer setup      connect memlayer to your AI apps and browsers
   memlayer doctor     check that everything works
+  memlayer inbox      see, review and correct your memory in your browser
   memlayer uninstall  disconnect memlayer from your apps (keeps your memory)
   memlayer import F   bring in your ChatGPT, Claude or Gemini history from a data export
   memlayer sync | encrypt | browser | extract | cleanup | bench   the individual tools
@@ -25,6 +26,7 @@ COMMANDS = {
     "bench": ("memlayer.bench.__main__", "main"),
     "import": ("memlayer.importers", "main"),
     "hook": ("memlayer.hooks", "main"),
+    "inbox": ("memlayer.inbox", "main"),
 }
 
 

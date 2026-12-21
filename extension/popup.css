@@ -29,3 +29,4 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); ou
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
 button.ghost { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; }
 footer { margin: 8px 0 0; }
+button.wide { width: 100%; margin: 4px 0 6px; font-weight: 600; }

@@ -965,6 +965,42 @@ class MemoryStore:
             out["flagged"] = flagged
         return out
 
+    def list_facts(self, *, status: str = "current", query: str | None = None, scope: str | None = None,
+                   subject: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        """Facts for browsing. status: current | history | held | all."""
+        where, args = [], []
+        statuses = {"current": ["active"], "history": ["superseded", "retracted", "merged", "expired"],
+                    "held": ["proposed"], "all": None}[status]
+        if statuses:
+            where.append(f"f.status IN ({','.join('?' * len(statuses))})")
+            args += statuses
+        if scope:
+            where.append("f.scope=?")
+            args.append(_norm(scope))
+        if subject:
+            where.append("f.subject=?")
+            args.append(_norm(subject))
+        q = _fts_query(query) if query else None
+        if q:
+            where.append("f.id IN (SELECT id FROM facts_fts WHERE facts_fts MATCH ?)")
+            args.append(q)
+        w = " AND ".join(where) or "1=1"
+        total = self.db.execute(f"SELECT count(*) FROM facts f WHERE {w}", args).fetchone()[0]
+        rows = self.db.execute(f"SELECT * FROM facts f WHERE {w} ORDER BY f.subject, f.predicate, f.valid_from DESC "
+                               "LIMIT ? OFFSET ?", [*args, max(1, min(limit, 500)), max(0, offset)]).fetchall()
+        items = []
+        for r in rows:
+            u = self.utility(r["id"])
+            item = {"fact_id": r["id"], "subject": r["subject"], "predicate": r["predicate"], "value": r["value"],
+                    "status": r["status"], "origin": r["origin"], "scope": r["scope"], "since": r["valid_from"],
+                    "until": r["valid_to"], "source": self._citation(r["source_episode_id"]),
+                    "helpful": u.get("helpful", 0)}
+            if u.get("flag"):
+                item["flagged"] = u["flag"]
+            items.append(item)
+        return {"facts": items, "total": total,
+                "scopes": [x[0] for x in self.db.execute("SELECT DISTINCT scope FROM facts ORDER BY 1")]}
+
     def audit(self, limit: int = 20) -> list[dict[str, Any]]:
         rows = self.db.execute("SELECT * FROM recall_log ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
         return [

@@ -165,6 +165,11 @@ const handlers = {
       return { connected: false, error: e.message || lastError, queued: q.length };
     }
   },
+  async openInbox() {
+    const r = await call("inbox", {}, 30000);
+    await chrome.tabs.create({ url: r.url });
+    return { opened: true };
+  },
   async feedback(msg) {
     const s = await settings();
     if (s.paused) return { skipped: "paused" };
