@@ -300,11 +300,13 @@
       }
     };
     section("Facts", facts.map((f) => ({
+      id: f.fact_id,
       line: f.text + (f.previously ? ` (previously ${f.previously})` : ""),
       meta: [f.source && appName(f.source.app), f.since && `since ${fmtDate(f.since)}`].filter(Boolean).join(" · "),
       block: `- ${f.text} (since ${(f.since || "").slice(0, 10)})`,
     })), true);
     section("From your conversations", evidence.map((e) => ({
+      id: e.episode_id,
       line: e.excerpt,
       meta: [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at)].filter(Boolean).join(" · "),
       block: `- "${e.excerpt.replace(/\s+/g, " ").slice(0, 400)}" (${e.said_by === "assistant" ? "AI reply" : "I said"}, ${appName(e.app)}, ${(e.at || "").slice(0, 10)})`,
@@ -405,7 +407,12 @@
     const items = chosen();
     if (!items.length) return;
     const block = `${BLOCK_START}\n${items.map((i) => i.block).join("\n")}\n${BLOCK_END}\n\n`;
-    if (insertIntoComposer(block)) closePanel();
+    if (insertIntoComposer(block)) {
+      // You chose these, so they were useful: they'll rank higher next time. Ones you skipped aren't penalised.
+      ask("feedback", { site: A.site, recall_id: results.recall_id || null,
+                        items: items.map((i) => ({ id: i.id, verdict: "helpful" })) });
+      closePanel();
+    }
     else render({ error: "Couldn't insert into this page's message box. Copy the text instead." });
   });
 

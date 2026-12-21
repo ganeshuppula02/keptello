@@ -105,6 +105,8 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     assert.match(text, /^\[memory context, from memlayer\]/);
     assert.match(text, /fly\.io/);
     assert.match(text, /How do we deploy acme again\?$/);
+    await waitFor(() => rows("SELECT count(*) FROM feedback WHERE verdict='helpful' AND app='claude-web'")[0]?.[0] === 1,
+                  'inserted memory recorded as helpful');
     await page.locator('button[aria-label="Send message"]').click();
     await waitFor(() => episodes('claude-web', 'user').length === 1, 'claude message saved');
     assert.deepEqual(episodes('claude-web', 'user'), ['How do we deploy acme again?'], 'inserted memory block is not saved again');

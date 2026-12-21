@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="search by meaning for memlayer (default none)")
     ap.add_argument("--extractor", default="ideal", choices=["ideal", "claude", "gemini"],
                     help="fact extractor for the browser-chats system (default: ideal, no API calls)")
-    ap.add_argument("--suites", default="recall,poisoning,deletion,speed")
+    ap.add_argument("--suites", default="recall,feedback,poisoning,deletion,speed")
     ap.add_argument("--speed-messages", type=int, default=5000)
     ap.add_argument("--locomo", help="path to LoCoMo's locomo10.json")
     ap.add_argument("--longmemeval", help="path to a LongMemEval json (e.g. longmemeval_s.json)")
@@ -59,6 +59,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if "recall" in chosen:
         run("recall", lambda: suites.recall_suite(personas, emb))
+    if "feedback" in chosen:
+        run("feedback", lambda: suites.feedback_suite(personas, emb))
     if "poisoning" in chosen:
         def pois():
             r = suites.poisoning_suite(personas, a.seed, emb)

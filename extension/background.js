@@ -165,6 +165,11 @@ const handlers = {
       return { connected: false, error: e.message || lastError, queued: q.length };
     }
   },
+  async feedback(msg) {
+    const s = await settings();
+    if (s.paused) return { skipped: "paused" };
+    return call("feedback", { site: msg.site, recall_id: msg.recall_id, items: msg.items });
+  },
   async forget(msg) {
     return call("forget", { ids: msg.ids, confirm: !!msg.confirm });
   },

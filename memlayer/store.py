@@ -11,7 +11,7 @@ import math
 import re
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -91,6 +91,19 @@ CREATE TABLE IF NOT EXISTS chunks(
 );
 CREATE INDEX IF NOT EXISTS chunks_ep ON chunks(episode_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(id UNINDEXED, episode_id UNINDEXED, text, tokenize='porter unicode61');
+-- Whether a recalled memory helped. Synced; deleted along with its memory.
+CREATE TABLE IF NOT EXISTS feedback(
+  id TEXT PRIMARY KEY,
+  at TEXT NOT NULL,
+  memory_id TEXT NOT NULL,       -- fa_… or ep_…
+  verdict TEXT NOT NULL,         -- helpful | not_relevant | wrong | outdated
+  source TEXT NOT NULL,          -- explicit (an app said so) | implicit (worked out from what happened)
+  app TEXT,
+  recall_id TEXT,
+  note TEXT,
+  query_terms TEXT               -- hashed word stems of the question it was given for (JSON list)
+);
+CREATE INDEX IF NOT EXISTS feedback_mem ON feedback(memory_id);
 CREATE TABLE IF NOT EXISTS extractions(
   episode_id TEXT PRIMARY KEY,   -- facts have been extracted from this message
   at TEXT NOT NULL,
@@ -158,11 +171,29 @@ def _fts_query(text: str) -> str | None:
     return " OR ".join(f'"{w.replace(chr(34), "")}"' for w in dict.fromkeys(words))
 
 
+def query_terms(text: str) -> list[str]:
+    """A question's content words as short hashes of their first five letters: enough to tell whether two
+    questions are about the same thing, without keeping the question's text."""
+    words = {w[:5] for w in re.findall(r"[\w']+", text.lower())
+             if w not in STOPWORDS and w not in GENERIC_TERMS and len(w) > 2}
+    return sorted(hashlib.sha256(w.encode()).hexdigest()[:8] for w in words)
+
+
+# Words in almost every question about someone's memory, which say nothing about its topic.
+GENERIC_TERMS = {"user", "users", "user's", "project", "projects", "currently", "now", "still", "use", "uses", "using"}
+
+
+def _overlap(a: set[str], b: set[str]) -> float:
+    return len(a & b) / len(a | b) if a and b else 0.0
+
+
 def _sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
 RRF_K = 60  # reciprocal rank fusion constant
+VERDICTS = ("helpful", "not_relevant", "wrong", "outdated")
+IMPLICIT_WINDOW_HOURS = 24  # a correction within this long after a recall counts against what was recalled
 CHUNK_MIN = 1500   # messages longer than this are also searched in parts
 CHUNK_SIZE = 1200
 CHUNK_STEP = 1000  # parts overlap by 200 characters, so nothing is cut in half
@@ -232,6 +263,9 @@ class MemoryStore:
         if "needs_extraction" not in ep_cols:
             # 1 for messages saved without facts (e.g. from the browser), until facts are extracted.
             self.db.execute("ALTER TABLE episodes ADD COLUMN needs_extraction INTEGER")
+        fb_cols = {r[1] for r in self.db.execute("PRAGMA table_info(feedback)")}
+        if fb_cols and "query_terms" not in fb_cols:
+            self.db.execute("ALTER TABLE feedback ADD COLUMN query_terms TEXT")
         for name in ("conversation_id", "turn", "external_id"):
             # Which conversation a message belongs to and its position in it; external_id is the source's
             # own message id, for messages imported from another app.
@@ -315,7 +349,7 @@ class MemoryStore:
 
     def _add_fact(
         self, f: dict[str, Any], origin: str, scope: str, ep: str | None, valid_from: str, flagged: bool,
-        note: str | None = None, review_reason: str | None = None,
+        note: str | None = None, review_reason: str | None = None, signal: str | None = "outdated",
     ) -> dict[str, Any]:
         subject, predicate = canonical_subject(str(f.get("subject", ""))), _norm(str(f.get("predicate", "")))
         value = str(f.get("value", "")).strip()
@@ -364,6 +398,8 @@ class MemoryStore:
                     "UPDATE facts SET status='superseded', valid_to=?, superseded_by=? WHERE id=?", (vf, fid, c["id"])
                 )
                 replaced.append({"fact_id": c["id"], "old_value": c["value"]})
+            if signal:
+                self._implicit([c["id"] for c in current], signal, f"replaced by '{value}'")
         out: dict[str, Any] = {"fact_id": fid, "status": status, "text": f"{subject} {predicate} {value}"}
         if replaced:
             out["replaced"] = replaced
@@ -438,14 +474,17 @@ class MemoryStore:
 
         ids = [f["fact_id"] for f in kept_f] + [e["episode_id"] for e in kept_e]
         at = now_iso()
+        rid = _id("rc")
         with self.db:
             self.db.executemany(
                 "UPDATE facts SET use_count=use_count+1, last_used=? WHERE id=?", [(at, f["fact_id"]) for f in kept_f]
             )
             self.db.execute(
-                "INSERT INTO recall_log VALUES(?,?,?,?,?)", (_id("rc"), now_iso(), client_app, query, json.dumps(ids))
+                "INSERT INTO recall_log VALUES(?,?,?,?,?)", (rid, now_iso(), client_app, query, json.dumps(ids))
             )
         out: dict[str, Any] = {"facts": kept_f, "evidence": kept_e, "approx_tokens": used // 4}
+        if ids:
+            out["recall_id"] = rid  # pass to memory_feedback to say which of these helped
         out["search"] = "keyword + meaning" if qvec is not None else "keyword only"
         if self.embedder and qvec is None and self.embed_error:
             out["search_note"] = f"Meaning search unavailable: {self.embed_error}"
@@ -458,6 +497,7 @@ class MemoryStore:
     # ---------------------------------------------------------------- search
 
     def _search_facts(self, q, qvec, scope, as_of, include_untrusted, limit):
+        qterms = set(query_terms(" ".join(re.findall(r'"([^"]+)"', q or ""))))
         statuses = ["active"] + (["superseded"] if as_of else []) + (["proposed"] if include_untrusted else [])
         where = f"f.status IN ({','.join('?' * len(statuses))})"
         args: list[Any] = list(statuses)
@@ -501,6 +541,8 @@ class MemoryStore:
             score *= 1 + 0.1 * math.log1p(r["confirmations"])
             sal = r["salience"] if r["salience"] is not None else 0.6
             score *= 0.6 + 0.4 * sal  # faded facts rank lower but are never hidden
+            util = self.utility(r["id"], historical=bool(as_of), terms=qterms)
+            score *= util["factor"]
             item = {
                 "fact_id": r["id"],
                 "text": self._fact_text(r),
@@ -515,6 +557,8 @@ class MemoryStore:
                 item["status"] = r["status"]
             if r["valid_to"]:
                 item["until"] = r["valid_to"]
+            if util.get("flag"):
+                item["flagged"] = util["flag"]  # treat with care; the user can resolve it in the inbox
             if r["supersedes"]:
                 prev = self.db.execute("SELECT value, valid_from FROM facts WHERE id=?", (r["supersedes"],)).fetchone()
                 if prev:
@@ -527,6 +571,7 @@ class MemoryStore:
 
     def _search_episodes(self, q, qvec, scope, as_of, include_untrusted, limit, extra_where="", extra_args=(),
                          rank_by_time=False):
+        qterms = set(query_terms(" ".join(re.findall(r'"([^"]+)"', q or ""))))
         where, args = "1=1", []
         if not include_untrusted:
             where += " AND e.flagged=0 AND e.origin IN ('user','assistant')"
@@ -586,7 +631,10 @@ class MemoryStore:
             item["matched_by"] = how
             # Your own words outrank the assistant's, which outrank web or tool text.
             weight = {"user": 1.0, "assistant": 0.7}.get(r["origin"], 0.5)
-            out.append((base * self._recency(r["occurred_at"]) * weight, r["occurred_at"], item))
+            util = self.utility(eid, historical=bool(as_of), terms=qterms)
+            if util.get("flag"):
+                item["flagged"] = util["flag"]
+            out.append((base * self._recency(r["occurred_at"]) * weight * util["factor"], r["occurred_at"], item))
         out.sort(key=(lambda x: x[1]) if rank_by_time else (lambda x: x[0]), reverse=True)
         return [item for _, _, item in out[:limit]]
 
@@ -903,7 +951,19 @@ class MemoryStore:
             for r in rows
         ]
         pending = self.db.execute("SELECT count(*) FROM facts WHERE status='proposed'").fetchone()[0]
-        return {"items": items, "awaiting_review": pending}
+        flagged = []
+        for (mid,) in self.db.execute(
+                "SELECT DISTINCT f.memory_id FROM feedback f JOIN facts x ON x.id=f.memory_id "
+                "WHERE x.status='active' AND f.verdict IN ('wrong','outdated')").fetchall():
+            u = self.utility(mid)
+            if u.get("flag"):
+                r = self.db.execute("SELECT * FROM facts WHERE id=?", (mid,)).fetchone()
+                flagged.append({"fact_id": mid, "text": self._fact_text(r), "flag": u["flag"],
+                                "fix": "correct it, or confirm it with memory_feedback helpful"})
+        out = {"items": items, "awaiting_review": pending}
+        if flagged:
+            out["flagged"] = flagged
+        return out
 
     def audit(self, limit: int = 20) -> list[dict[str, Any]]:
         rows = self.db.execute("SELECT * FROM recall_log ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
@@ -936,6 +996,7 @@ class MemoryStore:
             raise ValueError(f"No fact with id {fact_id}")
         at = now_iso()
         with self.db:
+            self._implicit([fact_id], "wrong", "corrected by the user" if new_value else "retracted by the user")
             if not new_value or not new_value.strip():
                 self.db.execute(
                     "UPDATE facts SET status='retracted', valid_to=?, note=? WHERE id=?",
@@ -957,6 +1018,7 @@ class MemoryStore:
                 at,
                 False,
                 note=note or f"corrected by user (was: {f['value']})",
+                signal=None,  # already counted as "wrong" above
             )
             if f["status"] == "proposed":
                 self.db.execute("UPDATE facts SET status='retracted', valid_to=? WHERE id=?", (at, fact_id))
@@ -988,6 +1050,87 @@ class MemoryStore:
         self._vec_cache.clear()
         self._embed_pending()
         return res
+
+    # --------------------------------------------------------------- feedback
+
+    def feedback(self, items: Iterable[dict[str, Any]], *, recall_id: str | None = None, app: str = "unknown",
+                 source: str = "explicit") -> dict[str, Any]:
+        """Record whether memories helped: helpful, not_relevant, wrong or outdated.
+        Only the memories named get credit or blame, never everything recalled alongside them."""
+        saved, errors = [], []
+        q = self.db.execute("SELECT query FROM recall_log WHERE id=?", (recall_id,)).fetchone() if recall_id else None
+        terms = json.dumps(query_terms(q[0])) if q else None
+        with self.db:
+            for it in items:
+                mid, verdict = str(it.get("id", "")), str(it.get("verdict", ""))
+                if verdict not in VERDICTS:
+                    errors.append(f"{mid}: verdict must be one of {', '.join(VERDICTS)}")
+                    continue
+                table = "facts" if mid.startswith("fa_") else "episodes" if mid.startswith("ep_") else None
+                if not table or not self.db.execute(f"SELECT 1 FROM {table} WHERE id=?", (mid,)).fetchone():
+                    errors.append(f"{mid}: no such memory")
+                    continue
+                self.db.execute("INSERT INTO feedback VALUES(?,?,?,?,?,?,?,?,?)",
+                                (_id("fb"), now_iso(), mid, verdict, source, app[:80], recall_id,
+                                 (str(it.get("note")) if it.get("note") else None), terms))
+                saved.append({"id": mid, "verdict": verdict, **{k: v for k, v in self.utility(mid).items() if k != "factor"}})
+        out: dict[str, Any] = {"saved": saved}
+        if errors:
+            out["errors"] = errors
+        return out
+
+    def _implicit(self, ids: list[str], verdict: str, note: str) -> None:
+        """A memory recalled shortly before it was corrected or replaced probably misled: count it against it."""
+        if not ids:
+            return
+        since = (datetime.now(timezone.utc) - timedelta(hours=IMPLICIT_WINDOW_HOURS)).replace(microsecond=0)
+        since_iso = since.isoformat().replace("+00:00", "Z")
+        recent = self.db.execute("SELECT id, client_app, query, returned_ids FROM recall_log WHERE at>=?",
+                                 (since_iso,)).fetchall()
+        for mid in ids:
+            hit = next((r for r in recent if mid in json.loads(r["returned_ids"])), None)
+            if hit:
+                self.db.execute("INSERT INTO feedback VALUES(?,?,?,?,?,?,?,?,?)",
+                                (_id("fb"), now_iso(), mid, verdict, "implicit", hit["client_app"], hit["id"], note,
+                                 json.dumps(query_terms(hit["query"]))))
+
+    def utility(self, memory_id: str, historical: bool = False, terms: set[str] | None = None) -> dict[str, Any]:
+        """How useful a memory has proved, as a ranking factor from 0.4 to 1.6 (1.0 with no feedback).
+
+        Whether a memory is true is global: wrong and outdated count against it for every question.
+        Whether it fits is about a question: helpful and not_relevant only count for questions like the one
+        they were given for (weighted by how many content words the two share), so a fact that was off-topic
+        for one question isn't pushed down for others. Smoothed so one vote can't swing it.
+        historical: the question is about a past date, when an outdated memory may be exactly right, so
+        "outdated" doesn't count against it (wrong still does)."""
+        rows = self.db.execute("SELECT verdict, source, app, at, query_terms FROM feedback WHERE memory_id=? "
+                               "ORDER BY at, rowid", (memory_id,)).fetchall()
+        if historical:
+            rows = [r for r in rows if r["verdict"] != "outdated"]
+        if not rows:
+            return {"factor": 1.0}
+        good = bad = 0.0
+        for r in rows:
+            if r["verdict"] in ("wrong", "outdated"):
+                bad += 3.0
+                continue
+            sim = _overlap(terms or set(), set(json.loads(r["query_terms"] or "[]")))
+            w = sim if sim >= 0.25 else 0.0
+            if r["verdict"] == "helpful":
+                good += w
+            else:
+                bad += w
+        u = (good + 1) / (good + bad + 2)
+        out: dict[str, Any] = {"factor": round(0.4 + 1.2 * u, 3),
+                               "helpful": sum(r["verdict"] == "helpful" for r in rows),
+                               "unhelpful": sum(r["verdict"] != "helpful" for r in rows)}
+        # Doubts raised after the last time it proved helpful (by order recorded, not just timestamp).
+        last_good = max((i for i, r in enumerate(rows) if r["verdict"] == "helpful"), default=-1)
+        doubts = [r for r in rows[last_good + 1:] if r["verdict"] in ("wrong", "outdated")]
+        if doubts:
+            d = doubts[-1]
+            out["flag"] = f"{d['verdict']} ({d['app'] or 'an app'}, {d['at'][:10]}{', after a correction' if d['source'] == 'implicit' else ''})"
+        return out
 
     # ------------------------------------------------------------- extraction
 
@@ -1140,6 +1283,7 @@ class MemoryStore:
                 self.db.execute("DELETE FROM episodes_fts WHERE id=?", (e["id"],))
                 self.db.execute("DELETE FROM embeddings WHERE id=?", (e["id"],))
                 self.db.execute("DELETE FROM extractions WHERE episode_id=?", (e["id"],))
+                self.db.execute("DELETE FROM feedback WHERE memory_id=?", (e["id"],))
                 for (cid,) in self.db.execute("SELECT id FROM chunks WHERE episode_id=?", (e["id"],)).fetchall():
                     self.db.execute("DELETE FROM embeddings WHERE id=?", (cid,))
                 self.db.execute("DELETE FROM chunks WHERE episode_id=?", (e["id"],))
@@ -1148,6 +1292,7 @@ class MemoryStore:
                 self.db.execute("DELETE FROM facts WHERE id=?", (f["id"],))
                 self.db.execute("DELETE FROM facts_fts WHERE id=?", (f["id"],))
                 self.db.execute("DELETE FROM embeddings WHERE id=?", (f["id"],))
+                self.db.execute("DELETE FROM feedback WHERE memory_id=?", (f["id"],))
                 # Re-link the timeline around the deleted fact.
                 self.db.execute("UPDATE facts SET supersedes=NULL WHERE supersedes=?", (f["id"],))
                 self.db.execute("UPDATE facts SET superseded_by=NULL WHERE superseded_by=?", (f["id"],))

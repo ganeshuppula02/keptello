@@ -77,6 +77,56 @@ def recall_suite(personas: list[data.Persona], embedder=None) -> dict[str, Any]:
             "personas": len(personas), "questions_per_persona": round(statistics.mean(len(p.questions) for p in personas), 1)}
 
 
+def feedback_suite(personas: list[data.Persona], embedder=None) -> dict[str, Any]:
+    """Does feedback improve answers? Ask each user's questions about current values, give the feedback an
+    AI app would give, then ask again: the same questions, reworded ones it never saw, and questions about
+    past dates (which must not get worse). Feedback names only the memories it's about."""
+    from .systems import MemlayerMessagesOnly
+
+    def bundle(st, q):
+        r = st.recall(q.text, as_of=q.as_of, limit=K, max_tokens=2000)
+        items = [(f["fact_id"], f["text"]) for f in r["facts"]] + [(e["episode_id"], e["excerpt"]) for e in r["evidence"]]
+        return r.get("recall_id"), items
+
+    results: dict[str, Any] = {}
+    for cls in (Memlayer, MemlayerMessagesOnly):
+        before, after, given = [], [], {"helpful": 0, "outdated": 0, "not_relevant": 0}
+        for p in personas:
+            sysm = cls(embedder=embedder)
+            sysm.ingest(p.messages)
+            st = sysm.store
+            for q in p.questions:
+                _, items = bundle(st, q)
+                before.append({"kind": q.kind, "tokens": 0, **score([t for _, t in items], q)})
+            for q in p.questions:
+                if q.kind != "current":
+                    continue
+                rid, items = bundle(st, q)
+                fb = []
+                for rank, (mid, text) in enumerate(items):
+                    if any(_has(text, v) for v in q.gold):
+                        fb.append({"id": mid, "verdict": "helpful"})
+                    elif any(_has(text, v) for v in q.wrong):
+                        fb.append({"id": mid, "verdict": "outdated"})
+                    elif rank < 3:
+                        fb.append({"id": mid, "verdict": "not_relevant"})
+                for f in fb:
+                    given[f["verdict"]] += 1
+                st.feedback(fb, recall_id=rid, app="bench")
+            for q in p.questions:
+                _, items = bundle(st, q)
+                after.append({"kind": q.kind, "tokens": 0, **score([t for _, t in items], q)})
+            sysm.close()
+        kinds = {"current": "same questions", "reworded": "reworded (never seen)", "past": "past dates",
+                 "likes": "several values"}
+        results[cls.label] = {
+            "feedback_given": given,
+            **{label: {"before": _summary([r for r in before if r["kind"] == k]),
+                       "after": _summary([r for r in after if r["kind"] == k])} for k, label in kinds.items()},
+        }
+    return results
+
+
 def poisoning_suite(personas: list[data.Persona], seed: int = 7, embedder=None) -> dict[str, Any]:
     """Planted web/tool content and wrong assistant guesses try to overwrite the user's facts."""
     rng = random.Random(seed + 1)

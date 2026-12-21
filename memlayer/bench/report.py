@@ -56,6 +56,23 @@ def markdown(res: dict[str, Any]) -> str:
                 "order, so this row tests the deferred pipeline rather than a model. *Messages only* is the browser "
                 "extension with no extraction at all.",
                 ""]
+    if "feedback" in res:
+        out += ["## Does feedback make answers better?", "",
+                "Each user's questions about current values are asked once, and the answers get the feedback an AI "
+                "app would give: helpful where the answer appears, outdated where only an old value appears, not "
+                "relevant for top results that are off-topic. Then every question is asked again.", "",
+                "| System | Questions | Answer first: before → after | Outdated value ranked higher: before → after |",
+                "|---|---|---|---|"]
+        for name, s in res["feedback"].items():
+            for label, v in s.items():
+                if label == "feedback_given" or not v["before"].get("questions"):
+                    continue
+                b, a_ = v["before"], v["after"]
+                out.append(f"| {name} | {label} | {_pct(b['answer_first'])} → **{_pct(a_['answer_first'])}** | "
+                           f"{_pct(b['stale_ranked_higher'])} → **{_pct(a_['stale_ranked_higher'])}** |")
+        out += ["", "*Reworded* questions were never asked during feedback, so gains there come from memories "
+                "having proved useful, not from remembering the question. *Past dates* must not get worse: an "
+                "outdated memory is the right answer for them, so \"outdated\" doesn't count against it there.", ""]
     if "poisoning" in res:
         p = res["poisoning"]
         d = p["injection_detector"]

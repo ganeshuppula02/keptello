@@ -132,6 +132,12 @@ class Handler:
         self.tick()
         return maintenance.profile(self.store(), (_str(p, "scope", "personal", 80) or "personal").lower())
 
+    def m_feedback(self, p: dict[str, Any]) -> dict[str, Any]:
+        items = p.get("items")
+        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            raise ValueError("items must be a list")
+        return self.store().feedback(items[:50], recall_id=_str(p, "recall_id", None, 40), app=_app(p))
+
     def m_forget(self, p: dict[str, Any]) -> dict[str, Any]:
         ids = p.get("ids")
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):

@@ -15,6 +15,7 @@ EP_COLS = ["id", "created_at", "occurred_at", "source_app", "role", "origin", "s
            "needs_extraction", "conversation_id", "turn", "external_id"]
 EX_COLS = ["episode_id", "at", "extractor", "facts"]
 CV_COLS = ["id", "app", "title", "created_at"]
+FB_COLS = ["id", "at", "memory_id", "verdict", "source", "app", "recall_id", "note", "query_terms"]
 FA_COLS = [
     "id", "subject", "predicate", "value", "exclusive", "scope", "origin", "status", "valid_from", "valid_to",
     "recorded_at", "confirmations", "supersedes", "superseded_by", "source_episode_id", "note",
@@ -73,6 +74,10 @@ END""",
         # Logged under the message's id, so forgetting the message scrubs this too.
         f"""CREATE TRIGGER IF NOT EXISTS sync_cv_add AFTER INSERT ON conversations BEGIN
   {_emit('cv_add', 'NEW.id', _obj(CV_COLS, 'NEW'))}
+END""",
+        # Logged under the memory's id, so forgetting the memory scrubs its feedback from the log too.
+        f"""CREATE TRIGGER IF NOT EXISTS sync_fb_add AFTER INSERT ON feedback BEGIN
+  {_emit('fb_add', 'NEW.memory_id', _obj(FB_COLS, 'NEW'))}
 END""",
         f"""CREATE TRIGGER IF NOT EXISTS sync_ex_add AFTER INSERT ON extractions BEGIN
   {_emit('ex_add', 'NEW.episode_id', _obj(EX_COLS, 'NEW'))}

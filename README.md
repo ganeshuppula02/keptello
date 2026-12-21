@@ -183,6 +183,7 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `recall` | Search memory; returns current facts with sources and the original messages, within a token budget. Supports `as_of` and `scope` |
 | `memory_search` | Search past messages themselves, filtered by app, who said it, dates or conversation; or list them newest first |
 | `memory_open` | Read a conversation around a message, or page through a whole conversation, with its title and dates |
+| `memory_feedback` | Say which recalled memories helped, or turned out wrong or outdated |
 | `explain` | Full history of a fact, with the source message for each value |
 | `correct` | Fix or retract a wrong memory; history is kept |
 | `forget` | Preview, then permanently delete by id or query; returns a receipt |
@@ -234,6 +235,30 @@ Facts are a summary. The original conversations are kept too, and AI apps can re
 
 This follows recent research finding that letting the model search and read the original history does
 as well as, or better than, building ever richer memory structures.
+
+## Learning which memories help
+
+memlayer learns from how its memories are used:
+
+- **Feedback from AI apps.** After answering, an app marks the memories it actually used as *helpful*, and
+  any that proved *wrong* or *outdated*. It names only those memories, so no credit or blame goes to
+  everything that was recalled alongside them.
+- **Quiet signals.** Correcting a fact within a day of it being recalled counts as *wrong*. A new value
+  replacing a just-recalled fact counts as *outdated*. Inserting a memory from the browser panel counts as
+  *helpful*; memories you skip aren't penalised.
+- **Helpful and not relevant are about a question.** They change ranking only for questions like the one
+  they were given for, so a fact that was off-topic once isn't buried for everything else. Only hashes of
+  the question's words are kept.
+- **Wrong and outdated are about the memory.** They lower it everywhere and flag it: recall shows the flag
+  so apps treat it with care, and the inbox lists it for you to correct or confirm. Feedback never changes
+  or deletes a fact by itself. For questions about a past date, *outdated* doesn't count against a memory,
+  since it may be exactly the right answer then.
+- Feedback syncs between your devices and is deleted with its memory.
+
+In the benchmark's simulation, feedback on messages saved without facts lifted the right answer to first
+place from 32% to 60% on the questions it was given for, and cut outdated values ranked first from 39% to
+14%. Answers with extracted facts were already right first and stayed so. See
+[the benchmark report](bench/results/keyword-only/REPORT.md).
 
 ## Daily cleanup
 
@@ -501,6 +526,7 @@ memlayer-bench --suites none --locomo locomo10.json --longmemeval longmemeval_s.
 - [x] Daily cleanup: merge duplicates, fade unused facts, expire stale proposals, summaries per project
 - [ ] Optional summaries written by an AI model (today's summaries are structured lists of facts)
 - [x] Fact extraction for browser chats: by MCP-connected AI apps, or an opt-in Claude / Gemini extractor
+- [x] Usefulness feedback: explicit and implicit, question-specific relevance, global truth flags
 - [ ] Merge different wordings of the same relation ("lives in" vs "home city"); extractors already reuse known names
 - [x] Sync across devices through a synced folder, end-to-end encrypted
 - [ ] Optional hosted sync relay, for people without a synced folder

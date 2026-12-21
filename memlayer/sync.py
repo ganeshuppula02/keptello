@@ -227,7 +227,7 @@ def new_device(store: MemoryStore) -> str:
     return dev
 
 
-ORDER = {"cv_add": 0, "ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "del": 3}
+ORDER = {"cv_add": 0, "ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "fb_add": 2, "del": 3}
 
 
 def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[str, int]:
@@ -270,6 +270,11 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
                     scopes.add(p["scope"])
                     keys.add((p["scope"], p["subject"], p["predicate"]))
                     counts["added"] += 1
+            elif kind == "fb_add":
+                vals = [p.get(c) for c in oplog.FB_COLS]
+                if db.execute("SELECT 1 FROM facts WHERE id=? UNION ALL SELECT 1 FROM episodes WHERE id=?",
+                              (rid, rid)).fetchone():
+                    db.execute(f"INSERT OR IGNORE INTO feedback VALUES({','.join('?' * len(vals))})", vals)
             elif kind == "cv_add":
                 vals = [p.get(c) for c in oplog.CV_COLS]
                 db.execute(f"INSERT OR IGNORE INTO conversations VALUES({','.join('?' * len(vals))})", vals)

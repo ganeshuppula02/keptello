@@ -31,6 +31,11 @@ memory_open with that message's episode_id to read the messages around it. Use m
 through past messages with filters (which app, who said it, dates, one conversation), and to keep
 searching with different words when the first recall misses.
 
+After answering with recalled memories, call memory_feedback once with the recall_id, marking the
+memories you actually used as helpful, and any that turned out wrong or outdated (for example, the user
+just said otherwise). Mark not_relevant only for memories that were clearly off-topic. Facts marked
+"flagged" were doubted before: double-check them with the user if they matter.
+
 Chats from the user's browser (ChatGPT, Claude, Gemini on the web) are saved without facts. When
 memory_profile shows awaiting_extraction above 0 and you are not in the middle of something for the user,
 call memory_pending_extraction, extract facts from each message by the rules below, and save them with
@@ -161,6 +166,21 @@ def memory_open(
     if not episode_id and not conversation_id:
         raise ValueError("Give an episode_id or a conversation_id")
     return store().open_conversation(episode_id, conversation_id, before=before, after=after, start=start)
+
+
+class Feedback(BaseModel):
+    id: str = Field(description="fact_id or episode_id from recall, memory_search or memory_open")
+    verdict: str = Field(description="helpful | not_relevant | wrong | outdated")
+    note: str | None = Field(None, description="Optional: why, in a few words")
+
+
+@server.tool()
+def memory_feedback(items: list[Feedback], recall_id: str | None = None) -> dict[str, Any]:
+    """Say which recalled memories helped. helpful: you used it. not_relevant: clearly off-topic.
+    wrong: it's incorrect. outdated: it was true but no longer is. Helpful memories rank higher in future;
+    wrong or outdated facts are flagged for the user to fix (feedback never changes or deletes a fact).
+    Name only the memories you mean: credit isn't shared with everything recalled alongside them."""
+    return store().feedback([i.model_dump() for i in items], recall_id=recall_id, app=CLIENT_APP)
 
 
 @server.tool()

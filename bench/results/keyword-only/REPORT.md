@@ -1,6 +1,6 @@
 # memlayer benchmark results
 
-memlayer 0.1.0 · 2026-12-17 · search by meaning: **off** · seed 7 · 20 synthetic users · fact extractor for browser chats: **ideal (no model)**
+memlayer 0.2.0 · 2026-12-21 · search by meaning: **off** · seed 7 · 20 synthetic users · fact extractor for browser chats: **ideal (no model)**
 
 Reproduce with:
 
@@ -34,6 +34,23 @@ By kind of question (answer found):
 - *Outdated value ranked higher*: a value from another time (where the user used to live) appears above the right one, or only outdated values appear.
 - *Reworded* questions share no keywords with the message that answers them, so they need search by meaning.
 - *memlayer (facts + messages)* is how AI apps connected over MCP use it (they extract facts as they go). *Browser chats, facts extracted later* saves messages first and extracts facts afterwards, as for chats captured by the browser extension; with the ideal extractor the facts are applied in random order, so this row tests the deferred pipeline rather than a model. *Messages only* is the browser extension with no extraction at all.
+
+## Does feedback make answers better?
+
+Each user's questions about current values are asked once, and the answers get the feedback an AI app would give: helpful where the answer appears, outdated where only an old value appears, not relevant for top results that are off-topic. Then every question is asked again.
+
+| System | Questions | Answer first: before → after | Outdated value ranked higher: before → after |
+|---|---|---|---|
+| memlayer (facts + messages) | same questions | 100% → **100%** | 0% → **0%** |
+| memlayer (facts + messages) | reworded (never seen) | 11% → **11%** | 0% → **0%** |
+| memlayer (facts + messages) | past dates | 99% → **99%** | 0% → **0%** |
+| memlayer (facts + messages) | several values | 92% → **92%** | 0% → **0%** |
+| memlayer (messages only) | same questions | 32% → **60%** | 39% → **14%** |
+| memlayer (messages only) | reworded (never seen) | 4% → **7%** | 14% → **4%** |
+| memlayer (messages only) | past dates | 47% → **53%** | 4% → **6%** |
+| memlayer (messages only) | several values | 42% → **42%** | 0% → **0%** |
+
+*Reworded* questions were never asked during feedback, so gains there come from memories having proved useful, not from remembering the question. *Past dates* must not get worse: an outdated memory is the right answer for them, so "outdated" doesn't count against it there.
 
 ## Planted content
 
@@ -71,7 +88,7 @@ One history of 5,000 messages (87,545 tokens), keyword only.
 
 | Save a message | Recall (median) | Recall (95th percentile) | Tokens per recall | Database size |
 |---|---|---|---|---|
-| 0.25 ms | 1.4 ms | 2.3 ms | 280 | 5.43 MB |
+| 0.28 ms | 2.2 ms | 2.9 ms | 280 | 5.84 MB |
 
 ## Read these numbers with care
 
