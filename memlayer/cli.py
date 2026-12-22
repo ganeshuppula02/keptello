@@ -4,8 +4,11 @@
   memlayer setup      connect memlayer to your AI apps and browsers
   memlayer doctor     check that everything works
   memlayer inbox      see, review and correct your memory in your browser
+  memlayer backup     back up your memory now (this also happens every day); --list shows the backups
+  memlayer restore    go back to a backup
   memlayer uninstall  disconnect memlayer from your apps (keeps your memory)
-  memlayer import F   bring in your ChatGPT, Claude or Gemini history from a data export
+  memlayer import F   bring in your ChatGPT, Claude or Gemini history from a data export,
+                      or an export made by memlayer
   memlayer sync | encrypt | browser | extract | cleanup | bench   the individual tools
 """
 
@@ -26,6 +29,8 @@ COMMANDS = {
     "bench": ("memlayer.bench.__main__", "main"),
     "import": ("memlayer.importers", "main"),
     "hook": ("memlayer.hooks", "main"),
+    "backup": ("memlayer.backup", "main"),
+    "restore": ("memlayer.backup", "restore_main"),
     "inbox": ("memlayer.inbox", "main"),
 }
 

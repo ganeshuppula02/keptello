@@ -260,7 +260,8 @@ def forget(
 
     First call with confirm=false to preview what would be deleted and show it to the user.
     Only after the user agrees, call again with those ids and confirm=true. Deletion removes the text, derived facts,
-    search index entries and related audit rows, and returns a receipt holding only hashes.
+    search index entries and related audit rows, also from backups, and returns a receipt holding only
+    hashes. If the answer lists still_in_these_backups, tell the user.
     """
     if not ids and not query:
         raise ValueError("Give ids or a query")

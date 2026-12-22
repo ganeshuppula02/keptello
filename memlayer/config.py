@@ -16,7 +16,7 @@ import json
 import os
 from pathlib import Path
 
-PATH_KEYS = {"db", "sync_dir", "sync_passphrase_file", "db_key_file", "anthropic_key_file"}
+PATH_KEYS = {"db", "sync_dir", "sync_passphrase_file", "db_key_file", "backup_dir", "anthropic_key_file"}
 
 
 def path() -> Path:

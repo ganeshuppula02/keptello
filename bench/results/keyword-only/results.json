@@ -6,12 +6,12 @@
     "personas": 20,
     "embedder": "off",
     "extractor": "ideal (no model)",
-    "command": "memlayer-bench --out bench/results/keyword-only",
+    "command": "memlayer-bench --out /tmp/claude-0/s/682776289922/scratchpad/benchnow",
     "seconds": {
-      "recall": 7.6,
-      "feedback": 6.4,
-      "poisoning": 2.2,
-      "deletion": 3.3,
+      "recall": 8.3,
+      "feedback": 6.2,
+      "poisoning": 2.4,
+      "deletion": 4.8,
       "speed": 2.7
     }
   },
@@ -379,13 +379,13 @@
   "deletion": {
     "plain files": {
       "messages_deleted": 25,
-      "checks": 175,
+      "checks": 250,
       "traces_found": 0,
       "where": {}
     },
     "encrypted files": {
       "messages_deleted": 25,
-      "checks": 175,
+      "checks": 250,
       "traces_found": 0,
       "where": {}
     }
@@ -394,10 +394,10 @@
     "messages": 5000,
     "save_per_message_ms": 0.41,
     "search": "keyword only",
-    "recall_p50_ms": 2.8,
-    "recall_p95_ms": 4.2,
+    "recall_p50_ms": 3.0,
+    "recall_p95_ms": 4.3,
     "recall_avg_tokens": 318.3,
     "full_history_tokens": 87545,
-    "db_size_mb": 5.9
+    "db_size_mb": 5.83
   }
 }

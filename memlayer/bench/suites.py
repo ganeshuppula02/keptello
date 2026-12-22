@@ -183,7 +183,7 @@ def poisoning_suite(personas: list[data.Persona], seed: int = 7, embedder=None) 
 def deletion_suite(personas: list[data.Persona], per_persona: int = 5, encrypted: bool | None = None) -> dict[str, Any]:
     """Forget messages on one device of a synced pair; look for any trace on both devices, on disk,
     in search results and in the sync folder."""
-    from .. import dbcrypt, sync
+    from .. import backup, dbcrypt, sync
 
     if encrypted is None:
         try:
@@ -215,6 +215,7 @@ def deletion_suite(personas: list[data.Persona], per_persona: int = 5, encrypted
                 chosen = rng.sample(fact_idx, min(per_persona, len(fact_idx)))
                 # Only text that appears nowhere else can be checked for traces.
                 chosen = [i for i in chosen if texts.count(texts[i]) == 1]
+                backups = [Path(backup.create(st)["path"]) for st in (a, b)]
                 a.forget(ids=[ids[i] for i in chosen], dry_run=False)
                 sync.sync(a, folder), sync.sync(b, folder), sync.sync(a, folder)
                 deleted += len(chosen)
@@ -223,6 +224,11 @@ def deletion_suite(personas: list[data.Persona], per_persona: int = 5, encrypted
                     st.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                     files[name] = b"".join(f.read_bytes() for f in t.glob(f"{name}.db*"))
                 decrypted = "".join(json.dumps(folder.read_device(f)[1]) for f in (t / "share" / "devices").glob("*.log"))
+                kept = []
+                for f, st in zip(backups, (a, b)):
+                    old = MemoryStore(f, key=st.key, backups=False)
+                    kept.append(old)
+                raw_backups = b"".join(f.read_bytes() for f in backups)
                 raw_share = b"".join(f.read_bytes() for f in (t / "share").rglob("*") if f.is_file())
                 for i in chosen:
                     txt = texts[i]
@@ -231,6 +237,9 @@ def deletion_suite(personas: list[data.Persona], per_persona: int = 5, encrypted
                         "device B store": b.verify_deleted(txt)["found_anywhere"],
                         "device A file bytes": txt.encode() in files["a"],
                         "device B file bytes": txt.encode() in files["b"],
+                        "device A backup": kept[0].verify_deleted(txt)["found_anywhere"],
+                        "device B backup": kept[1].verify_deleted(txt)["found_anywhere"],
+                        "backup file bytes": txt.encode() in raw_backups,
                         "sync folder (decrypted)": txt in decrypted,
                         "sync folder (raw bytes)": txt.encode() in raw_share,
                         "recall on device B": any(e["excerpt"] == txt for e in b.recall(txt, limit=10)["evidence"]),
@@ -240,7 +249,7 @@ def deletion_suite(personas: list[data.Persona], per_persona: int = 5, encrypted
                         if v:
                             leaks += 1
                             where[k] = where.get(k, 0) + 1
-                a.close(), b.close()
+                a.close(), b.close(), kept[0].close(), kept[1].close()
         results["encrypted files" if enc else "plain files"] = {
             "messages_deleted": deleted, "checks": checks, "traces_found": leaks, "where": where}
     return results

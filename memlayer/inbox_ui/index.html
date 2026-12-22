@@ -113,6 +113,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     <button data-view="facts">Facts</button>
     <button data-view="messages">Conversations</button>
     <button data-view="activity">Activity</button>
+    <button data-view="backups">Backups</button>
     <button data-view="add">Add a memory</button>
     <div class="navfoot" id="navfoot"></div>
   </nav>
@@ -129,6 +130,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
 
   const $ = (id) => document.getElementById(id);
   const main = $("main");
+  const show = (...kids) => main.replaceChildren(...kids.filter(Boolean));  // null would show up as the word "null"
   const el = (tag, attrs = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -164,7 +166,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     async review() {
       const [o, r] = await Promise.all([api("overview"), api("review")]);
       const s = o.stats;
-      main.replaceChildren(
+      show(
         el("h1", { text: "Your memory" }),
         el("p", { class: "lede", text: "Everything here is stored on this computer. Review what memlayer isn't sure about, and correct anything that's wrong." }),
         el("div", { class: "stats" },
@@ -197,7 +199,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
       };
       let t; search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
       status.addEventListener("change", load);
-      main.replaceChildren(el("h1", { text: "Facts" }),
+      show(el("h1", { text: "Facts" }),
         el("p", { class: "lede", text: "What memlayer knows, with where each fact came from. Open a fact to see how it changed over time." }),
         el("div", { class: "toolbar" }, search, status), list);
       await load();
@@ -205,7 +207,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     async fact({ id }) {
       const d = await api("fact?" + qs({ id }));
       const cur = d.timeline.find((x) => x.status === "active") || d.timeline[d.timeline.length - 1];
-      main.replaceChildren(
+      show(
         el("button", { class: "back", onclick: () => go("facts") }, "← Facts"),
         el("h1", {}, `${d.subject} · ${d.predicate}`),
         el("p", { class: "lede" }, `Memory space: ${d.scope}.`,
@@ -235,7 +237,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
       };
       let t; search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 300); });
       app.addEventListener("change", load); who.addEventListener("change", load);
-      main.replaceChildren(el("h1", { text: "Conversations" }),
+      show(el("h1", { text: "Conversations" }),
         el("p", { class: "lede", text: "Your saved chats from every app. With no search words, the newest come first." }),
         el("div", { class: "toolbar" }, search, app, who), list);
       await load();
@@ -243,7 +245,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     async conversation(arg) {
       const d = await api("conversation?" + qs(arg));
       const c = d.conversation;
-      main.replaceChildren(
+      show(
         el("button", { class: "back", onclick: () => go("messages") }, "← Conversations"),
         el("h1", { text: c ? (c.title || "Untitled conversation") : "A single message" }),
         el("p", { class: "lede" }, c ? `${appName(c.app)} · ${c.messages} messages · ${day(c.from)}${c.to !== c.from ? " to " + day(c.to) : ""}` : (d.note || "")),
@@ -257,7 +259,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     },
     async activity() {
       const d = await api("activity");
-      main.replaceChildren(el("h1", { text: "Activity" }),
+      show(el("h1", { text: "Activity" }),
         el("p", { class: "lede", text: "Which app looked something up in your memory, and when. Deletions are listed with a receipt that keeps no content." }),
         el("h2", { text: "Recent lookups" }),
         d.recalls.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "When" }), el("th", { text: "App" }), el("th", { text: "Asked" }), el("th", { text: "Memories returned" }))),
@@ -267,12 +269,30 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
         d.deletions.length ? el("table", {}, el("tbody", {}, ...d.deletions.map((x) => el("tr", {}, el("td", { text: new Date(x.at).toLocaleString() }), el("td", { text: x.reason || "" }), el("td", { text: `${x.count} item${x.count === 1 ? "" : "s"}` })))))
           : el("p", { class: "empty", text: "Nothing deleted yet." }));
     },
+    async backups() {
+      const d = await api("backups");
+      const why = { daily: "Daily", manual: "Made by you", "before-upgrade": "Before an upgrade", "before-restore": "Before a restore", "before-import": "Before an import" };
+      const n = (x, w) => `${x.toLocaleString()} ${w}${x === 1 ? "" : "s"}`;
+      const holds = (b) => `${n(b.messages, "message")}, ${n(b.facts, "current fact")}`;
+      show(el("h1", { text: "Backups" }),
+        el("p", { class: "lede", text: d.automatic ? "memlayer backs up your memory every day you use it. What you delete is deleted from the backups too."
+          : "Daily backups are turned off in your settings. What you delete is deleted from the backups too." }),
+        d.error ? el("div", { class: "card flag" }, el("div", { class: "flagtxt", text: `The last automatic backup failed: ${d.error}` })) : null,
+        el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: async (e) => act(e, () => api("backup", {}), "Backed up") }, "Back up now")),
+        el("div", { class: "list", style: "margin-top:16px" }, ...(d.backups.length ? d.backups.map((b) => el("div", { class: "row", style: "cursor:default" },
+          el("div", {}, el("div", { text: new Date(b.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) }),
+            el("div", { class: "meta", text: `${why[b.kind]} · ${b.error || holds(b)} · ${b.size_mb} MB` })),
+          el("div", {}, b.error ? el("span", { class: "chip err", text: "can't be opened" })
+            : el("button", { class: "btn", onclick: () => restoreDialog(b, holds(b)) }, "Restore…"))))
+          : [el("p", { class: "empty", text: "No backups yet." })])),
+        el("p", { class: "meta", text: `Kept in ${d.folder}` }));
+    },
     async add() {
       const text = el("textarea", { id: "add-text", placeholder: "e.g. I moved to Lisbon in March, and I work remotely now." });
       const subj = el("input", { type: "text", placeholder: "user", "aria-label": "Subject", value: "user" });
       const pred = el("input", { type: "text", placeholder: "lives in", "aria-label": "Relation" });
       const val = el("input", { type: "text", placeholder: "Lisbon", "aria-label": "Value" });
-      main.replaceChildren(el("h1", { text: "Add a memory" }),
+      show(el("h1", { text: "Add a memory" }),
         el("p", { class: "lede", text: "Write it in your own words. Add a fact if you like; otherwise your AI apps will pick the facts out later." }),
         el("form", { class: "form", onsubmit: async (e) => {
           e.preventDefault();
@@ -352,6 +372,17 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
         el("button", { class: "btn", onclick: () => d.close() }, "Cancel")));
     input.focus(); input.select();
   }
+  function restoreDialog(b, holds) {
+    const d = dialog(el("h2", { text: "Restore this backup?", style: "margin-top:0" }),
+      el("p", {}, `Your memory goes back to ${new Date(b.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}: ${holds}. Anything saved or corrected since then is replaced.`),
+      el("p", { class: "meta", text: "Your memory as it is now is backed up first, so you can undo this. Memories you deleted stay deleted." }),
+      el("div", { class: "actions" },
+        el("button", { class: "btn primary", onclick: async (e) => {
+          e.target.disabled = true;
+          try { const r = await api("restore", { name: b.name }); d.close(); toast(r.sync ? "Restored. Sync is on, so later changes will come back." : "Restored"); await refreshBadge(); go("review"); }
+          catch (err) { toast(err.message); e.target.disabled = false; } } }, "Restore"),
+        el("button", { class: "btn", onclick: () => d.close() }, "Cancel")));
+  }
   async function forgetDialog(ids, what) {
     const p = await api("forget", { ids });
     const n = p.episodes.length + p.facts.length;
@@ -369,7 +400,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
   let current = { view: "review", arg: {} };
   async function render() {
     try { await views[current.view](current.arg); }
-    catch (e) { main.replaceChildren(el("h1", { text: "Something went wrong" }), el("p", { class: "lede", text: e.message })); }
+    catch (e) { show(el("h1", { text: "Something went wrong" }), el("p", { class: "lede", text: e.message })); }
   }
   function go(view, arg = {}) {
     current = { view, arg };

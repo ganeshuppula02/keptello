@@ -169,6 +169,7 @@ def _export(src: Path, src_key: str | None, dst: Path, dst_key: str | None) -> d
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.execute("ATTACH DATABASE ? AS dst KEY ?", (str(dst), _attach_key(dst_key) if dst_key else ""))
     conn.execute("SELECT sqlcipher_export('dst')")
+    conn.execute(f"PRAGMA dst.user_version={conn.execute('PRAGMA user_version').fetchone()[0]}")  # not copied by the export
     conn.execute("DETACH DATABASE dst")
     tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts_%'")]
     before = {t: conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
@@ -233,6 +234,15 @@ def _store_key(path: Path, key: str, key_file: str | None) -> str:
     return "OS keychain"
 
 
+def _convert_backups(path: Path, old: str | None, new: str | None) -> dict[str, Any]:
+    from . import backup
+
+    out = backup.rekey(path, old, new)
+    if new and old is None and out.get("backups_not_converted"):
+        out["warning"] = "The backups listed are still NOT encrypted. Delete them, or run the command again."
+    return out
+
+
 def encrypt(path: str | Path, key_file: str | None = None) -> dict[str, Any]:
     p = Path(str(path)).expanduser()
     state = is_encrypted(p)
@@ -246,7 +256,7 @@ def encrypt(path: str | Path, key_file: str | None = None) -> dict[str, Any]:
     rows = _export(p, None, tmp, key)
     where = _store_key(p, key, key_file)  # saved before the old file goes, so you can't be locked out
     _swap(p, tmp)
-    return {"encrypted": str(p), "key_saved_in": where, "rows": sum(rows.values())}
+    return {"encrypted": str(p), "key_saved_in": where, "rows": sum(rows.values()), **_convert_backups(p, None, key)}
 
 
 def rekey(path: str | Path, key_file: str | None = None) -> dict[str, Any]:
@@ -263,7 +273,7 @@ def rekey(path: str | Path, key_file: str | None = None) -> dict[str, Any]:
     rows = _export(p, old, tmp, key)
     where = _store_key(p, key, key_file)
     _swap(p, tmp)
-    return {"rekeyed": str(p), "key_saved_in": where, "rows": sum(rows.values())}
+    return {"rekeyed": str(p), "key_saved_in": where, "rows": sum(rows.values()), **_convert_backups(p, old, key)}
 
 
 def decrypt(path: str | Path) -> dict[str, Any]:
@@ -278,7 +288,7 @@ def decrypt(path: str | Path) -> dict[str, Any]:
     rows = _export(p, key, tmp, None)
     _swap(p, tmp)
     keychain_delete(p)
-    return {"decrypted": str(p), "rows": sum(rows.values()),
+    return {"decrypted": str(p), "rows": sum(rows.values()), **_convert_backups(p, key, None),
             "note": "Remove MEMLAYER_DB_KEY_FILE / MEMLAYER_DB_KEY from your app settings if you set them."}
 
 

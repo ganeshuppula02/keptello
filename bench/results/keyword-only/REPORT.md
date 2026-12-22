@@ -79,8 +79,8 @@ Messages are forgotten on one of two synced devices. Each is then searched for i
 
 | Files | Messages deleted | Checks | Traces found |
 |---|---|---|---|
-| plain files | 25 | 175 | **0** |
-| encrypted files | 25 | 175 | **0** |
+| plain files | 25 | 250 | **0** |
+| encrypted files | 25 | 250 | **0** |
 
 ## Speed and size
 
@@ -88,7 +88,7 @@ One history of 5,000 messages (87,545 tokens), keyword only.
 
 | Save a message | Recall (median) | Recall (95th percentile) | Tokens per recall | Database size |
 |---|---|---|---|---|
-| 0.41 ms | 2.8 ms | 4.2 ms | 318 | 5.9 MB |
+| 0.41 ms | 3.0 ms | 4.3 ms | 318 | 5.83 MB |
 
 ## Read these numbers with care
 

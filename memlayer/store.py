@@ -270,6 +270,7 @@ def _unquote_note(note: str) -> str:
     return re.sub(r"user kept '.*' instead", "user kept the other fact", note, flags=re.S)
 
 
+DATA_VERSION = 1  # raise it when _upgrade gains a step; a backup is made before older files are changed
 RRF_K = 60  # reciprocal rank fusion constant
 WEAK_FILL = 3  # with fewer strong meaning matches than this, top up with weaker ones, marked as weak
 VERDICTS = ("helpful", "not_relevant", "wrong", "outdated")
@@ -312,19 +313,25 @@ class MemoryStore:
         embedder: Embedder | None = None,
         min_similarity: float | None = None,
         key: str | None | object = "auto",
+        backups: bool = True,
     ):
         """key: "auto" finds the key (key file, env or OS keychain) when the file is encrypted;
-        a string uses that key (a new file is created encrypted); None opens without encryption."""
+        a string uses that key (a new file is created encrypted); None opens without encryption.
+        backups=False for a file that is itself a backup."""
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
             self.path = str(Path(self.path).expanduser())
-        self.db = dbcrypt.connect(self.path, key)
+        self.key: str | None = dbcrypt.resolve_key(self.path) if key == "auto" else key  # type: ignore[assignment]
+        self._backups = backups and self.path != ":memory:"
+        self.db = dbcrypt.connect(self.path, self.key)
         if self.path != ":memory:":
             _private(Path(self.path))
         self.encrypted = type(self.db).__module__.startswith("sqlcipher3")
         # Overwrite deleted content on disk instead of leaving it in free pages.
         self.db.execute("PRAGMA secure_delete=ON")
+        if self._backups:
+            self._backup_before_upgrade()
         self.db.executescript(SCHEMA)
         self._migrate()
         oplog.install(self.db)
@@ -337,11 +344,24 @@ class MemoryStore:
         self.weak_similarity = min(self.min_similarity, getattr(embedder, "weak_similarity", self.min_similarity))
         self._weak: set[str] = set()  # ids the last lookup matched only loosely by meaning
         self._vec_cache: dict[str, tuple[list[str], np.ndarray]] = {}
+        self._vec_version = -1
         self.embed_error: str | None = None
         if embedder:
             # Vectors from a different model can't be compared; drop them and re-embed lazily.
             with self.db:
                 self.db.execute("DELETE FROM embeddings WHERE model<>?", (embedder.name,))
+
+    def _backup_before_upgrade(self) -> None:
+        if (self.db.execute("PRAGMA user_version").fetchone()[0] >= DATA_VERSION
+                or not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='facts'").fetchone()
+                or not self.db.execute("SELECT 1 FROM episodes LIMIT 1").fetchone()):
+            return
+        from . import backup
+
+        try:
+            backup._create(self.db, self.path, self.key, "before-upgrade")
+        except Exception:
+            pass  # e.g. a full disk; the upgrade itself is one transaction
 
     def _upgrade(self) -> None:
         """One-time fixes to data written by older versions."""
@@ -359,7 +379,7 @@ class MemoryStore:
                         self.db.execute(f"UPDATE {table} SET note=? WHERE id=?", (clean, r["id"]))
             self._rewrite_logged_notes(_unquote_note)
             self.db.execute("UPDATE maintenance_runs SET report=json_remove(report, '$.merged')")
-            self.db.execute("PRAGMA user_version=1")
+            self.db.execute(f"PRAGMA user_version={DATA_VERSION}")
 
     def _rewrite_logged_notes(self, change) -> None:
         """Apply change(note) to notes inside the change log that sync uploads."""
@@ -960,6 +980,11 @@ class MemoryStore:
             return None
 
     def _vectors(self, kind: str) -> tuple[list[str], np.ndarray]:
+        # Another app may have saved, deleted or restored memories since these were read.
+        version = self.db.execute("PRAGMA data_version").fetchone()[0]
+        if version != self._vec_version:
+            self._vec_cache.clear()
+            self._vec_version = version
         if kind not in self._vec_cache:
             rows = self.db.execute(
                 "SELECT id, vec FROM embeddings WHERE kind=? AND model=?", (kind, self.embedder.name)
@@ -1451,8 +1476,9 @@ class MemoryStore:
         scope: str | None = None,
         dry_run: bool = True,
         reason: str | None = None,
+        clean_backups: bool = True,
     ) -> dict[str, Any]:
-        """Delete episodes and facts everywhere they live. dry_run shows what would go."""
+        """Delete episodes and facts everywhere they live, backups included. dry_run shows what would go."""
         ep_ids: set[str] = set()
         fa_ids: set[str] = set()
         for i in ids or []:
@@ -1556,7 +1582,17 @@ class MemoryStore:
             )
         self._vec_cache.clear()
         self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        cleaned: dict[str, Any] = {}
+        if self._backups and clean_backups:
+            from . import backup
+
+            b = backup.clean(self, [f["value"] for f in fas] + ([query] if query else []))
+            if b["cleaned"]:
+                cleaned["backups_cleaned"] = b["cleaned"]
+            if b["failed"]:
+                cleaned["still_in_these_backups"] = b["failed"]
         return {
+            **cleaned,
             "receipt_id": rid,
             "deleted_episodes": len(eps),
             "deleted_facts": len(fas),
@@ -1623,6 +1659,9 @@ class MemoryStore:
             "format": "memlayer-export-v1",
             "episodes": [dict(r) for r in self.db.execute("SELECT * FROM episodes ORDER BY occurred_at")],
             "facts": [dict(r) for r in self.db.execute("SELECT * FROM facts ORDER BY valid_from")],
+            "conversations": [dict(r) for r in self.db.execute("SELECT * FROM conversations")],
+            "extractions": [dict(r) for r in self.db.execute("SELECT * FROM extractions")],
+            "feedback": [dict(r) for r in self.db.execute("SELECT * FROM feedback")],
             "deletion_receipts": [dict(r) for r in self.db.execute("SELECT * FROM deletion_receipts")],
         }
         p.touch(mode=0o600)

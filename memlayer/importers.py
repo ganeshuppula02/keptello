@@ -21,6 +21,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import sys
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -172,6 +173,16 @@ def _chatgpt(data: list[dict[str, Any]], out: Parsed) -> None:
                                          str(m.get("id") or node.get("id"))))
         if conv.messages:
             out.conversations.append(conv)
+
+
+def _memlayer_export(path: Path) -> dict[str, Any] | None:
+    """The contents of a file made by export_memory, or None if it is something else."""
+    from .backup import is_export
+
+    if not path.is_file() or zipfile.is_zipfile(path):
+        return None
+    data = next(iter(_json_files(path)), (None, None))[1]
+    return data if is_export(data) else None
 
 
 def _is_chatgpt_memory(name: str, data: Any) -> bool:
@@ -358,12 +369,22 @@ def summarize(parsed: Parsed) -> dict[str, Any]:
     }
 
 
+def _backup_first(st) -> None:
+    """An import can add thousands of messages: make it easy to undo."""
+    from . import backup
+
+    if st.db.execute("SELECT 1 FROM episodes LIMIT 1").fetchone():
+        try:
+            backup.create(st, "before-import")
+        except (backup.BackupError, OSError) as e:
+            print(f"Note: no backup was made before this import ({e})", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> None:
     import argparse
     import os
-    import sys
 
-    from . import config, embed
+    from . import backup, config, embed
     from .store import MemoryStore
 
     ap = argparse.ArgumentParser(prog="memlayer import", description="Import your ChatGPT, Claude or Gemini history.")
@@ -376,7 +397,22 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     config.load()
+    db = os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db"))
     try:
+        own = _memlayer_export(Path(a.path).expanduser())
+        if own is not None:
+            if a.dry_run:
+                print(f"A memlayer export with {len(own.get('episodes') or [])} messages and {len(own.get('facts') or [])} "
+                      "facts, history included. Dry run: nothing was imported.")
+                return
+            st = MemoryStore(db)
+            _backup_first(st)
+            out = backup.merge_export(st, own)
+            st.close()
+            print(json.dumps(out, indent=2) if a.json else
+                  f"Added {out['messages_added']} messages; {out['current_facts_added']} more current facts than before. "
+                  "What was already here, or deleted here, was left as it is.")
+            return
         parsed = parse(a.path)
     except ImportError_ as e:
         sys.exit(f"memlayer import: {e}")
@@ -393,7 +429,8 @@ def main(argv: list[str] | None = None) -> None:
             emb = embed.from_env()
         except RuntimeError:
             emb = None
-        st = MemoryStore(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")), embedder=emb)
+        st = MemoryStore(db, embedder=emb)
+        _backup_first(st)
         result = {"found": summary, "imported": import_parsed(st, parsed, replies=not a.no_replies,
                                                               extract=not a.no_extract, since=since, scope=a.scope)}
         st.close()

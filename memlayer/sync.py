@@ -224,6 +224,11 @@ def new_device(store: MemoryStore) -> str:
         db.execute("DELETE FROM oplog")
         db.execute("UPDATE sync_meta SET v='0' WHERE k='backfilled'")
         oplog.install(db)
+        # Deletions this device hadn't sent yet must still reach the others.
+        for r in db.execute("SELECT id, at FROM tombstones WHERE id NOT IN (SELECT id FROM conversations)").fetchall():
+            db.execute("UPDATE sync_meta SET v=CAST(v AS INTEGER)+1 WHERE k='seq'")
+            db.execute("INSERT INTO oplog VALUES(?, CAST((SELECT v FROM sync_meta WHERE k='seq') AS INTEGER), ?, 'del', ?, ?)",
+                       (dev, r["at"], r["id"], json.dumps({"id": r["id"]})))
     return dev
 
 
@@ -231,7 +236,9 @@ ORDER = {"cv_add": 0, "ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "fb_ad
          "del": 3}
 
 
-def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[str, int]:
+def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]], log: bool = False) -> dict[str, int]:
+    """Apply changes from other devices. log=True for changes from elsewhere (an export file), which this
+    device then passes on as its own."""
     from . import maintenance  # local import: maintenance imports store
 
     db = store.db
@@ -240,7 +247,7 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
     keys: set[tuple[str, str, str]] = set()  # (scope, subject, predicate) of facts that changed
     ops.sort(key=lambda x: (ORDER.get(x[1]["type"], 9), x[1]["at"], x[0], x[1]["seq"]))
     tomb = lambda i: db.execute("SELECT 1 FROM tombstones WHERE id=?", (i,)).fetchone() is not None  # noqa: E731
-    db.execute("UPDATE sync_meta SET v='1' WHERE k='applying'")
+    db.execute("UPDATE sync_meta SET v=? WHERE k='applying'", ("0" if log else "1",))
     try:
         for dev, op in ops:
             kind, rid, p = op["type"], op["id"], op["p"]
@@ -250,7 +257,8 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
                 ).fetchone()
                 if row:
                     scopes.add(row[0])
-                    store.forget(ids=[rid], dry_run=False, reason=f"deleted on another device ({dev})")
+                    store.forget(ids=[rid], dry_run=False, reason=f"deleted on another device ({dev})",
+                                 clean_backups=False)  # once for all of them, below
                     counts["deleted"] += 1
                 elif db.execute("DELETE FROM conversations WHERE id=?", (rid,)).rowcount:
                     counts["deleted"] += 1
@@ -328,6 +336,10 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
     db.commit()
     store._vec_cache.clear()
     store._embed_pending()
+    if counts["deleted"]:
+        from . import backup
+
+        backup.clean(store)
     return counts
 
 

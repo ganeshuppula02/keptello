@@ -190,6 +190,8 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
 | `MEMLAYER_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
+| `MEMLAYER_AUTO_BACKUP` | `1` | Back up every day (`0` turns it off) |
+| `MEMLAYER_BACKUP_DIR` | `backups` beside the memory file | Where backups go, for example a folder on another drive |
 | `MEMLAYER_CLEANUP_HOURS` | `24` | How often the automatic cleanup runs |
 | `MEMLAYER_DB_KEY_FILE` | not set | File holding the memory file's key, if not using the OS keychain |
 | `MEMLAYER_DB_KEY` | not set | The key itself (less safe: visible in app settings) |
@@ -453,6 +455,44 @@ guarantee the old blocks are gone on SSDs or copy-on-write file systems; turn on
 (FileVault, BitLocker, LUKS) for that. Anyone who can unlock your keychain can read the key. If you lose
 a key file, the memory file can't be opened, but synced devices still hold their own copies.
 
+## Back up and restore
+
+memlayer backs up your memory once a day while you use it. Nothing to set up. It keeps the newest backup of
+the last 7 days you used it and of the 4 weeks before those, in `~/.memlayer/backups`. It also makes one
+before an upgrade, a restore or an import.
+
+```bash
+memlayer restore
+```
+
+This lists your backups and asks which one to go back to. You can also use the **Backups** page of
+`memlayer inbox`. Your apps can stay open, and your current memory is backed up first, so you can undo a
+restore. Every backup is checked when it is made, and a damaged memory file never replaces good backups.
+
+- **Forgetting reaches backups.** What you delete is deleted from every backup too, and restoring an old
+  backup never brings it back. If a backup can't be reached, such as one on an unplugged drive, memlayer says
+  so and cleans it when the drive is back.
+- **Encrypted memory has encrypted backups**, with the same key. Turning encryption on, changing the key or
+  turning it off converts them too. Keep a copy of the key somewhere else: without it, backups can't be opened.
+- **With sync on,** a restore brings back that day's memory, and then sync adds back later changes, on any
+  device. To go back for good, turn sync off first.
+- If the memory file is damaged or gone, `memlayer doctor` says so and `memlayer restore` still works. A
+  damaged file is set aside, not deleted.
+
+**These backups are on the same disk.** They help with a mistake or a damaged file, not with a lost laptop.
+For that, use sync, set `MEMLAYER_BACKUP_DIR` to a folder on another drive, or copy one now and then:
+
+```bash
+memlayer backup --to /Volumes/USB
+```
+
+memlayer doesn't manage that copy, so it keeps memories you delete later.
+
+**Moving to another computer.** Copy a backup over and run `memlayer restore FILE` there (add `--key-file`
+if it is encrypted). To add to a memory you already have there, ask your AI app to export your memory, then
+run `memlayer import FILE`: it adds what is missing, keeps the history, and skips what you deleted there. An
+export file isn't encrypted.
+
 ## Sync across devices
 
 Sync uses a folder that your devices already keep in sync. memlayer never talks to a server.
@@ -537,9 +577,9 @@ meaning off):
 |---|---|
 | Planted web or tool content that became a fact about the user | **0 of 120** |
 | Planted value ranked above the true answer | **0%** (keyword search: 98%) |
-| Traces of deleted messages (both devices, file bytes, sync folder, recall) | **0 in 350 checks**, plain and encrypted |
+| Traces of deleted messages (both devices, their backups, file bytes, sync folder, recall) | **0 in 500 checks**, plain and encrypted |
 | Injection-phrasing detector, held-out set | 8 of 12 attacks caught, 0 of 14 ordinary messages flagged |
-| Recall over 5,000 messages | 2.8 ms median, 4.2 ms 95th percentile |
+| Recall over 5,000 messages | 3.0 ms median, 4.3 ms 95th percentile |
 
 **What it measures.** Generated users (fixed seed, so runs are reproducible) whose facts change over
 time: moves, job changes, a project switching database. They ask questions about the current value, about
@@ -579,6 +619,7 @@ memlayer-bench --suites none --locomo locomo10.json --longmemeval longmemeval_s.
 - [x] Fact extraction for browser chats: by MCP-connected AI apps, or an opt-in Claude / Gemini extractor
 - [x] Usefulness feedback: explicit and implicit, question-specific relevance, global truth flags
 - [x] Conflicts: same relation under different names, reported contradictions, resolved in the inbox
+- [x] Daily backups that "forget" also cleans, one-step restore, and exports that can be imported
 - [x] Sync across devices through a synced folder, end-to-end encrypted
 - [ ] Optional hosted sync relay, for people without a synced folder
 - [x] Encryption at rest (SQLCipher), key in the OS keychain

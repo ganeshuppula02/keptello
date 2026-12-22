@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import config, embed, extract, maintenance, sync
+from . import backup, config, embed, extract, maintenance, sync
 from .store import MemoryStore
 
 config.load()
@@ -70,8 +70,9 @@ def maybe_extract() -> bool:
 
 
 def tick() -> None:
-    """Sync when due, the daily cleanup when due, and background fact extraction when configured."""
+    """Sync when due, the daily backup and cleanup when due, and background fact extraction when configured."""
     sync_now()
+    backup.daily(store())  # before the cleanup changes anything
     if AUTO_CLEANUP and maintenance.due(store(), CLEANUP_HOURS):
         maintenance.run(store())
     try:

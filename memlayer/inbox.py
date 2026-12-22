@@ -100,6 +100,12 @@ class Api:
                                          before=int(q.get("before", 25)), after=int(q.get("after", 25)),
                                          start=int(q["start"]) if q.get("start") else None)
 
+    def backups(self, q):
+        from . import backup
+
+        return {"backups": backup.details(self.st.path, self.st.key), "folder": str(backup.folder(self.st.path)),
+                "error": backup.last_error, "automatic": os.environ.get("MEMLAYER_AUTO_BACKUP", "1") != "0"}
+
     def activity(self, q):
         return {"recalls": self.st.audit(int(q.get("limit", 50))),
                 "deletions": [{"at": r[0], "reason": r[1], "count": sum(len(v) for v in json.loads(r[2]).values())}
@@ -125,6 +131,26 @@ class Api:
         return self.st.forget(ids=[str(i) for i in ids][:500], dry_run=not b.get("confirm"),
                               reason="deleted in the memory inbox")
 
+    def backup(self, b):
+        from . import backup
+
+        try:
+            return backup.create(self.st)
+        except backup.BackupError as e:
+            raise ValueError(str(e)) from e
+
+    def restore(self, b):
+        from . import backup
+
+        # Only a backup from the list, never a path sent by the page.
+        name = str(b.get("name", ""))
+        if name not in {x["path"].name for x in backup.files(self.st.path)}:
+            raise ValueError("No such backup")
+        try:
+            return backup.restore(self.st.path, name)
+        except backup.BackupError as e:
+            raise ValueError(str(e)) from e
+
     def resolve(self, b):
         from . import conflicts
 
@@ -142,9 +168,10 @@ class Api:
                                 extract_later=not facts)
 
     GET: dict[str, str] = {"overview": "overview", "review": "review", "facts": "facts", "fact": "fact",
-                           "messages": "messages", "conversation": "conversation", "activity": "activity"}
+                           "messages": "messages", "conversation": "conversation", "activity": "activity",
+                           "backups": "backups"}
     POST: dict[str, str] = {"approve": "approve", "correct": "correct", "confirm": "confirm", "forget": "forget",
-                            "remember": "remember", "resolve": "resolve"}
+                            "remember": "remember", "resolve": "resolve", "backup": "backup", "restore": "restore"}
 
 
 def make_handler(api: Api, token: str, port_ref: list[int], touch: Callable[[], None]):

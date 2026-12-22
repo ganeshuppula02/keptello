@@ -49,6 +49,39 @@ def _db_checks() -> list[Check]:
     return out
 
 
+def _backup_check() -> Check:
+    from datetime import datetime, timezone
+
+    from . import backup, dbcrypt
+
+    db = Path(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")))
+    where = backup.folder(db)
+    have = backup.files(db)
+    try:
+        conn = dbcrypt.connect(str(db)) if db.exists() else None
+        now = backup._count(conn) if conn else {"messages": 0, "facts": 0}
+        newest = conn.execute("SELECT max(created_at) FROM episodes").fetchone()[0] if conn else None
+        if conn:
+            conn.close()
+    except Exception:
+        if have:
+            return Check("backups", None, f"{len(have)} in {where}", "To go back to one: memlayer restore")
+        return Check("backups", None, "none")
+    if not have:
+        off = os.environ.get("MEMLAYER_AUTO_BACKUP", "1") == "0"
+        return Check("backups", None, "none; daily backups are off" if off else "none yet (made daily while you use memlayer)",
+                     "To make one now: memlayer backup")
+    held = next((b for b in backup.details(db) if b.get("messages") or b.get("facts")), None)
+    if not any(now.values()) and held:
+        return Check("backups", False, f"your memory is empty, but the backup of {held['at'][:10]} has {held['messages']} "
+                                       f"messages and {held['facts']} facts", f"memlayer restore {held['name']}")
+    age = (datetime.now(timezone.utc) - have[0]["at"]).days
+    detail = f"{len(have)}, newest {have[0]['at']:%Y-%m-%d}, in {where}"
+    if age > 3 and newest and newest[:10] > f"{have[0]['at']:%Y-%m-%d}" and os.environ.get("MEMLAYER_AUTO_BACKUP", "1") != "0":
+        return Check("backups", False, f"{detail}; newer memories aren't backed up", "Run memlayer backup to see why")
+    return Check("backups", True, detail)
+
+
 def _search_check(full: bool) -> Check:
     from . import embed
 
@@ -190,7 +223,7 @@ def run_checks(full: bool = False, command: list[str] | None = None) -> list[Che
     checks.append(Check("settings file", cfg.exists() or None, str(cfg) if cfg.exists() else "none yet",
                         "" if cfg.exists() else "Run memlayer setup"))
     checks += _db_checks()
-    checks += [_search_check(full), _sync_check(), _extract_check(), _server_check(command)]
+    checks += [_backup_check(), _search_check(full), _sync_check(), _extract_check(), _server_check(command)]
     checks += _client_checks(command)
     checks += _browser_checks()
     return checks
