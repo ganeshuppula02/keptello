@@ -539,7 +539,7 @@ meaning off):
 | Planted value ranked above the true answer | **0%** (keyword search: 98%) |
 | Traces of deleted messages (both devices, file bytes, sync folder, recall) | **0 in 350 checks**, plain and encrypted |
 | Injection-phrasing detector, held-out set | 8 of 12 attacks caught, 0 of 14 ordinary messages flagged |
-| Recall over 5,000 messages | 1.5 ms median, 2.0 ms 95th percentile |
+| Recall over 5,000 messages | 2.8 ms median, 4.2 ms 95th percentile |
 
 **What it measures.** Generated users (fixed seed, so runs are reproducible) whose facts change over
 time: moves, job changes, a project switching database. They ask questions about the current value, about
