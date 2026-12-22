@@ -190,7 +190,8 @@ def _merge_into(store: MemoryStore, dup, keep) -> None:
         (dup["confirmations"], dup["use_count"], keep["id"]),
     )
     store.db.execute(
-        "UPDATE facts SET status='merged', superseded_by=?, note=? WHERE id=?",
+        # Keep any earlier note (such as a rename) so the history still shows it.
+        "UPDATE facts SET status='merged', superseded_by=?, note=? || coalesce('; ' || note, '') WHERE id=?",
         (keep["id"], f"merged into {keep['id']} by cleanup", dup["id"]),
     )
 
