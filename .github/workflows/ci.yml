@@ -1,18 +1,34 @@
 name: CI
 
+# Kept cheap on purpose: GitHub rounds each job up to a whole minute and bills macOS at 10x Linux.
+# Every push: Linux tests on the oldest and newest supported Python, plus one job for packaging, the
+# Claude Code plugin and the browser tests. macOS only when started by hand (Actions → CI → Run workflow).
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "bench/results/**", "PRIVACY.md"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "bench/results/**", "PRIVACY.md"]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "Also run the tests on macOS (billed at 10x)"
+        type: boolean
+        default: false
+
+# A newer push makes an older run of the same branch pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.11", "3.12", "3.13"]
-    runs-on: ${{ matrix.os }}
+        python: ["3.11", "3.13"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -23,41 +39,14 @@ jobs:
       - name: Test
         run: .venv/bin/python -m pytest -q
 
-  browser-extension:
+  checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      - run: uv pip install -e ".[dev]"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
-      - name: End-to-end test of the extension
-        run: PYTHON=.venv/bin/python node tests/browser/extension.e2e.js
-      - name: End-to-end test of the memory inbox page
-        run: PYTHON=.venv/bin/python node tests/browser/inbox.e2e.js
-
-  package:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - run: uv build
-      - name: Install the built package in a clean environment and run setup + doctor
-        run: |
-          uv tool install "$(ls dist/*.whl)[sync]"
-          export HOME="$(mktemp -d)"
-          mkdir -p "$HOME/.cursor"
-          memlayer setup --yes --no-browser --no-encrypt --search none --extractor none --sync-dir ""
-          memlayer doctor
-
-  claude-code-plugin:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -65,3 +54,33 @@ jobs:
         run: |
           npx -y @anthropic-ai/claude-code plugin validate . --strict
           npx -y @anthropic-ai/claude-code plugin validate ./plugin --strict
+      - name: Build, install in a clean environment, run setup and doctor
+        run: |
+          uv build
+          uv tool install "$(ls dist/*.whl)[sync]"
+          export HOME="$(mktemp -d)"
+          mkdir -p "$HOME/.cursor"
+          memlayer setup --yes --no-browser --no-encrypt --search none --extractor none --sync-dir ""
+          memlayer doctor
+      - name: Install for the browser tests
+        run: |
+          uv pip install -e ".[dev]"
+          npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: End-to-end test of the extension
+        run: PYTHON=.venv/bin/python node tests/browser/extension.e2e.js
+      - name: End-to-end test of the memory inbox page
+        run: PYTHON=.venv/bin/python node tests/browser/inbox.e2e.js
+
+  test-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: uv pip install -e ".[sync,encrypt,extract,dev]"
+      - name: Test
+        run: .venv/bin/python -m pytest -q
