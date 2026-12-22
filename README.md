@@ -200,7 +200,7 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `MEMLAYER_SYNC_PASSPHRASE_FILE` | not set | File holding the sync passphrase (recommended; `chmod 600`) |
 | `MEMLAYER_SYNC_PASSPHRASE` | not set | The passphrase itself, if you prefer an environment variable |
 | `MEMLAYER_SYNC_SECONDS` | `30` | Sync at most this often while you use it (and always on exit) |
-| `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.64 Gemini | Meaning-only matches below this are treated as unrelated |
+| `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.64 Gemini | Meaning-only matches below this are treated as unrelated, except that up to 3 slightly weaker ones are returned, marked `"match": "weak"`, when there are too few good ones |
 
 ## Tools
 
@@ -528,10 +528,10 @@ meaning off):
 
 | | memlayer (facts + messages) | memlayer (browser chats, facts extracted later) | memlayer (messages only) | Keyword search | Recent messages |
 |---|---|---|---|---|---|
-| Right answer in results | **75%** | **75%** | 45% | 45% | 25% |
-| Outdated value ranked above the current one | **0%** | **0%** | 18% | 25% | 13% |
+| Right answer in results | **86%** | **86%** | 52% | 45% | 25% |
+| Outdated value ranked above the current one | **0%** | **0%** | 23% | 25% | 13% |
 | Value at a past date found | **100%** | **100%** | 62% | 59% | 14% |
-| Reworded question (no shared keywords) | 33% | 33% | 25% | 26% | 33% |
+| Reworded question (no shared keywords) | 67% | 67% | 45% | 26% | 33% |
 
 | Other checks | Result |
 |---|---|
@@ -554,7 +554,9 @@ messages on one of two synced devices and looks for any trace; and times saving 
 - "Facts + messages" and "facts extracted later" assume perfect extraction (the second applies facts in
   random order, which tests the deferred pipeline). Real extraction makes mistakes, so real results will be
   lower. Measure a real extractor with `--extractor claude` or `--extractor gemini` (this makes API calls).
-- Reworded questions need search by meaning, and these numbers are with it off. Run with
+- Reworded questions gain from a built-in list of words people swap ("boss" and "manager"). The list and these
+  questions were written by the same people, so expect less on real questions.
+- Reworded questions need search by meaning most, and these numbers are with it off. Run with
   `--embedder local` (or `gemini`) to measure it. The benchmark stops with an error if meaning search fails,
   rather than quietly reporting keyword-only numbers.
 - The injection detector was tuned on its development set; only the held-out row is a fair measure.

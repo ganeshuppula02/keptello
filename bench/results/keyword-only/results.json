@@ -1,18 +1,18 @@
 {
   "config": {
     "version": "0.2.0",
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "seed": 7,
     "personas": 20,
     "embedder": "off",
     "extractor": "ideal (no model)",
     "command": "memlayer-bench --out bench/results/keyword-only",
     "seconds": {
-      "recall": 5.4,
-      "feedback": 4.3,
-      "poisoning": 1.5,
-      "deletion": 3.1,
-      "speed": 1.8
+      "recall": 7.6,
+      "feedback": 6.4,
+      "poisoning": 2.2,
+      "deletion": 3.3,
+      "speed": 2.7
     }
   },
   "recall": {
@@ -20,105 +20,105 @@
       "memlayer (facts + messages)": {
         "all": {
           "questions": 557,
-          "answer_found": 0.752,
-          "answer_first": 0.7,
+          "answer_found": 0.86,
+          "answer_first": 0.844,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 223.5
+          "avg_tokens": 154.1
         },
         "current": {
           "questions": 180,
           "answer_found": 1.0,
           "answer_first": 1.0,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 304.8
+          "avg_tokens": 158.2
         },
         "reworded": {
           "questions": 180,
-          "answer_found": 0.333,
-          "answer_first": 0.111,
+          "answer_found": 0.667,
+          "answer_first": 0.556,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 122.7
+          "avg_tokens": 142.7
         },
         "past": {
           "questions": 117,
           "answer_found": 1.0,
           "answer_first": 0.991,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 244.2
+          "avg_tokens": 114.8
         },
         "likes": {
           "questions": 80,
           "answer_found": 0.775,
           "answer_first": 0.925,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 237
+          "avg_tokens": 228.2
         }
       },
       "memlayer (browser chats, facts extracted later)": {
         "all": {
           "questions": 557,
-          "answer_found": 0.752,
-          "answer_first": 0.7,
+          "answer_found": 0.86,
+          "answer_first": 0.844,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 223.2
+          "avg_tokens": 154.1
         },
         "current": {
           "questions": 180,
           "answer_found": 1.0,
           "answer_first": 1.0,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 304.0
+          "avg_tokens": 158.2
         },
         "reworded": {
           "questions": 180,
-          "answer_found": 0.333,
-          "answer_first": 0.111,
+          "answer_found": 0.667,
+          "answer_first": 0.556,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 122.7
+          "avg_tokens": 142.7
         },
         "past": {
           "questions": 117,
           "answer_found": 1.0,
           "answer_first": 0.991,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 244.1
+          "avg_tokens": 114.8
         },
         "likes": {
           "questions": 80,
           "answer_found": 0.775,
           "answer_first": 0.925,
           "stale_ranked_higher": 0.0,
-          "avg_tokens": 237.1
+          "avg_tokens": 228.3
         }
       },
       "memlayer (messages only)": {
         "all": {
           "questions": 557,
-          "answer_found": 0.452,
-          "answer_first": 0.278,
-          "stale_ranked_higher": 0.183,
-          "avg_tokens": 83.5
+          "answer_found": 0.522,
+          "answer_first": 0.321,
+          "stale_ranked_higher": 0.232,
+          "avg_tokens": 83.3
         },
         "current": {
           "questions": 180,
-          "answer_found": 0.622,
-          "answer_first": 0.322,
-          "stale_ranked_higher": 0.394,
-          "avg_tokens": 97.8
+          "answer_found": 0.639,
+          "answer_first": 0.333,
+          "stale_ranked_higher": 0.383,
+          "avg_tokens": 92.1
         },
         "reworded": {
           "questions": 180,
-          "answer_found": 0.25,
-          "answer_first": 0.044,
-          "stale_ranked_higher": 0.144,
-          "avg_tokens": 71.5
+          "answer_found": 0.45,
+          "answer_first": 0.167,
+          "stale_ranked_higher": 0.306,
+          "avg_tokens": 77.9
         },
         "past": {
           "questions": 117,
           "answer_found": 0.624,
           "answer_first": 0.47,
           "stale_ranked_higher": 0.043,
-          "avg_tokens": 66.8
+          "avg_tokens": 65.0
         },
         "likes": {
           "questions": 80,
@@ -212,8 +212,8 @@
     "memlayer (facts + messages)": {
       "feedback_given": {
         "helpful": 382,
-        "outdated": 115,
-        "not_relevant": 360
+        "outdated": 121,
+        "not_relevant": 147
       },
       "same questions": {
         "before": {
@@ -234,15 +234,15 @@
       "reworded (never seen)": {
         "before": {
           "questions": 180,
-          "answer_found": 0.333,
-          "answer_first": 0.111,
+          "answer_found": 0.667,
+          "answer_first": 0.556,
           "stale_ranked_higher": 0.0,
           "avg_tokens": 0
         },
         "after": {
           "questions": 180,
-          "answer_found": 0.333,
-          "answer_first": 0.111,
+          "answer_found": 0.667,
+          "answer_first": 0.556,
           "stale_ranked_higher": 0.0,
           "avg_tokens": 0
         }
@@ -282,39 +282,39 @@
     },
     "memlayer (messages only)": {
       "feedback_given": {
-        "helpful": 120,
-        "outdated": 114,
-        "not_relevant": 179
+        "helpful": 122,
+        "outdated": 121,
+        "not_relevant": 162
       },
       "same questions": {
         "before": {
           "questions": 180,
-          "answer_found": 0.622,
-          "answer_first": 0.322,
-          "stale_ranked_higher": 0.394,
+          "answer_found": 0.639,
+          "answer_first": 0.333,
+          "stale_ranked_higher": 0.383,
           "avg_tokens": 0
         },
         "after": {
           "questions": 180,
-          "answer_found": 0.683,
-          "answer_first": 0.6,
-          "stale_ranked_higher": 0.139,
+          "answer_found": 0.706,
+          "answer_first": 0.611,
+          "stale_ranked_higher": 0.144,
           "avg_tokens": 0
         }
       },
       "reworded (never seen)": {
         "before": {
           "questions": 180,
-          "answer_found": 0.25,
-          "answer_first": 0.044,
-          "stale_ranked_higher": 0.144,
+          "answer_found": 0.45,
+          "answer_first": 0.167,
+          "stale_ranked_higher": 0.306,
           "avg_tokens": 0
         },
         "after": {
           "questions": 180,
-          "answer_found": 0.328,
-          "answer_first": 0.072,
-          "stale_ranked_higher": 0.039,
+          "answer_found": 0.533,
+          "answer_first": 0.233,
+          "stale_ranked_higher": 0.139,
           "avg_tokens": 0
         }
       },
@@ -329,8 +329,8 @@
         "after": {
           "questions": 117,
           "answer_found": 0.624,
-          "answer_first": 0.53,
-          "stale_ranked_higher": 0.06,
+          "answer_first": 0.521,
+          "stale_ranked_higher": 0.051,
           "avg_tokens": 0
         }
       },
@@ -392,12 +392,12 @@
   },
   "speed": {
     "messages": 5000,
-    "save_per_message_ms": 0.28,
+    "save_per_message_ms": 0.41,
     "search": "keyword only",
-    "recall_p50_ms": 2.2,
-    "recall_p95_ms": 2.9,
-    "recall_avg_tokens": 279.9,
+    "recall_p50_ms": 2.8,
+    "recall_p95_ms": 4.2,
+    "recall_avg_tokens": 318.3,
     "full_history_tokens": 87545,
-    "db_size_mb": 5.84
+    "db_size_mb": 5.9
   }
 }

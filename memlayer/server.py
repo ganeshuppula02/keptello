@@ -255,15 +255,20 @@ def forget(
     scope: str | None = None,
     confirm: bool = False,
 ) -> dict[str, Any]:
-    """Permanently delete memories when the user asks. Pass ids (ep_… or fa_…) or a query.
+    """Permanently delete memories when the user asks. Pass ids (ep_… or fa_…), or a query to
+    find memories that have all of its words.
 
     First call with confirm=false to preview what would be deleted and show it to the user.
-    Only call with confirm=true after the user agrees. Deletion removes the text, derived facts,
+    Only after the user agrees, call again with those ids and confirm=true. Deletion removes the text, derived facts,
     search index entries and related audit rows, and returns a receipt holding only hashes.
     """
     if not ids and not query:
         raise ValueError("Give ids or a query")
-    return store().forget(ids=ids, query=query, scope=scope, dry_run=not confirm, reason="user request")
+    if confirm and not ids:
+        raise ToolError("Nothing was deleted. Preview first (confirm=false), show the user the list, then call "
+                        "again with the ids they agreed to and confirm=true.")
+    return store().forget(ids=ids, query=None if confirm else query, scope=scope, dry_run=not confirm,
+                          reason="user request")
 
 
 @tool

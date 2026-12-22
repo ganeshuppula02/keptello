@@ -204,3 +204,27 @@ def test_helper_saves_a_resent_message_once_at_its_own_time(st):
         assert h.handle({"id": i, "method": "remember", "params": p})["ok"]
     rows = st.db.execute("SELECT length(content), occurred_at FROM episodes").fetchall()
     assert [tuple(r) for r in rows] == [(200_000, "2026-12-20T10:00:00Z")]
+
+
+# --- forgetting only what was meant; opposites
+
+
+def test_forget_needs_every_word(st):
+    st.remember("My manager is Farah", facts=F("manager", "Farah"))
+    st.remember("Checkout uses Postgres", facts=[{"subject": "project checkout", "predicate": "database", "value": "Postgres"}])
+    r = st.forget(query="my manager at checkout")
+    assert r["episodes"] == r["facts"] == [] and "by id" in r["next"]
+    assert len(st.forget(query="manager Farah")["facts"]) == 1
+
+
+def test_opposites_end_the_earlier_fact(st):
+    st.remember("a", facts=F("likes", "sushi", exclusive=False), occurred_at="2024-01-01")
+    st.remember("b", facts=F("likes", "ramen", exclusive=False), occurred_at="2024-01-01")
+    out = st.remember("c", facts=F("dislikes", "Sushi", exclusive=False), occurred_at="2025-01-01")["facts"][0]
+    assert out["replaced"][0]["old_value"] == "likes sushi"
+    assert sorted(facts(st, "what does user like: sushi ramen")) == ["user dislikes Sushi", "user likes ramen"]
+    assert "user likes sushi" in facts(st, "sushi", as_of="2024-06-01")
+    # An assistant's guess can't end something the user said, and an old statement can't end a newer one.
+    st.remember("d", facts=F("dislikes", "ramen", exclusive=False), origin="assistant")
+    st.remember("e", facts=F("likes", "sushi", exclusive=False), occurred_at="2023-01-01")
+    assert {"user likes ramen", "user dislikes Sushi"} <= set(facts(st, "sushi ramen"))

@@ -67,7 +67,7 @@ def test_finds_memory_with_no_shared_words(s):
 def test_unrelated_query_returns_nothing(s):
     s.remember("I drive a Tesla")
     r = s.recall("weather forecast")
-    assert r["evidence"] == [] and r["note"] == "No matching memories."
+    assert r["evidence"] == [] and r["note"] == "Nothing stored about this."
 
 
 def test_found_by_both_ranks_first(s):
@@ -153,3 +153,49 @@ def test_live_gemini(tmp_path):
     r = st.recall("is there any food I must avoid")
     assert r["facts"][0]["text"] == "user allergy peanuts"
     assert st.recall("what's the weather in Paris")["facts"] == []
+
+
+# --- the cut-off never hides the only match
+
+
+class Graded:
+    """Similarity to the question is written in the text: "[0.55] some message"."""
+
+    name, min_similarity, weak_similarity = "fake:graded", 0.62, 0.50
+
+    def embed(self, texts, kind):
+        sims = [1.0 if kind == "query" else float((re.findall(r"\[([\d.]+)\]", t) or [0])[0]) for t in texts]
+        return np.array([[x, (1 - x * x) ** 0.5] for x in sims], np.float32)
+
+
+@pytest.fixture
+def g(tmp_path):
+    s = MemoryStore(tmp_path / "g.db", embedder=Graded())
+    yield s
+    s.close()
+
+
+def test_weak_matches_stand_in_and_say_so(g):
+    for sim in ("0.55", "0.54", "0.53", "0.52", "0.40"):
+        g.remember(f"[{sim}] message {sim}", facts=[{"subject": f"s{sim}", "predicate": "p", "value": f"[{sim}]"}])
+    r = g.recall("zebra crossing")
+    assert [e["excerpt"][:6] for e in r["evidence"]] == ["[0.55]", "[0.54]", "[0.53]"]
+    assert all(i["match"] == "weak" for i in r["evidence"] + r["facts"]) and len(r["facts"]) <= 3
+    assert "Only weak matches" in r["note"]
+
+
+def test_weak_matches_stay_away_when_good_ones_exist(g):
+    for sim in ("0.90", "0.80", "0.70", "0.55"):
+        g.remember(f"[{sim}] message")
+    r = g.recall("zebra crossing")
+    assert len(r["evidence"]) == 3 and not any("match" in e for e in r["evidence"]) and "note" not in r
+
+
+def test_words_that_mean_the_same_and_filler_words(tmp_path):
+    s = MemoryStore(tmp_path / "k.db")
+    s.remember("Farah approves my leave", facts=[{"subject": "user", "predicate": "manager", "value": "Farah"}])
+    s.remember("I use Neovim", facts=[{"subject": "user", "predicate": "code editor", "value": "Neovim"}])
+    assert s.recall("who's my boss")["facts"][0]["text"] == "user manager Farah"
+    assert s.recall("which bank do I use")["note"] == "Nothing stored about this."
+    assert s.recall("which editor do I use")["facts"][0]["text"] == "user code editor Neovim"
+    s.close()

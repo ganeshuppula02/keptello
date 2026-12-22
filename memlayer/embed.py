@@ -41,6 +41,9 @@ class LocalEmbedder:
     """On-device embeddings with fastembed (ONNX). The model downloads once, then runs offline."""
 
     min_similarity = 0.62  # bge-small v1.5 cosine; tune with MEMLAYER_MIN_SIMILARITY
+    # Reworded questions often score 0.5-0.6 against the right memory, and so do some unrelated ones. When
+    # few memories pass min_similarity, the best few above this are returned too, marked as weak matches.
+    weak_similarity = 0.50
 
     def __init__(self, model: str | None = None):
         self.model_name = model or os.environ.get("MEMLAYER_EMBED_MODEL", "BAAI/bge-small-en-v1.5")

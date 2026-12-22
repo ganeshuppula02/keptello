@@ -186,6 +186,52 @@ def _fts_query(text: str) -> str | None:
     return " OR ".join(f'"{w.replace(chr(34), "")}"' for w in dict.fromkeys(words))
 
 
+# Words that match many memories without saying what a question is about ("which bank do I *use*").
+FILLER_TERMS = set("use uses used using name names named called call get got thing things kind type user users "
+                   "currently now still days nowadays today please much many".split())
+_FOR = ["likes", "like", "loves", "enjoys"], ["uses", "use", "uses tool"], ["eats"], ["drinks"]
+_AGAINST = (["dislikes", "hates", "doesn't like", "does not like", "no longer likes", "stopped liking"],
+            ["stopped using", "no longer uses", "doesn't use", "does not use"],
+            ["doesn't eat", "does not eat", "no longer eats", "stopped eating"],
+            ["doesn't drink", "does not drink", "no longer drinks", "stopped drinking"])
+OPPOSITES = {name: other for a, b in zip(_FOR, _AGAINST) for names, other in ((a, b), (b, a)) for name in names}
+# Words people swap when asking. Together with the relation names in conflicts.SYNONYMS.
+RELATED = [
+    ["manager", "boss", "supervisor"], ["wife", "husband", "spouse", "partner"],
+    ["daughter", "son", "kid", "kids", "child", "children"], ["father", "dad"], ["mother", "mom", "mum"],
+    ["brother", "sister", "sibling"], ["trip", "holiday", "vacation", "travel"], ["salary", "pay", "income"],
+    ["car", "vehicle"], ["doctor", "physician"], ["laptop", "computer"], ["error", "bug"],
+    ["birthday", "born"], ["allergy", "allergic"], ["deadline", "due"], ["pet", "dog", "cat"],
+]
+
+
+def _limit_weak(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """At most WEAK_FILL weak matches, in ranking order (none are found when enough strong ones exist)."""
+    left, out = WEAK_FILL, []
+    for i in items:
+        if i.get("match") == "weak":
+            if not left:
+                continue
+            left -= 1
+        out.append(i)
+    return out
+
+
+def _recall_query(text: str) -> tuple[str | None, str | None]:
+    """(the question's own words, words that mean the same) as two full-text queries."""
+    from .conflicts import SYNONYMS
+
+    words = [w for w in re.findall(r"[\w']+", text.lower()) if w not in STOPWORDS and len(w) > 1]
+    core = [w for w in words if w not in FILLER_TERMS]
+    own = _fts_query(" ".join(core or words))
+    plain = " " + " ".join(w.removesuffix("'s") for w in re.findall(r"[\w']+", text.lower())) + " "
+    more: list[str] = []
+    for group in [*SYNONYMS, *RELATED]:
+        if any(f" {name} " in plain for name in group):
+            more += [n for n in group if f" {n} " not in plain and n not in more]
+    return own, " OR ".join(f'"{n}"' for n in more) or None
+
+
 def query_terms(text: str) -> list[str]:
     """A question's content words as short hashes of their first five letters: enough to tell whether two
     questions are about the same thing, without keeping the question's text."""
@@ -225,6 +271,7 @@ def _unquote_note(note: str) -> str:
 
 
 RRF_K = 60  # reciprocal rank fusion constant
+WEAK_FILL = 3  # with fewer strong meaning matches than this, top up with weaker ones, marked as weak
 VERDICTS = ("helpful", "not_relevant", "wrong", "outdated")
 IMPLICIT_WINDOW_HOURS = 24  # a correction within this long after a recall counts against what was recalled
 CHUNK_MIN = 1500   # messages longer than this are also searched in parts
@@ -287,6 +334,8 @@ class MemoryStore:
         self.min_similarity = (
             min_similarity if min_similarity is not None else getattr(embedder, "min_similarity", 0.5)
         )
+        self.weak_similarity = min(self.min_similarity, getattr(embedder, "weak_similarity", self.min_similarity))
+        self._weak: set[str] = set()  # ids the last lookup matched only loosely by meaning
         self._vec_cache: dict[str, tuple[list[str], np.ndarray]] = {}
         self.embed_error: str | None = None
         if embedder:
@@ -483,6 +532,16 @@ class MemoryStore:
                 replaced.append({"fact_id": c["id"], "old_value": c["value"]})
             if signal:
                 self._implicit([c["id"] for c in current], signal, "replaced by a newer value")
+        if status == "active" and (opposite := OPPOSITES.get(predicate)):
+            # "I don't like sushi any more" ends "likes sushi", though the two have different relation names.
+            for c in self.db.execute(
+                    f"SELECT * FROM facts WHERE scope=? AND subject=? AND status='active' AND lower(value)=lower(?) "
+                    f"AND valid_from<=? AND predicate IN ({','.join('?' * len(opposite))})",
+                    (scope, subject, value, vf, *opposite)).fetchall():
+                if TRUST_RANK[c["origin"]] <= rank:
+                    self.db.execute("UPDATE facts SET status='superseded', valid_to=?, superseded_by=? WHERE id=?",
+                                    (vf, fid, c["id"]))
+                    replaced.append({"fact_id": c["id"], "old_value": f"{c['predicate']} {c['value']}"})
         out: dict[str, Any] = {"fact_id": fid, "status": status, "text": f"{subject} {predicate} {value}"}
         if replaced:
             out["replaced"] = replaced
@@ -518,7 +577,7 @@ class MemoryStore:
         draft: bool = False,
     ) -> dict[str, Any]:
         """draft: the query is text the user is still typing. It is searched but never written down."""
-        q = _fts_query(query)
+        q, related = _recall_query(query)
         as_of_iso = parse_time(as_of)
         scope_n = _norm(scope) if scope else None
         budget = max(200, max_tokens) * 4  # rough chars per token
@@ -527,10 +586,11 @@ class MemoryStore:
         evidence: list[dict[str, Any]] = []
 
         self._chunk_pending()
+        self._weak = set()
         qvec = self._query_vector(query)
         if q or qvec is not None:
-            facts = self._search_facts(q, qvec, scope_n, as_of_iso, include_untrusted, limit)
-            evidence = self._search_episodes(q, qvec, scope_n, as_of_iso, include_untrusted, limit)
+            facts = self._search_facts(q, qvec, scope_n, as_of_iso, include_untrusted, limit, related)
+            evidence = self._search_episodes(q, qvec, scope_n, as_of_iso, include_untrusted, limit, related=related)
             # The message each fact came from is evidence too, even if it shares no words with the query.
             seen = {e["episode_id"] for e in evidence}
             for f in facts:
@@ -539,11 +599,16 @@ class MemoryStore:
                     seen.add(src["episode_id"])
                     e = self.db.execute("SELECT * FROM episodes WHERE id=?", (src["episode_id"],)).fetchone()
                     if e and (include_untrusted or (not e["flagged"] and e["origin"] in ("user", "assistant"))):
-                        evidence.append(self._episode_item(e, None))
+                        item = self._episode_item(e, None)
+                        if f.get("match") == "weak":
+                            item["match"] = "weak"
+                        evidence.append(item)
 
         # Drop repeated copies of the same message (re-sent or re-imported).
         seen_text: set[str] = set()
         evidence = [e for e in evidence if not (_norm(e["excerpt"]) in seen_text or seen_text.add(_norm(e["excerpt"])))]
+
+        facts, evidence = _limit_weak(facts), _limit_weak(evidence)
 
         # Fit to budget: facts first (dense), then evidence.
         used, kept_f, kept_e = 0, [], []
@@ -576,7 +641,10 @@ class MemoryStore:
         if as_of_iso:
             out["as_of"] = as_of_iso
         if not kept_f and not kept_e:
-            out["note"] = "No matching memories."
+            out["note"] = "Nothing stored about this."
+        elif all(i.get("match") == "weak" for i in [*kept_f, *kept_e]):
+            out["note"] = ("Only weak matches: these may be about something else. Use one only if it clearly "
+                           "answers the question; otherwise say nothing is stored about it.")
         return out
 
     def _log_lookup(self, app: str, query: str, ids: list[str], draft: bool = False) -> str:
@@ -590,7 +658,7 @@ class MemoryStore:
 
     # ---------------------------------------------------------------- search
 
-    def _search_facts(self, q, qvec, scope, as_of, include_untrusted, limit):
+    def _search_facts(self, q, qvec, scope, as_of, include_untrusted, limit, related=None):
         qterms = set(query_terms(" ".join(re.findall(r'"([^"]+)"', q or ""))))
         statuses = ["active"] + (["superseded", "ended"] if as_of else []) + (["proposed"] if include_untrusted else [])
         where = f"f.status IN ({','.join('?' * len(statuses))})"
@@ -602,19 +670,16 @@ class MemoryStore:
             where += " AND f.valid_from<=? AND (f.valid_to IS NULL OR f.valid_to>?)"
             args += [as_of, as_of]
         n = limit * 4
-        kw = []
-        if q:
-            kw = [
-                r[0]
-                for r in self.db.execute(
-                    f"SELECT f.id FROM facts_fts JOIN facts f ON f.id=facts_fts.id WHERE facts_fts MATCH ? AND {where} "
-                    "ORDER BY bm25(facts_fts) LIMIT ?",
-                    [q, *args, n],
-                )
-            ]
+        kw, rel = [
+            [r[0] for r in self.db.execute(
+                f"SELECT f.id FROM facts_fts JOIN facts f ON f.id=facts_fts.id WHERE facts_fts MATCH ? AND {where} "
+                "ORDER BY bm25(facts_fts) LIMIT ?", [words, *args, n])] if words else []
+            for words in (q, related)
+        ]
         vec = self._vector_hits("fa", qvec, f"SELECT f.id FROM facts f WHERE {where} AND f.id IN", args, n)
         # Short facts embed poorly ("user allergy peanuts"); a fact also matches when its source message does.
         src_hits = self._vector_hits("ep", qvec, "SELECT e.id FROM episodes e WHERE e.id IN", [], n)
+        via: dict[str, str] = {}
         if src_hits:
             via = {
                 r[0]: r[1]
@@ -627,7 +692,7 @@ class MemoryStore:
             order = {e: i for i, e in enumerate(src_hits)}
             seen = set(vec)
             vec += sorted((f for f in via if f not in seen), key=lambda f: order[via[f]])
-        fused = self._fuse(kw, vec)
+        fused = self._fuse(kw, vec, ("related words", rel))
         scored = []
         for fid, (base, how) in fused.items():
             r = self.db.execute("SELECT * FROM facts WHERE id=?", (fid,)).fetchone()
@@ -647,6 +712,8 @@ class MemoryStore:
                 "matched_by": how,
                 "_score": score,
             }
+            if how == "meaning" and (fid in self._weak or (fid in via and via[fid] in self._weak)):
+                item["match"] = "weak"
             if r["status"] != "active":
                 item["status"] = r["status"]
             if r["valid_to"]:
@@ -664,7 +731,7 @@ class MemoryStore:
         return scored[:limit]
 
     def _search_episodes(self, q, qvec, scope, as_of, include_untrusted, limit, extra_where="", extra_args=(),
-                         rank_by_time=False):
+                         rank_by_time=False, related=None):
         qterms = set(query_terms(" ".join(re.findall(r'"([^"]+)"', q or ""))))
         where, args = "1=1", []
         if not include_untrusted:
@@ -707,8 +774,15 @@ class MemoryStore:
             c = self.db.execute("SELECT episode_id, text FROM chunks WHERE id=?", (cid,)).fetchone()
             if c and c[0] not in part_vec:
                 part_vec.append(c[0])
+                if cid in self._weak and c[0] not in vec:
+                    self._weak.add(c[0])
+                elif cid not in self._weak:
+                    self._weak.discard(c[0])
                 part_text[c[0]] = c[1]
-        fused = self._fuse(kw, vec, ("keyword", part_kw), ("meaning", part_vec))
+        rel = [r[0] for r in self.db.execute(
+            f"SELECT e.id FROM episodes_fts JOIN episodes e ON e.id=episodes_fts.id WHERE episodes_fts MATCH ? AND {where} "
+            "ORDER BY bm25(episodes_fts) LIMIT ?", [related, *args, n])] if related else []
+        fused = self._fuse(kw, vec, ("keyword", part_kw), ("meaning", part_vec), ("related words", rel))
         rows = []
         for eid, (base, how) in fused.items():
             r = self.db.execute("SELECT * FROM episodes WHERE id=?", (eid,)).fetchone()
@@ -723,6 +797,8 @@ class MemoryStore:
         for base, eid, r, item in rows:
             how = fused[eid][1]
             item["matched_by"] = how
+            if how == "meaning" and eid in self._weak:
+                item["match"] = "weak"
             # Your own words outrank the assistant's, which outrank web or tool text.
             weight = {"user": 1.0, "assistant": 0.7}.get(r["origin"], 0.5)
             util = self.utility(eid, historical=bool(as_of), terms=qterms)
@@ -758,7 +834,8 @@ class MemoryStore:
                 e[0] += 1 / (RRF_K + pos + 1)
                 if label not in e[1]:
                     e[1].append(label)
-        return {i: (s, "+".join(how)) for i, (s, how) in out.items()}
+        # "related words" is only worth saying when nothing else explains the match.
+        return {i: (s, "+".join(h for h in how if h != "related words") or "related words") for i, (s, how) in out.items()}
 
     # ------------------------------------------------------------ browsing
 
@@ -900,7 +977,8 @@ class MemoryStore:
             return []
         sims = mat @ qvec.astype(np.float32)
         order = np.argsort(-sims)[: n * 4]
-        cand = [ids[i] for i in order if sims[i] >= self.min_similarity]
+        cand = [ids[i] for i in order if sims[i] >= self.weak_similarity]
+        strong = {ids[i] for i in order if sims[i] >= self.min_similarity}
         if not cand:
             return []
         allowed: set[str] = set()
@@ -910,7 +988,12 @@ class MemoryStore:
                 r[0]
                 for r in self.db.execute(f"{filter_sql} ({','.join('?' * len(chunk))})", [*filter_args, *chunk])
             }
-        return [c for c in cand if c in allowed][:n]
+        # Never let the cut-off alone hide the only match: a few weaker ones may stand in, and say so.
+        cand = [c for c in cand if c in allowed]
+        good = [c for c in cand if c in strong]
+        weak = [c for c in cand if c not in strong][: max(0, WEAK_FILL - len(good))]
+        self._weak |= set(weak)
+        return (good + weak)[:n]
 
     def _embed_pending(self, max_items: int = 512) -> int:
         """Embed messages and facts that have no vector yet. Failures leave them for next time."""
@@ -1380,7 +1463,8 @@ class MemoryStore:
             else:
                 raise ValueError(f"Unknown id {i}: expected ep_… or fa_…")
         if query:
-            q = _fts_query(query)
+            # Every word must be there. "Any of them" would take unrelated memories along.
+            q = (_fts_query(query) or "").replace(" OR ", " AND ")
             if q:
                 sc = " AND e.scope=?" if scope else ""
                 args = [q] + ([_norm(scope)] if scope else [])
@@ -1415,7 +1499,8 @@ class MemoryStore:
         }
         if dry_run:
             preview["dry_run"] = True
-            preview["next"] = "Call forget again with dry_run=false to delete these permanently."
+            preview["next"] = ("Call forget again with exactly the ids the user agreed to and confirm=true." if eps or fas else
+                               "No memory has all of these words. Use recall to find it, then forget it by id.")
             return preview
 
         gone = set(ep_ids) | set(fa_ids)

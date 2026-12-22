@@ -47,7 +47,10 @@ def test_stdio_round_trip(tmp_path):
 
             prev = _data(await c.call_tool("forget", {"query": "pnpm"}))
             assert prev["dry_run"]
-            done = _data(await c.call_tool("forget", {"query": "pnpm", "confirm": True}))
+            refused = await c.call_tool("forget", {"query": "pnpm", "confirm": True})
+            assert refused.is_error and "Preview first" in refused.content[0].text
+            ids = [e["episode_id"] for e in prev["episodes"]] + [f["fact_id"] for f in prev["facts"]]
+            done = _data(await c.call_tool("forget", {"ids": ids, "confirm": True}))
             assert done["deleted_facts"] == 1
 
             audit = _data(await c.call_tool("memory_audit", {}))
