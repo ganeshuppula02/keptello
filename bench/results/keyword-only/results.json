@@ -6,7 +6,7 @@
     "personas": 20,
     "embedder": "off",
     "extractor": "ideal (no model)",
-    "command": "memlayer-bench --out /tmp/claude-0/s/682776289922/scratchpad/benchnow",
+    "command": "memlayer-bench --out bench/results/keyword-only",
     "seconds": {
       "recall": 8.3,
       "feedback": 6.2,
