@@ -3,13 +3,14 @@
   memlayer            start the MCP server (what your AI apps run)
   memlayer setup      connect memlayer to your AI apps and browsers
   memlayer doctor     check that everything works
+  memlayer start      bring in your chats and see what memlayer learned about you
   memlayer inbox      see, review and correct your memory in your browser
   memlayer backup     back up your memory now (this also happens every day); --list shows the backups
   memlayer restore    go back to a backup
   memlayer model      download the local search model, if setup didn't
   memlayer uninstall  disconnect memlayer from your apps (keeps your memory)
   memlayer import F   bring in your ChatGPT, Claude or Gemini history from a data export,
-                      or an export made by memlayer
+                      an export made by memlayer, or past sessions: memlayer import claude-code
   memlayer sync | encrypt | browser | extract | cleanup | bench   the individual tools
 """
 
@@ -58,6 +59,8 @@ def main(argv: list[str] | None = None) -> None:
 
         print(json.dumps(uninstall(), indent=2))
         return
+    if cmd == "start":
+        cmd, rest = "inbox", ["--start", *rest]
     if cmd not in COMMANDS:
         print(f"memlayer: unknown command {cmd!r}\n\n{__doc__.strip()}", file=sys.stderr)
         sys.exit(2)

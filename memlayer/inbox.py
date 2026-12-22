@@ -10,10 +10,14 @@ no other website is allowed to read its answers. It stops after 30 minutes witho
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import secrets
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -32,6 +36,113 @@ class Api:
     def __init__(self, store):
         self.st = store
         self.lock = threading.Lock()
+        self.job: dict[str, Any] = {"state": "none"}  # the import running now, or the last one
+
+    # --- the "Start here" page
+
+    def start(self, q):
+        from . import extract, firstlook, importers
+
+        out = firstlook.overview(self.st)
+        sessions = importers.claude_code_sessions()
+        have = {r[0].removeprefix("claude-code:") for r in self.st.db.execute(
+            "SELECT id FROM conversations WHERE app='claude-code'")}
+        new = [p for p in sessions if p.stem not in have]
+        out["claude_code"] = {"sessions": len(new), "projects": len({p.parent for p in new})}
+        try:
+            out["extractor"] = getattr(extract.from_env(), "name", None)
+        except extract.ExtractionError:
+            out["extractor"] = None
+        # Only promise "stays on this computer" when nothing the user turned on sends text elsewhere.
+        out["local"] = not (out["extractor"] or os.environ.get("MEMLAYER_SYNC_DIR")
+                            or "gemini" in type(self.st.embedder).__name__.lower())
+        return {**out, "job": self.job}
+
+    def job_status(self, q):
+        return self.job
+
+    def guess(self, b):
+        from . import firstlook
+
+        return firstlook.answer(self.st, str(b.get("key", "")), bool(b.get("yes")), str(b.get("value") or "") or None)
+
+    def about(self, b):
+        """A few things the user tells memlayer directly, saved as their own words."""
+        ask = {"lives in": "I live in {}.", "job title": "I work as {}.", "is working on": "I'm working on {}."}
+        saved = []
+        for rel, sentence in ask.items():
+            v = str(b.get(rel) or "").strip().rstrip(".")[:300]
+            if v:
+                fact = re.sub(r"(?i)^an? ", "", v) if rel == "job title" else v
+                saved.append(self.st.remember(sentence.format(v), source_app="inbox", facts=[
+                    {"subject": "user", "predicate": rel, "value": fact, "exclusive": rel != "is working on"}])["episode_id"])
+        if not saved:
+            raise ValueError("Fill in at least one")
+        return {"saved": len(saved)}
+
+    def ask(self, b):
+        q = str(b.get("q", "")).strip()[:1000]
+        if not q:
+            raise ValueError("Write a question")
+        r = self.st.recall(q, client_app="inbox", limit=4)
+        return {k: r.get(k) for k in ("facts", "evidence", "note", "search_note")}
+
+    def import_history(self, b):
+        from . import importers
+
+        if not importers.claude_code_sessions():
+            raise ValueError("No past Claude Code sessions were found on this computer")
+        return self.run_import(lambda st, progress: importers.import_claude_code(st, progress))
+
+    def import_file(self, path: Path):
+        """Import an export the user dropped on the page. The uploaded copy is deleted afterwards."""
+        from . import backup, dbcrypt, importers
+
+        def work(st, progress):
+            try:
+                own = importers._memlayer_export(path)
+                if own is not None:
+                    r = backup.merge_export(st, own)
+                    return {"messages": r["messages_added"], "conversations": None}
+                parsed = importers.parse(path)
+                if not parsed.recognised:
+                    raise importers.ImportError_(
+                        "This doesn't look like a ChatGPT, Claude or Gemini export. Choose the .zip file you downloaded, "
+                        "without changing it. For Gemini, choose JSON, not HTML, in Google Takeout.")
+                return importers.import_parsed(st, parsed, progress=progress)
+            finally:
+                dbcrypt.shred(path)
+        return self.run_import(work)
+
+    def run_import(self, work: Callable[[Any, Callable[[str, int, int], None]], dict[str, Any]]):
+        from . import importers
+        from .store import MemoryStore
+
+        if self.job["state"] == "running":
+            raise ValueError("An import is already running")
+        self.job = {"state": "running", "step": "reading", "done": 0, "total": 0}
+
+        def progress(step: str, done: int, total: int) -> None:
+            self.job = {"state": "running", "step": step, "done": done, "total": total}
+
+        def run():
+            st = None
+            try:
+                st = MemoryStore(self.st.path, key=self.st.key, embedder=self.st.embedder)
+                importers._backup_first(st)
+                r = work(st, progress)
+                self.job = {"state": "done", "messages": r["messages"] + r.get("replies", 0),
+                            "conversations": r.get("conversations"), "already": r.get("already_imported", 0)}
+            except importers.ImportError_ as e:
+                self.job = {"state": "failed", "error": str(e)}
+            except Exception as e:
+                self.job = {"state": "failed", "error": f"{type(e).__name__}: {e}"[:300]}
+            finally:
+                if st is not None:
+                    st.close()
+
+        threading.Thread(target=run, name="memlayer-import", daemon=True).start()
+        return self.job
 
     # --- reading
 
@@ -167,11 +278,12 @@ class Api:
         return self.st.remember(text, source_app="inbox", scope=b.get("scope") or "personal", facts=facts,
                                 extract_later=not facts)
 
-    GET: dict[str, str] = {"overview": "overview", "review": "review", "facts": "facts", "fact": "fact",
+    GET: dict[str, str] = {"start": "start", "job": "job_status", "overview": "overview", "review": "review", "facts": "facts", "fact": "fact",
                            "messages": "messages", "conversation": "conversation", "activity": "activity",
                            "backups": "backups"}
     POST: dict[str, str] = {"approve": "approve", "correct": "correct", "confirm": "confirm", "forget": "forget",
-                            "remember": "remember", "resolve": "resolve", "backup": "backup", "restore": "restore"}
+                            "remember": "remember", "resolve": "resolve", "backup": "backup", "restore": "restore",
+                            "guess": "guess", "about": "about", "ask": "ask", "import-history": "import_history"}
 
 
 def make_handler(api: Api, token: str, port_ref: list[int], touch: Callable[[], None]):
@@ -228,6 +340,8 @@ def make_handler(api: Api, token: str, port_ref: list[int], touch: Callable[[], 
                 return self._json(403, {"error": "wrong host"})
             if not self._authorised():
                 return self._json(401, {"error": "missing or wrong key"})
+            if urlparse(self.path).path == "/api/upload":
+                return self._upload()
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 return self._json(415, {"error": "send JSON"})
             n = int(self.headers.get("Content-Length") or 0)
@@ -241,6 +355,32 @@ def make_handler(api: Api, token: str, port_ref: list[int], touch: Callable[[], 
             if not name or not isinstance(body, dict):
                 return self._json(404, {"error": "unknown"})
             return self._call(getattr(api, name), body)
+
+        def _upload(self) -> None:
+            """An export file, straight to disk beside the memory file: it can be far larger than memory."""
+            n = int(self.headers.get("Content-Length") or 0)
+            # Asking for this type makes a browser check with us before another website may send it.
+            if self.headers.get("Content-Type") != "application/octet-stream" or n <= 0:
+                return self._json(415, {"error": "send a file"})
+            folder = Path(api.st.path).parent
+            if api.job["state"] == "running" or shutil.disk_usage(folder).free < n * 2 + 100_000_000:
+                self.close_connection = True
+                return self._json(400, {"error": "An import is already running" if api.job["state"] == "running" else
+                                        "There isn't enough free disk space for this file"})
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix=".upload-", suffix=".tmp")  # readable by this user only
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    left = n
+                    while left > 0 and (chunk := self.rfile.read(min(left, 1 << 20))):
+                        f.write(chunk)
+                        left -= len(chunk)
+                        touch()
+                if left:
+                    raise ValueError("The file didn't arrive completely. Try again")
+            except (OSError, ValueError) as e:
+                Path(tmp).unlink(missing_ok=True)
+                return self._json(400, {"error": str(e)})
+            self._call(api.import_file, Path(tmp))
 
         def _call(self, fn, arg) -> None:
             touch()
@@ -264,7 +404,16 @@ def serve(store, port: int = 0, idle_exit: float = 1800, ready: Callable[[str], 
     port_ref = [0]
     last = [time.monotonic()]
     touch = lambda: last.__setitem__(0, time.monotonic())  # noqa: E731
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(Api(store), token, port_ref, touch))
+    from . import dbcrypt
+
+    api = Api(store)
+    # An export copied here by a run that was killed: it holds whole conversations, so don't leave it lying around.
+    for left in Path(store.path).parent.glob(".upload-*.tmp"):
+        with contextlib.suppress(OSError):
+            if time.time() - left.stat().st_mtime > 6 * 3600:
+                dbcrypt.shred(left)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(api, token, port_ref, touch))
+    httpd.memlayer_api = api  # type: ignore[attr-defined]
     httpd.daemon_threads = True
     port_ref[0] = httpd.server_address[1]
     url = f"http://127.0.0.1:{port_ref[0]}/#key={token}"
@@ -274,6 +423,8 @@ def serve(store, port: int = 0, idle_exit: float = 1800, ready: Callable[[str], 
     def watchdog():
         while True:
             time.sleep(min(30, idle_exit / 4))
+            if httpd.memlayer_api.job["state"] == "running":  # type: ignore[attr-defined]
+                touch()
             if time.monotonic() - last[0] > idle_exit:
                 httpd.shutdown()
                 httpd.server_close()
@@ -293,6 +444,7 @@ def main(argv: list[str] | None = None) -> None:
 
     ap = argparse.ArgumentParser(prog="memlayer inbox", description="See, review and correct your memory in your browser.")
     ap.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free port)")
+    ap.add_argument("--start", action="store_true", help="open the page that brings in your chats")
     ap.add_argument("--no-open", action="store_true", help="print the address instead of opening the browser")
     ap.add_argument("--idle-minutes", type=float, default=float(os.environ.get("MEMLAYER_INBOX_IDLE_MINUTES", "30")))
     a = ap.parse_args(argv)
@@ -303,7 +455,7 @@ def main(argv: list[str] | None = None) -> None:
         emb = None
     st = MemoryStore(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")), embedder=emb)
     httpd = serve(st, a.port, a.idle_minutes * 60)
-    url = httpd.memlayer_url  # type: ignore[attr-defined]
+    url = httpd.memlayer_url + ("&view=start" if a.start else "")  # type: ignore[attr-defined]
     print(url, flush=True)
     if not a.no_open:
         print("Opening your memory inbox in the browser. Press Ctrl+C to stop.", file=sys.stderr)

@@ -20,13 +20,14 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import sys
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 MAX_TEXT = 100_000
 MIN_EXTRACT = 12  # shorter messages ("thanks!", "ok") hold no lasting facts
@@ -297,16 +298,23 @@ def parse(path: str | Path) -> Parsed:
     return out
 
 
+Progress = Callable[[str, int, int], None]  # what is being done, how many done, of how many
+
+
 def import_parsed(store, parsed: Parsed, *, replies: bool = True, extract: bool = True,
-                  since: datetime | None = None, scope: str = "personal") -> dict[str, Any]:
+                  since: datetime | None = None, scope: str = "personal", progress: Progress | None = None) -> dict[str, Any]:
     counts = {"conversations": 0, "messages": 0, "replies": 0, "saved_memories": 0, "custom_instructions": 0,
               "already_imported": 0, "previously_deleted": 0, "older_than_since": 0}
-    queued_chars = 0
+    queued_chars = seen = 0
+    total = sum(len(c.messages) for c in parsed.conversations)
     embedder, store.embedder = store.embedder, None  # embed once at the end, in batches
     try:
         for conv in parsed.conversations:
             added = False
             for turn, m in enumerate(conv.messages):
+                seen += 1
+                if progress and seen % 50 == 0:
+                    progress("saving", seen, total)
                 if since and m.at and m.at < since:
                     counts["older_than_since"] += 1
                     continue
@@ -349,7 +357,62 @@ def import_parsed(store, parsed: Parsed, *, replies: bool = True, extract: bool 
     out: dict[str, Any] = {**counts, "awaiting_extraction": store.pending_count(),
                            "approx_tokens_to_extract": queued_chars // 4}
     if embedder:
-        out["embedding"] = store.reindex()
+        out["embedding"] = store.reindex(progress)
+    return out
+
+
+# ---------------------------------------------------------------- Claude Code's own history
+
+
+def claude_code_folder() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / "projects"
+
+
+def claude_code_sessions() -> list[Path]:
+    """Past Claude Code sessions on this computer (Claude Code itself deletes them after a while)."""
+    d = claude_code_folder()
+    try:
+        return sorted((p for p in d.glob("*/*.jsonl") if not p.name.startswith("agent-") and p.stat().st_size),
+                      key=lambda p: p.stat().st_mtime)
+    except OSError:
+        return []
+
+
+def _session_folder(path: Path) -> str | None:
+    """The folder a session was in. Every message says it; the first few lines may not."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for _, line in zip(range(50), f):
+            try:
+                if cwd := json.loads(line).get("cwd"):
+                    return str(cwd)
+            except (ValueError, AttributeError):
+                continue
+    return None
+
+
+def import_claude_code(store, progress: Progress | None = None) -> dict[str, Any]:
+    """Save past Claude Code sessions, exactly as the plugin saves new ones, so the two never double up."""
+    from .hooks import save_session
+
+    files = claude_code_sessions()
+    out: dict[str, Any] = {"conversations": 0, "messages": 0, "unreadable": 0}
+    embedder, store.embedder = store.embedder, None
+    try:
+        for i, p in enumerate(files):
+            if progress:
+                progress("saving", i, len(files))
+            try:
+                n = save_session(store, p, p.stem, _session_folder(p))
+            except OSError:
+                out["unreadable"] += 1
+                continue
+            out["messages"] += n
+            out["conversations"] += bool(n)
+    finally:
+        store.embedder = embedder
+    out["awaiting_extraction"] = store.pending_count()
+    if embedder:
+        out["embedding"] = store.reindex(progress)
     return out
 
 
@@ -380,15 +443,32 @@ def _backup_first(st) -> None:
             print(f"Note: no backup was made before this import ({e})", file=sys.stderr)
 
 
+def _show_progress(what: str, done: int, total: int) -> None:
+    if sys.stderr.isatty():
+        text = {"saving": "Saving", "indexing": "Making searchable by meaning"}[what]
+        print(f"\r  {text}: {done:,} of {total:,}   ", end="", file=sys.stderr, flush=True)
+
+
+def _offer_page() -> None:
+    """After an import by hand: show what it brought."""
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        if input("\nOpen the page that shows what memlayer learned about you? [Y/n] ").strip().lower() in ("", "y", "yes"):
+            from .inbox import main as inbox
+
+            inbox(["--start"])
+            return
+    print("See what memlayer learned about you: memlayer start")
+
+
 def main(argv: list[str] | None = None) -> None:
     import argparse
-    import os
 
     from . import backup, config, embed
     from .store import MemoryStore
 
     ap = argparse.ArgumentParser(prog="memlayer import", description="Import your ChatGPT, Claude or Gemini history.")
-    ap.add_argument("path", help="the export zip, an unzipped export folder, or a JSON file")
+    ap.add_argument("path", help="the export zip, an unzipped export folder, or a JSON file; "
+                    "or: claude-code, for the past Claude Code sessions on this computer")
     ap.add_argument("--dry-run", action="store_true", help="show what would be imported, change nothing")
     ap.add_argument("--no-replies", action="store_true", help="import only your own messages, not the AI's replies")
     ap.add_argument("--no-extract", action="store_true", help="don't queue messages for fact extraction")
@@ -398,8 +478,15 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     config.load()
     db = os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db"))
+    history = a.path == "claude-code"
     try:
-        own = _memlayer_export(Path(a.path).expanduser())
+        if history:
+            if not claude_code_sessions():
+                raise ImportError_(f"no past Claude Code sessions in {claude_code_folder()}")
+            if a.dry_run:
+                print(f"{len(claude_code_sessions())} past Claude Code sessions. Dry run: nothing was imported.")
+                return
+        own = None if history else _memlayer_export(Path(a.path).expanduser())
         if own is not None:
             if a.dry_run:
                 print(f"A memlayer export with {len(own.get('episodes') or [])} messages and {len(own.get('facts') or [])} "
@@ -413,7 +500,7 @@ def main(argv: list[str] | None = None) -> None:
                   f"Added {out['messages_added']} messages; {out['current_facts_added']} more current facts than before. "
                   "What was already here, or deleted here, was left as it is.")
             return
-        parsed = parse(a.path)
+        parsed = Parsed(recognised=["Claude Code sessions"]) if history else parse(a.path)
     except ImportError_ as e:
         sys.exit(f"memlayer import: {e}")
     summary = summarize(parsed)
@@ -437,11 +524,22 @@ def main(argv: list[str] | None = None) -> None:
                       "meaning once it is.", file=sys.stderr)
         st = MemoryStore(db, embedder=emb)
         _backup_first(st)
-        result = {"found": summary, "imported": import_parsed(st, parsed, replies=not a.no_replies,
-                                                              extract=not a.no_extract, since=since, scope=a.scope)}
+        if history:
+            result = {"imported": import_claude_code(st, _show_progress)}
+        else:
+            result = {"found": summary, "imported": import_parsed(
+                st, parsed, replies=not a.no_replies, extract=not a.no_extract, since=since, scope=a.scope,
+                progress=_show_progress)}
         st.close()
+        if sys.stderr.isatty():
+            print("\r" + " " * 60 + "\r", end="", file=sys.stderr)
     if a.json:
         print(json.dumps(result, indent=2))
+        return
+    if history:
+        imp = result["imported"]
+        print(f"Imported {imp['messages']:,} messages from {imp['conversations']} Claude Code sessions.")
+        _offer_page()
         return
     s = summary
     saved = f", {s['saved_memories']} saved memories" if s["saved_memories"] else ""
@@ -466,3 +564,4 @@ def main(argv: list[str] | None = None) -> None:
         print(f"{imp['awaiting_extraction']} messages are waiting for fact extraction (about "
               f"{imp['approx_tokens_to_extract']:,} tokens). Your AI apps connected to memlayer work through them for "
               "free; an extractor set in memlayer setup does it on its own (and costs that provider's API price).")
+    _offer_page()

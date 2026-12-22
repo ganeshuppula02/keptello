@@ -145,9 +145,10 @@ def test_runner_processes_in_batches_and_stops_on_error(s):
     out = extract.run(s, ex, batch=20)
     assert out["messages"] == 40 and "quota exceeded" in out["error"] and out["remaining"] == 6
     ex.fail_after = None
+    # The message that says something about the user was read in the first batch, not the last.
+    assert out["facts"] == 1 and current(s, "where does user live") == ["user lives in Seoul"]
     out = extract.run(s, ex, batch=20)
-    assert out == {"messages": 6, "facts": 1, "held_for_review": 0, "remaining": 0}
-    assert current(s, "where does user live") == ["user lives in Seoul"]
+    assert out == {"messages": 6, "facts": 0, "held_for_review": 0, "remaining": 0}
 
 
 def test_background_runner_uses_its_own_connection(tmp_path):

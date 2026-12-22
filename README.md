@@ -66,6 +66,7 @@ uv tool install ".[all]"
 - Asks about **search by meaning**, **encrypting** the memory file (key in your OS keychain), **sync**
   through a folder you already sync, and **fact extraction** for browser chats.
 - Writes everything to `~/.memlayer/config.json`, which every memlayer program reads.
+- Offers to open the **Start here** page, which brings in your chats (below).
 
 Run it again any time to change a choice; it only changes what you pick. `memlayer setup --yes` takes the
 defaults without asking, and `memlayer setup --help` lists the options.
@@ -106,13 +107,35 @@ The plugin:
 The plugin runs memlayer from your computer, so install memlayer first. It works on macOS and Linux; on
 Windows, use `memlayer setup` to connect Claude Code instead.
 
-**Bring in your past chats**
+**Your first five minutes**
+
+```bash
+memlayer start
+```
+
+Opens a page where you can:
+
+1. **Bring in your chats.** Past Claude Code sessions are already on your computer, so adding them is one click.
+   For ChatGPT, Claude and Gemini, the page explains how to get your export file; drop it there when it arrives
+   (ChatGPT can take a day or more). No chats yet? Tell it three things about yourself instead.
+2. **See what it learned about you**: where you live, your job, your family, what your projects use, what you
+   talk about most. These are guesses from plain patterns in your own words, made on your computer without any AI.
+   Each shows the message it came from, and none is saved until you say *Yes* or correct it. They work for
+   English only and find just the plainest statements.
+3. **Ask your memory something**, and copy a prompt that has your AI app read the waiting messages, which
+   finds much more.
+
+**Bring in your past chats from the command line**
+
+```bash
+memlayer import claude-code
+```
 
 ```bash
 memlayer import ~/Downloads/chatgpt-export.zip
 ```
 
-Works with a ChatGPT data export (*Settings → Data controls → Export data*), a Claude export
+The second works with a ChatGPT data export (*Settings → Data controls → Export data*), a Claude export
 (*Settings → Privacy → Export data*), and Gemini from Google Takeout (*My Activity → Gemini Apps*,
 choose JSON). Give it the zip, the unzipped folder, or the JSON file. Add `--dry-run` to see what it found
 first, `--since 2025-01-01` for recent chats only, or `--no-replies` to skip the AI's answers.
@@ -135,6 +158,7 @@ memlayer inbox
 
 Opens a page in your browser (also from the extension's popup: *Open memory inbox*):
 
+- **Start here**: bring in chats and see what memlayer learned (above).
 - **Review**: facts held because they came from a web page, a tool or an AI's guess (approve or reject),
   and facts flagged as wrong or out of date (still true, correct, or no longer true).
 - **Facts**: search everything memlayer knows; open a fact to see every value it has had, when, and the
@@ -230,7 +254,7 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `memory_profile` | Short summary of a memory space: key facts and recent changes. Call at session start |
 | `memory_cleanup` | Run the cleanup now, or preview it with `dry_run` |
 | `memory_sync` | Sync with your other devices now, and list them |
-| `memory_pending_extraction` | Browser-chat messages waiting for facts, oldest first |
+| `memory_pending_extraction` | Messages waiting for facts, the most promising first |
 | `memory_save_extraction` | Save facts extracted from those messages |
 | `export_memory` | Export everything to a JSON file |
 

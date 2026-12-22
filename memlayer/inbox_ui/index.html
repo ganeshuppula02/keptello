@@ -85,6 +85,20 @@ label.small { font-size: 13px; color: var(--mute); }
 dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 520px; width: calc(100% - 32px);
   background: var(--bg); color: var(--ink); }
 dialog::backdrop { background: rgba(0,0,0,.35); }
+.guess { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; }
+.guess .actions { margin-top: 0; }
+.guess .btn { min-width: 44px; }
+.guess .quote { grid-column: 1 / -1; margin-top: 4px; }
+@media (max-width: 760px) { .guess { grid-template-columns: minmax(0, 1fr); } }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips .btn { border-radius: 999px; min-height: 34px; }
+.bar { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin-top: 10px; }
+.bar > i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.askbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.copy { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 8px 0 0; }
+details > summary { cursor: pointer; color: var(--accent); font-weight: 600; margin-top: 10px; }
+details ol { margin: 8px 0 0; padding-left: 20px; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
   padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .toast.show { opacity: 1; }
@@ -109,6 +123,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
 <div class="app" id="app" hidden>
   <nav aria-label="Sections">
     <div class="brand"><span class="mark" aria-hidden="true"></span>memlayer</div>
+    <button data-view="start">Start here</button>
     <button data-view="review">Review <span class="badge" id="nav-review"></span></button>
     <button data-view="facts">Facts</button>
     <button data-view="messages">Conversations</button>
@@ -125,6 +140,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
 {
   // The key arrives in the address after "#key=". Keep it for this tab only, and take it out of the address bar.
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("key");
+  const wantView = new URLSearchParams(location.hash.slice(1)).get("view");
   if (fromHash) { try { sessionStorage.setItem("memlayer-key", fromHash); } catch {} history.replaceState(null, "", location.pathname); }
   let KEY = fromHash; try { KEY = KEY || sessionStorage.getItem("memlayer-key"); } catch {}
 
@@ -163,6 +179,54 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
   // ------------------------------------------------------------ views
 
   const views = {
+    async start() {
+      const d = await api("start");
+      const n = (x, w) => `${x.toLocaleString()} ${w}${x === 1 ? "" : "s"}`;
+      const running = d.job.state === "running";
+      const parts = [];
+      if (!d.messages) {
+        parts.push(el("h1", { text: "Let's give your AI apps a memory" }),
+          el("p", { class: "lede", text: "Bring in chats you already have, or tell memlayer three things about yourself." + (d.local ? " It all stays on this computer." : "") }));
+      } else {
+        parts.push(el("h1", { text: "Here is what I learned about you" }),
+          el("p", { class: "lede", text: `From ${n(d.messages, "message")}${d.conversations ? ` in ${n(d.conversations, "conversation")}` : ""}, ${day(d.from) === day(d.to) ? day(d.to) : `${day(d.from)} to ${day(d.to)}`}.${d.local ? " It all stays on this computer." : ""}` }));
+      }
+      if (d.job.state !== "none") parts.push(jobCard(d.job));
+      if (d.guesses.length) {
+        parts.push(el("h2", { text: "Did I get these right?" }),
+          el("p", { class: "meta", style: "margin:-4px 0 12px", text: "Spotted in your own messages, without any AI. Nothing here is saved until you say yes." }),
+          el("div", {}, ...d.guesses.map(guessCard)));
+      } else if (d.messages && !running) {
+        parts.push(el("p", { class: "empty", style: "padding:6px 0", text: d.facts ? `memlayer knows ${n(d.facts, "current fact")} about you. See them under Facts.`
+          : "I couldn't spot facts about you on my own. Your AI apps will find more when they read these messages (see below)." }));
+      }
+      if (d.messages) {
+        const box = el("div", {});
+        const q = el("input", { type: "text", "aria-label": "Ask your memory", placeholder: "Ask about something from your chats", maxlength: "500" });
+        const run = async (e) => {
+          e?.preventDefault();
+          try { box.replaceChildren(...askResult(await api("ask", { q: q.value }))); } catch (err) { toast(err.message); }
+        };
+        parts.push(el("h2", { text: "Ask your memory" }), el("form", { class: "askbar", onsubmit: run }, q, el("button", { class: "btn primary", type: "submit" }, "Ask")), box);
+      }
+      if (d.projects.length || d.topics.length) {
+        parts.push(el("h2", { text: "What you talk about" }), el("div", { class: "chips" },
+          ...d.projects.map((p) => el("button", { class: "btn", onclick: () => go("messages", { q: p.project }) }, `${p.project} · ${n(p.messages, "message")}`)),
+          ...d.topics.map((t) => el("button", { class: "btn", onclick: () => go("messages", { q: t.topic }) }, `${t.topic} · ${n(t.conversations, "chat")}`))));
+      }
+      if (d.messages || d.facts) {
+        const steps = [["See it work: ask Claude, Cursor or another connected app", "Use memlayer: what do you know about me?"]];
+        if (d.waiting) steps.push([d.extractor ? `${n(d.waiting, "message")} will be read for facts in the background by ${d.extractor}. To do it sooner, ask an AI app`
+          : `Learn more: ${n(d.waiting, "message")} ${d.waiting === 1 ? "hasn't" : "haven't"} been read for facts yet. Your AI app can do that for you (it will read them to do it)`,
+          "Use memlayer to go through my saved messages that are waiting, and save the facts you find."]);
+        parts.push(el("h2", { text: "Now try it in your AI apps" }), ...steps.map(([t, p]) => el("div", { class: "card" }, el("div", { text: `${t}:` }),
+          el("div", { class: "guess copy" }, el("span", { text: p }), el("button", { class: "btn", onclick: async () => {
+            try { await navigator.clipboard.writeText(p); toast("Copied"); } catch { toast("Select the text and copy it"); } } }, "Copy")))));
+      }
+      if (!running) parts.push(...bringIn(d));
+      show(...parts);
+      if (running) pollJob();
+    },
     async review() {
       const [o, r] = await Promise.all([api("overview"), api("review")]);
       const s = o.stats;
@@ -308,6 +372,110 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     },
   };
 
+  // --- the "Start here" page
+
+  const SAYS = { name: "Your name is", "lives in": "You live in", "comes from": "You come from", "works at": "You work at", "job title": "Your job:",
+    diet: "Your diet:", allergy: "You are allergic to", speaks: "You speak", birthday: "Your birthday is", "is learning": "You are learning",
+    "is studying for": "You are studying for", "is building": "You are building", prefers: "You prefer", car: "Your car:" };
+  function guessCard(g) {
+    const lead = g.subject === "user" ? SAYS[g.predicate] || `Your ${g.predicate} is` : g.predicate === "uses" ? `${g.subject.replace(/^project /, "")} uses`
+      : `${g.subject.replace(/^project /, "")}, ${g.predicate}:`;
+    const card = el("div", { class: "card guess" });
+    const answer = async (e, yes, value) => {
+      e.target.disabled = true;
+      try {
+        await api("guess", { key: g.key, yes, value }); refreshBadge();
+        if (yes) card.replaceChildren(el("div", { class: "fact" }, el("span", { class: "pred" }, lead), " ", value || g.value), el("span", { class: "chip ok", text: "saved" }));
+        else card.remove();
+        toast(yes ? "Saved" : "OK, I won't ask again");
+      } catch (err) { toast(err.message); e.target.disabled = false; }
+    };
+    const ask = () => card.replaceChildren(
+      el("div", {}, el("div", { class: "fact" }, el("span", { class: "pred" }, lead), " ", g.value), el("div", { class: "meta", text: `${appName(g.app)}, ${day(g.said_at)}` })),
+      el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: (e) => answer(e, true) }, "Yes"), el("button", { class: "btn", onclick: change }, "Change"),
+        el("button", { class: "btn", onclick: (e) => answer(e, false) }, "No")),
+      el("div", { class: "quote", text: g.message }));
+    const change = () => {
+      const v = el("input", { type: "text", value: g.value, "aria-label": lead });
+      card.replaceChildren(el("div", {}, el("div", { class: "meta", text: lead }), v),
+        el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: (e) => v.value.trim() ? answer(e, true, v.value.trim()) : v.focus() }, "Save"), el("button", { class: "btn", onclick: ask }, "Cancel")));
+      v.focus(); v.select();
+    };
+    ask();
+    return card;
+  }
+  function askResult(r) {
+    const items = [
+      ...r.facts.map((f) => el("div", { class: "card" }, el("div", { class: "fact", text: f.text }), el("div", { class: "meta", text: `Fact, since ${day(f.since)}${f.match === "weak" ? " · weak match" : ""}` }))),
+      ...r.evidence.map((e) => el("div", { class: "card" }, el("div", { text: e.excerpt }), el("div", { class: "meta", text: `${e.said_by === "user" ? "You" : "AI reply"}, ${appName(e.source_app || e.app)}, ${day(e.at)}${e.match === "weak" ? " · weak match" : ""}` }),
+        el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => go("conversation", { episode_id: e.episode_id }) }, "Open the conversation"))))];
+    const note = !items.length ? "Nothing stored about this." : r.facts.concat(r.evidence).every((x) => x.match === "weak") ? "I'm not sure about these: they may be about something else." : null;
+    return [note && el("p", { class: "meta", text: note }), r.search_note && el("p", { class: "meta", text: r.search_note }), ...items].filter(Boolean).map((x) => { x.style.marginTop = "10px"; return x; });
+  }
+  function jobCard(j) {
+    const text = { reading: "Reading the file…", saving: "Saving your chats…", indexing: "Saved. Making them searchable by meaning; you can go on in the meantime." }[j.step];
+    if (j.state === "running") return el("div", { class: "card", id: "job", role: "status" }, el("div", { text: `${text}${j.total ? ` ${Math.round(100 * j.done / j.total)}%` : ""}` }),
+      el("div", { class: "bar" }, el("i", { style: `width:${j.total ? Math.round(100 * j.done / j.total) : 3}%` })));
+    if (j.state === "failed") return el("div", { class: "card flag", id: "job", role: "alert" }, el("div", { class: "flagtxt", style: "margin:0", text: `The import didn't work. ${j.error}` }));
+    return el("div", { class: "card", id: "job", role: "status" }, el("div", { text: j.messages ? `Added ${j.messages.toLocaleString()} messages.` : "Nothing new: these chats were already here." }));
+  }
+  let polling = false;
+  async function pollJob() {
+    if (polling) return;
+    polling = true;
+    let step = null;
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 700));
+        const j = await api("job");
+        const card = $("job");
+        if (current.view !== "start") { if (j.state !== "running") return; continue; }
+        // Show the page's results as soon as the chats are saved, without waiting for the index.
+        if (j.state !== "running" || (step !== null && step !== j.step && j.step === "indexing")) { refreshBadge(); if (j.state !== "running") { polling = false; return void render(); } await render(); }
+        else if (card) card.replaceWith(jobCard(j));
+        step = j.step;
+      }
+    } catch (e) { toast(e.message); } finally { polling = false; }
+  }
+  function bringIn(d) {
+    const cc = d.claude_code, out = [el("h2", { text: d.messages ? "Bring in more" : "Bring in your chats" })];
+    if (cc.sessions) out.push(el("div", { class: "card guess" },
+      el("div", {}, el("div", { class: "fact", text: "Claude Code" }), el("div", { class: "meta", text: `${cc.sessions.toLocaleString()} past session${cc.sessions === 1 ? "" : "s"} in ${cc.projects} project${cc.projects === 1 ? "" : "s"}, already on this computer. Takes a moment.` })),
+      el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: async (e) => { e.target.disabled = true; try { await api("import-history", {}); render(); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Add them"))));
+    const file = el("input", { type: "file", accept: ".zip,.json", hidden: "", id: "file", "aria-label": "Export file" });
+    const send = async (f) => {
+      if (!f) return;
+      drop.replaceChildren(el("div", { text: `Copying ${f.name}…` }));
+      try {
+        const r = await fetch("/api/upload", { method: "POST", headers: { "X-Memlayer-Key": KEY, "Content-Type": "application/octet-stream" }, body: f });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      } catch (err) { toast(err.message); }
+      render(); scrollTo(0, 0);
+    };
+    file.addEventListener("change", () => send(file.files[0]));
+    const how = (name, ...steps) => el("details", {}, el("summary", { text: `How to get your ${name} chats` }), el("ol", {}, ...steps.map((s) => el("li", { text: s }))));
+    const drop = el("div", { class: "card drop" },
+      el("div", { class: "guess" }, el("div", {}, el("div", { class: "fact", text: "ChatGPT, Claude or Gemini" }),
+        el("div", { class: "meta", text: "Drop the export file here, or choose it. The file is read on this computer and not uploaded anywhere." })),
+        el("div", { class: "actions" }, el("button", { class: "btn" + (cc.sessions ? "" : " primary"), onclick: () => file.click() }, "Choose file"), file)),
+      how("ChatGPT", "In ChatGPT, open Settings, then Data controls, then Export data.", "Wait for the email with the download link. It can take from minutes to a day or more.", "Download the .zip file and drop it here."),
+      how("Claude", "On claude.ai, open Settings, then Privacy, then Export data.", "Wait for the email with the download link.", "Download the .zip file and drop it here."),
+      how("Gemini", "On takeout.google.com, choose only My Activity, and in it only Gemini Apps.", "Change the format from HTML to JSON.", "Download the .zip file when it is ready and drop it here."));
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); send(e.dataTransfer.files[0]); });
+    out.push(drop);
+    if (!d.facts) {
+      const f = [["lives in", "Where do you live?", "Lisbon"], ["job title", "What do you do?", "a teacher"], ["is working on", "What are you working on?", "a reading app"]];
+      const inputs = f.map(([k, t, p]) => [k, el("input", { type: "text", id: `about-${k.replace(/ /g, "-")}`, placeholder: p, maxlength: "300" }), t]);
+      out.push(el("h2", { text: d.messages ? "Or tell me yourself" : "No chats to bring in? Tell me three things" }), el("form", { class: "form", onsubmit: async (e) => {
+        e.preventDefault();
+        try { await api("about", Object.fromEntries(inputs.map(([k, i]) => [k, i.value]))); toast("Saved"); refreshBadge(); render(); scrollTo(0, 0); } catch (err) { toast(err.message); }
+      } }, ...inputs.flatMap(([k, i, t]) => [el("label", { class: "small", for: `about-${k.replace(/ /g, "-")}`, text: t }), i]), el("div", {}, el("button", { class: "btn", type: "submit" }, "Save"))));
+    }
+    return out;
+  }
+
   const stat = (n, label) => el("div", { class: "stat" }, el("b", { text: (n ?? 0).toLocaleString() }), el("span", { text: label }));
   const label = (s) => ({ active: "current", superseded: "earlier value", ended: "in the past", retracted: "no longer true", proposed: "waiting for OK",
     merged: "merged duplicate", expired: "expired" })[s] || s;
@@ -421,7 +589,11 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
   // A key pasted into this tab after it opened (the address changes only after "#"): start again with it.
   addEventListener("hashchange", () => { if (location.hash.includes("key=")) location.reload(); });
   if (!KEY) $("locked").hidden = false;
-  else { $("app").hidden = false; refreshBadge(); go("review"); }
+  else { $("app").hidden = false; refreshBadge();
+    if (wantView && views[wantView]) go(wantView);
+    else api("overview").then((o) => go(o.stats.facts_active || o.review ? "review" : "start"), () => go("review")); }
+  addEventListener("dragover", (e) => e.preventDefault());  // a file dropped beside the box must not replace this page
+  addEventListener("drop", (e) => e.preventDefault());
 }
 </script>
 </body>

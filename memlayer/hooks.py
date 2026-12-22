@@ -144,22 +144,26 @@ def capture(inp: dict[str, Any]) -> dict[str, int]:
         return {"skipped": 1}
     st = _store()
     embedder, st.embedder = st.embedder, None  # embed later, in batches, not on every reply
-    saved = 0
-    title = None
     try:
-        for turn, (uid, role, text, ts) in enumerate(transcript_messages(path)):
-            if title is None and role == "user":
-                title = text.splitlines()[0][:80]
-            r = st.remember(text, source_app=APP, role=role, origin=role,
-                            scope=_project_scope(inp.get("cwd")) or "personal", occurred_at=ts,
-                            extract_later=role == "user" and len(text) >= 12,
-                            conversation_id=f"{APP}:{session}", turn=turn, external_id=uid,
-                            conversation_title=title)
-            saved += not (r.get("duplicate") or r.get("skipped"))
+        return {"saved": save_session(st, path, session, inp.get("cwd"))}
     finally:
         st.embedder = embedder
         st.close()
-    return {"saved": saved}
+
+
+def save_session(st, path: str | Path, session: str, cwd: str | None) -> int:
+    """Save a transcript's new messages; how many were new."""
+    saved, title, scope = 0, None, _project_scope(cwd) or "personal"
+    for turn, (uid, role, text, ts) in enumerate(transcript_messages(path)):
+        if title is None and role == "user":
+            title = text.splitlines()[0][:80]
+        r = st.remember(text, source_app=APP, role=role, origin=role,
+                        scope=scope, occurred_at=ts,
+                        extract_later=role == "user" and len(text) >= 12,
+                        conversation_id=f"{APP}:{session}", turn=turn, external_id=uid,
+                        conversation_title=title)
+        saved += not (r.get("duplicate") or r.get("skipped"))
+    return saved
 
 
 def main(argv: list[str] | None = None) -> None:

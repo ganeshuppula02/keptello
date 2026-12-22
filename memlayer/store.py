@@ -1076,11 +1076,13 @@ class MemoryStore:
         self._vec_cache.clear()
         return len(todo)
 
-    def reindex(self) -> dict[str, Any]:
+    def reindex(self, progress=None) -> dict[str, Any]:
         """Embed everything that is missing a vector (after enabling meaning search or changing model)."""
-        total = 0
-        while n := self._embed_pending():
+        total, left = 0, self.unindexed() if progress else 0
+        while n := self._embed_pending(max_items=64 if progress else 512):
             total += n
+            if progress:
+                progress("indexing", min(total, left), left)
         out = {"embedded": total, "model": self.embedder.name if self.embedder else None}
         if self.embed_error:
             out["error"] = self.embed_error
@@ -1419,10 +1421,16 @@ class MemoryStore:
         return self.db.execute(f"SELECT count(*) {self._PENDING}").fetchone()[0]
 
     def pending_extraction(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Messages saved without facts, oldest first, so facts are extracted in the order they were said."""
-        rows = self.db.execute(
-            f"SELECT e.* {self._PENDING} ORDER BY e.occurred_at, e.rowid LIMIT ?", (max(1, min(limit, 200)),)
-        ).fetchall()
+        """Messages saved without facts. After an import thousands may wait and most say nothing lasting, so
+        the ones that seem to tell something about the user come first. Each batch is in the order it was
+        said; facts take their message's date, so the order of batches doesn't matter."""
+        from .firstlook import promising
+
+        limit = max(1, min(limit, 200))
+        rows = self.db.execute(f"SELECT e.* {self._PENDING} ORDER BY e.occurred_at DESC, e.rowid DESC LIMIT 5000").fetchall()
+        if len(rows) > limit:
+            rows.sort(key=lambda r: -promising(r["content"]))  # stable: newest first within each group
+        rows = sorted(rows[:limit], key=lambda r: r["occurred_at"]) if len(rows) > limit else rows[::-1]
         return [{"episode_id": r["id"], "text": r["content"], "said_at": r["occurred_at"],
                  "app": r["source_app"], "scope": r["scope"]} for r in rows]
 

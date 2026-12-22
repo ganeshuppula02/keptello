@@ -268,8 +268,7 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
                 f"and choose {ext}")
     report["command"] = command
     report["next"].append("Restart your AI apps so they start memlayer, then run: memlayer doctor")
-    report["next"].append("Bring in your past chats: export your data from ChatGPT, Claude or Google Takeout (Gemini), "
-                          "then run: memlayer import <the export zip>")
+    report["next"].append("Bring in your past chats and see what memlayer learned about you: memlayer start")
     return report
 
 
@@ -390,3 +389,7 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(report, indent=2))
     else:
         print_report(report, ask)
+        if ask.interactive and ask.yes("\nOpen the page that brings in your chats now?", True):
+            from .inbox import main as inbox
+
+            inbox(["--start"])
