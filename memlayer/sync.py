@@ -227,7 +227,8 @@ def new_device(store: MemoryStore) -> str:
     return dev
 
 
-ORDER = {"cv_add": 0, "ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "fb_add": 2, "del": 3}
+ORDER = {"cv_add": 0, "ep_add": 0, "fa_add": 1, "fa_set": 2, "ex_add": 2, "fb_add": 2, "cf_add": 2, "cd_add": 2,
+         "del": 3}
 
 
 def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[str, int]:
@@ -270,6 +271,11 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
                     scopes.add(p["scope"])
                     keys.add((p["scope"], p["subject"], p["predicate"]))
                     counts["added"] += 1
+            elif kind in ("cf_add", "cd_add"):
+                cols = oplog.CF_COLS if kind == "cf_add" else oplog.CD_COLS
+                table = "conflicts" if kind == "cf_add" else "conflict_decisions"
+                vals = [p.get(c) for c in cols]
+                db.execute(f"INSERT OR IGNORE INTO {table} VALUES({','.join('?' * len(vals))})", vals)
             elif kind == "fb_add":
                 vals = [p.get(c) for c in oplog.FB_COLS]
                 if db.execute("SELECT 1 FROM facts WHERE id=? UNION ALL SELECT 1 FROM episodes WHERE id=?",
@@ -297,12 +303,17 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]]) -> dict[st
                     continue
                 db.execute(f"UPDATE facts SET {field}=? WHERE id=?", (p["v"], rid))
                 db.execute("INSERT OR REPLACE INTO field_clock VALUES(?,?,?,?)", (rid, field, op["at"], dev))
-                if field == "subject":
-                    db.execute("UPDATE facts_fts SET text=? WHERE id=?", (f"{p['v']} {row['predicate']} {row['value']}", rid))
+                if field in ("subject", "predicate"):
+                    new = dict(row)
+                    new[field] = p["v"]
+                    db.execute("UPDATE facts_fts SET text=? WHERE id=?",
+                               (f"{new['subject']} {new['predicate']} {row['value']}", rid))
                 scopes.add(row["scope"])
                 keys.add((row["scope"], row["subject"], row["predicate"]))
                 if field == "subject":
                     keys.add((row["scope"], p["v"], row["predicate"]))
+                if field == "predicate":
+                    keys.add((row["scope"], row["subject"], p["v"]))
                 counts["updated"] += 1
         db.commit()
     finally:

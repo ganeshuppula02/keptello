@@ -206,6 +206,9 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `memory_search` | Search past messages themselves, filtered by app, who said it, dates or conversation; or list them newest first |
 | `memory_open` | Read a conversation around a message, or page through a whole conversation, with its title and dates |
 | `memory_feedback` | Say which recalled memories helped, or turned out wrong or outdated |
+| `memory_conflicts` | Facts that may conflict, waiting for the user |
+| `memory_resolve_conflict` | Settle one with the user's decision |
+| `memory_report_conflict` | Report two facts that can't both be true |
 | `explain` | Full history of a fact, with the source message for each value |
 | `correct` | Fix or retract a wrong memory; history is kept |
 | `forget` | Preview, then permanently delete by id or query; returns a receipt |
@@ -282,6 +285,23 @@ place from 32% to 60% on the questions it was given for, and cut outdated values
 14%. Answers with extracted facts were already right first and stayed so. See
 [the benchmark report](bench/results/keyword-only/REPORT.md).
 
+## Conflicts
+
+Facts can disagree in ways a timeline can't settle on its own:
+
+- **One kind of fact under two names.** AI apps don't always name things the same way ("hosted on" vs
+  "deploy target"). The daily cleanup finds these with a built-in list of names that mean the same thing,
+  and, with search by meaning on, names whose meanings are very close. If both say the same thing, they
+  get one name (the old one stays in the fact's history). If they say different things ("lives in: Pune",
+  "home city: Goa"), you decide. Matches found only by meaning are always asked, never merged.
+- **Contradictions.** "Uses a Mac" and "switched to Linux" can't be caught by rules, so an AI app that
+  notices one reports it with `memory_report_conflict`.
+
+Open conflicts appear in the inbox's Review section (and are mentioned at the start of Claude Code
+sessions). For each: keep the first, keep the second, both are true (never asked again), or same thing
+(one name, newest value current). Decisions sync between your devices. Conflicts store only which facts
+are involved, never their text.
+
 ## Daily cleanup
 
 The cleanup runs by itself on the first tool call after 24 hours have passed, so it needs no setup.
@@ -294,6 +314,7 @@ Each step changes a fact's status, never deletes it, so `explain` still shows th
 | Expire proposals | Facts held for review and not reviewed within 30 days are marked expired |
 | Salience | Scores each fact 0–1 from origin, confirmations, how often it is recalled, and time idle (half-life 120 days). Fading facts rank lower but still appear |
 | Summaries | Builds the `memory_profile` digest per scope: top facts and changes in the last 30 days |
+| Relation names | Facts about the same subject whose relation names mean the same thing ("lives in", "home city", "based in"). Same value: one name, and the duplicate merges. Different values: sent to the inbox |
 | Housekeeping | Embeds anything missing, removes orphan vectors, optimises search indexes |
 
 To run it on a schedule outside the server instead, for example from cron at 3:17 every night:
@@ -549,7 +570,7 @@ memlayer-bench --suites none --locomo locomo10.json --longmemeval longmemeval_s.
 - [ ] Optional summaries written by an AI model (today's summaries are structured lists of facts)
 - [x] Fact extraction for browser chats: by MCP-connected AI apps, or an opt-in Claude / Gemini extractor
 - [x] Usefulness feedback: explicit and implicit, question-specific relevance, global truth flags
-- [ ] Merge different wordings of the same relation ("lives in" vs "home city"); extractors already reuse known names
+- [x] Conflicts: same relation under different names, reported contradictions, resolved in the inbox
 - [x] Sync across devices through a synced folder, end-to-end encrypted
 - [ ] Optional hosted sync relay, for people without a synced folder
 - [x] Encryption at rest (SQLCipher), key in the OS keychain

@@ -10,7 +10,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
-from . import __version__, maintenance, sync
+from . import __version__, conflicts, maintenance, sync
 from .runtime import DB_PATH, DEFAULT_SCOPE, store
 from .runtime import sync_now as _sync
 from .runtime import tick as _tick
@@ -35,6 +35,10 @@ After answering with recalled memories, call memory_feedback once with the recal
 memories you actually used as helpful, and any that turned out wrong or outdated (for example, the user
 just said otherwise). Mark not_relevant only for memories that were clearly off-topic. Facts marked
 "flagged" were doubted before: double-check them with the user if they matter.
+
+If you notice two memories that can't both be true (say, "uses a Mac" and "switched to Linux"), call
+memory_report_conflict with both fact ids; the user decides in their inbox. Resolve a conflict with
+memory_resolve_conflict only when the user has told you which is right.
 
 Chats from the user's browser (ChatGPT, Claude, Gemini on the web) are saved without facts. When
 memory_profile shows awaiting_extraction above 0 and you are not in the middle of something for the user,
@@ -184,6 +188,29 @@ def memory_feedback(items: list[Feedback], recall_id: str | None = None) -> dict
 
 
 @server.tool()
+def memory_conflicts() -> dict[str, Any]:
+    """Facts that may conflict and are waiting for the user: the same kind of fact under two names with
+    different values, or two facts reported as contradicting each other. Each lists both facts and where
+    they came from. Ask the user which is right before resolving."""
+    return {"conflicts": conflicts.open_conflicts(store())}
+
+
+@server.tool()
+def memory_resolve_conflict(conflict_id: str, resolution: str) -> dict[str, Any]:
+    """Settle a conflict with the user's decision. resolution: keep_first or keep_second (the other is
+    marked no longer true), both_true (never asked again), or same_thing (one relation name; the newer
+    value is current). Only call this with the user's answer."""
+    return conflicts.resolve(store(), conflict_id, resolution)
+
+
+@server.tool()
+def memory_report_conflict(fact_id_a: str, fact_id_b: str) -> dict[str, Any]:
+    """Report two facts that can't both be true. They go to the user's inbox to decide; nothing changes
+    until they do."""
+    return conflicts.report(store(), fact_id_a, fact_id_b, CLIENT_APP)
+
+
+@server.tool()
 def explain(fact_id: str) -> dict[str, Any]:
     """Show the full history of a fact: every value it has had, when, and the original message for each."""
     return store().explain(fact_id)
@@ -241,6 +268,7 @@ def memory_profile(scope: str | None = None) -> dict[str, Any]:
     _tick()
     out = maintenance.profile(store(), (scope or DEFAULT_SCOPE).strip().lower())
     out["awaiting_extraction"] = store().pending_count()
+    out["conflicts"] = store().conflict_count()
     return out
 
 

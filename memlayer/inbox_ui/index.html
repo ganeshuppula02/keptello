@@ -40,6 +40,10 @@ h2 { font-size: 17px; margin: 26px 0 10px; }
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; background: var(--bg); }
 .card.held { border-left: 4px solid var(--warn); }
 .card.flag { border-left: 4px solid var(--err); }
+.card.conflict { border-left: 4px solid var(--accent); }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: center; }
+.vs { color: var(--mute); font-size: 13px; font-weight: 600; }
+@media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } .vs { display: none; } }
 .fact { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .fact .pred { color: var(--mute); font-weight: 500; }
 .meta { color: var(--mute); font-size: 13px; margin-top: 3px; }
@@ -165,9 +169,13 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
         el("p", { class: "lede", text: "Everything here is stored on this computer. Review what memlayer isn't sure about, and correct anything that's wrong." }),
         el("div", { class: "stats" },
           stat(s.facts_active, "current facts"), stat(s.episodes, "saved messages"),
-          stat(r.held.length + r.flagged.length, "to review"), stat(s.awaiting_extraction, "waiting for facts")),
+          stat(r.held.length + r.flagged.length + r.conflicts.length, "to review"), stat(s.awaiting_extraction, "waiting for facts")),
       );
-      if (!r.held.length && !r.flagged.length) main.append(el("p", { class: "empty", text: "Nothing to review. memlayer will list facts here when it isn't sure about them." }));
+      if (r.conflicts.length) {
+        main.append(el("h2", { text: `Possible conflicts (${r.conflicts.length})` }));
+        for (const c of r.conflicts) main.append(conflictCard(c));
+      }
+      if (!r.held.length && !r.flagged.length && !r.conflicts.length) main.append(el("p", { class: "empty", text: "Nothing to review. memlayer will list facts here when it isn't sure about them." }));
       if (r.flagged.length) {
         main.append(el("h2", { text: `Possibly wrong or out of date (${r.flagged.length})` }));
         for (const f of r.flagged) main.append(flaggedCard(f));
@@ -284,6 +292,19 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
   const label = (s) => ({ active: "current", superseded: "earlier value", retracted: "no longer true", proposed: "waiting for OK",
     merged: "merged duplicate", expired: "expired" })[s] || s;
 
+  function conflictCard(c) {
+    const side = (f) => el("div", { class: "side" }, factLine(f), el("div", { class: "meta", text: `Since ${day(f.since)} · from ${source(f.source)}` }));
+    const done = { keep_first: "Kept the first", keep_second: "Kept the second", both_true: "Both kept; won't ask again", same_thing: "Combined into one fact" };
+    const btn = (res, text, primary) => el("button", { class: "btn" + (primary ? " primary" : ""),
+      onclick: async (e) => act(e, () => api("resolve", { conflict_id: c.conflict_id, resolution: res }), done[res]) }, text);
+    return el("div", { class: "card conflict" },
+      el("div", { class: "pair" }, side(c.first), el("div", { class: "vs", text: "or" }), side(c.second)),
+      el("div", { class: "why", text: `Why: ${c.why}.` }),
+      el("div", { class: "actions" },
+        btn("keep_first", "Keep the first", true), btn("keep_second", "Keep the second"),
+        c.kind === "same_relation" ? btn("same_thing", "Same thing, newest wins") : null,
+        btn("both_true", "Both are true")));
+  }
   function heldCard(h) {
     return el("div", { class: "card held" }, factLine(h),
       el("div", { class: "meta" }, `From ${source(h.source)}${h.current ? ` · currently: ${h.current}` : ""}`),

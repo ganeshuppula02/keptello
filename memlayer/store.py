@@ -104,6 +104,21 @@ CREATE TABLE IF NOT EXISTS feedback(
   query_terms TEXT               -- hashed word stems of the question it was given for (JSON list)
 );
 CREATE INDEX IF NOT EXISTS feedback_mem ON feedback(memory_id);
+-- Facts that may conflict (only ids: never their text). Synced, like the user's decisions on them.
+CREATE TABLE IF NOT EXISTS conflicts(
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,            -- same_relation | contradiction
+  fact_a TEXT NOT NULL,
+  fact_b TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  app TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS conflict_decisions(
+  pair_key TEXT PRIMARY KEY,     -- the two fact ids, sorted, joined with |
+  decision TEXT NOT NULL,
+  at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS extractions(
   episode_id TEXT PRIMARY KEY,   -- facts have been extracted from this message
   at TEXT NOT NULL,
@@ -1001,6 +1016,11 @@ class MemoryStore:
         return {"facts": items, "total": total,
                 "scopes": [x[0] for x in self.db.execute("SELECT DISTINCT scope FROM facts ORDER BY 1")]}
 
+    def conflict_count(self) -> int:
+        from .conflicts import open_conflicts
+
+        return len(open_conflicts(self))
+
     def audit(self, limit: int = 20) -> list[dict[str, Any]]:
         rows = self.db.execute("SELECT * FROM recall_log ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
         return [
@@ -1016,6 +1036,7 @@ class MemoryStore:
             "facts_history": c("SELECT count(*) FROM facts WHERE status IN ('superseded','retracted')"),
             "awaiting_review": c("SELECT count(*) FROM facts WHERE status='proposed'"),
             "awaiting_extraction": self.pending_count(),
+            "conflicts": self.conflict_count(),
             "vectors": c("SELECT count(*) FROM embeddings"),
             "encrypted_at_rest": bool(self.encrypted),
             "search": f"keyword + meaning ({self.embedder.name})" if self.embedder else "keyword only",
@@ -1329,6 +1350,7 @@ class MemoryStore:
                 self.db.execute("DELETE FROM facts_fts WHERE id=?", (f["id"],))
                 self.db.execute("DELETE FROM embeddings WHERE id=?", (f["id"],))
                 self.db.execute("DELETE FROM feedback WHERE memory_id=?", (f["id"],))
+                self.db.execute("DELETE FROM conflicts WHERE fact_a=? OR fact_b=?", (f["id"], f["id"]))
                 # Re-link the timeline around the deleted fact.
                 self.db.execute("UPDATE facts SET supersedes=NULL WHERE supersedes=?", (f["id"],))
                 self.db.execute("UPDATE facts SET superseded_by=NULL WHERE superseded_by=?", (f["id"],))

@@ -78,6 +78,10 @@ def run(store: MemoryStore, dry_run: bool = False, **opts: Any) -> dict[str, Any
     db.execute("SAVEPOINT maint")
     try:
         report["subjects_unified"] = _unify_subjects(store, at)
+        # Same kind of fact under two names: unify the name (then the duplicate merges below), or ask the user.
+        from . import conflicts
+
+        report["relations"] = conflicts.detect(store, store.embedder)
         report["merged"] = _merge_duplicates(store, at, cfg["merge_similarity"])
         report["expired_proposals"] = _expire_proposals(store, at, now, cfg["proposal_ttl_days"])
         report["salience"] = _score_salience(store, now, cfg["fade_half_life_days"])

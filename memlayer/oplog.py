@@ -15,6 +15,8 @@ EP_COLS = ["id", "created_at", "occurred_at", "source_app", "role", "origin", "s
            "needs_extraction", "conversation_id", "turn", "external_id"]
 EX_COLS = ["episode_id", "at", "extractor", "facts"]
 CV_COLS = ["id", "app", "title", "created_at"]
+CF_COLS = ["id", "kind", "fact_a", "fact_b", "reason", "app", "created_at"]
+CD_COLS = ["pair_key", "decision", "at"]
 FB_COLS = ["id", "at", "memory_id", "verdict", "source", "app", "recall_id", "note", "query_terms"]
 FA_COLS = [
     "id", "subject", "predicate", "value", "exclusive", "scope", "origin", "status", "valid_from", "valid_to",
@@ -22,7 +24,7 @@ FA_COLS = [
 ]
 # Fact fields that can change after a fact is created, synced field by field (last writer wins).
 # Local-only: use_count, last_used, salience (usage differs per device).
-FA_FIELDS = ["subject", "status", "valid_to", "confirmations", "supersedes", "superseded_by", "note"]
+FA_FIELDS = ["subject", "predicate", "status", "valid_to", "confirmations", "supersedes", "superseded_by", "note"]
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 META = "(SELECT v FROM sync_meta WHERE k='{}')"
@@ -78,6 +80,12 @@ END""",
         # Logged under the memory's id, so forgetting the memory scrubs its feedback from the log too.
         f"""CREATE TRIGGER IF NOT EXISTS sync_fb_add AFTER INSERT ON feedback BEGIN
   {_emit('fb_add', 'NEW.memory_id', _obj(FB_COLS, 'NEW'))}
+END""",
+        f"""CREATE TRIGGER IF NOT EXISTS sync_cf_add AFTER INSERT ON conflicts BEGIN
+  {_emit('cf_add', 'NEW.id', _obj(CF_COLS, 'NEW'))}
+END""",
+        f"""CREATE TRIGGER IF NOT EXISTS sync_cd_add AFTER INSERT ON conflict_decisions BEGIN
+  {_emit('cd_add', 'NEW.pair_key', _obj(CD_COLS, 'NEW'))}
 END""",
         f"""CREATE TRIGGER IF NOT EXISTS sync_ex_add AFTER INSERT ON extractions BEGIN
   {_emit('ex_add', 'NEW.episode_id', _obj(EX_COLS, 'NEW'))}

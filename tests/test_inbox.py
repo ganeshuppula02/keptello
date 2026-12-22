@@ -80,7 +80,7 @@ def test_approve_reject_confirm_correct(srv):
     assert call(srv, "POST", "/api/approve", {"fact_id": held, "approve": False})[1]["status"] == "rejected"
     assert call(srv, "POST", "/api/confirm", {"fact_id": srv["kia"]})[0] == 200
     _, r, _ = call(srv, "GET", "/api/review")
-    assert r == {"held": [], "flagged": []}
+    assert r == {"held": [], "flagged": [], "conflicts": []}
     code, out, _ = call(srv, "POST", "/api/correct", {"fact_id": srv["kia"], "value": "Kia EV6"})
     assert code == 200 and out["corrected_from"] == "Kia"
     assert call(srv, "POST", "/api/approve", {"fact_id": "fa_nope", "approve": True})[0] == 400

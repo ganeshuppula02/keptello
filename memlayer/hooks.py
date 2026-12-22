@@ -75,6 +75,10 @@ def session_context(inp: dict[str, Any]) -> str:
                 "conversation.")
         if proj:
             head += f" This project's memory scope is '{proj}'."
+        n_conf = st.conflict_count()
+        if n_conf:
+            head += (f" {n_conf} possible conflicts between memories are waiting for the user: mention it once if "
+                     "relevant; they can settle them in the memory inbox (memlayer inbox) or with you.")
         if pending:
             head += (f" {pending} saved chat messages are waiting for facts to be extracted: when not busy with the "
                      "user's request, use memory_pending_extraction and memory_save_extraction (or the "

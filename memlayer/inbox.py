@@ -40,7 +40,7 @@ class Api:
 
         s = self.st.stats()
         r = self.review(q)
-        out = {"stats": s, "review": len(r["held"]) + len(r["flagged"])}
+        out = {"stats": s, "review": len(r["held"]) + len(r["flagged"]) + len(r["conflicts"])}
         try:
             out["devices"] = len(sync.status(self.st)["devices"])
         except Exception:
@@ -63,7 +63,9 @@ class Api:
             r = self.st.db.execute("SELECT * FROM facts WHERE id=?", (f["fact_id"],)).fetchone()
             f.update({"subject": r["subject"], "predicate": r["predicate"], "value": r["value"],
                       "since": r["valid_from"], "source": self.st._citation(r["source_episode_id"])})
-        return {"held": held, "flagged": flagged}
+        from . import conflicts
+
+        return {"held": held, "flagged": flagged, "conflicts": conflicts.open_conflicts(self.st)}
 
     def _why(self, r) -> str:
         if r["origin"] in ("web", "tool"):
@@ -123,6 +125,11 @@ class Api:
         return self.st.forget(ids=[str(i) for i in ids][:500], dry_run=not b.get("confirm"),
                               reason="deleted in the memory inbox")
 
+    def resolve(self, b):
+        from . import conflicts
+
+        return conflicts.resolve(self.st, str(b.get("conflict_id", "")), str(b.get("resolution", "")))
+
     def remember(self, b):
         text = str(b.get("text", "")).strip()
         if not text:
@@ -137,7 +144,7 @@ class Api:
     GET: dict[str, str] = {"overview": "overview", "review": "review", "facts": "facts", "fact": "fact",
                            "messages": "messages", "conversation": "conversation", "activity": "activity"}
     POST: dict[str, str] = {"approve": "approve", "correct": "correct", "confirm": "confirm", "forget": "forget",
-                            "remember": "remember"}
+                            "remember": "remember", "resolve": "resolve"}
 
 
 def make_handler(api: Api, token: str, port_ref: list[int], touch: Callable[[], None]):
