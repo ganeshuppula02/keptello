@@ -206,6 +206,24 @@ def _sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
+def _private(path: Path) -> None:
+    """Only this user may read the memory file (and the default folder around it)."""
+    try:
+        if path.exists():
+            path.chmod(0o600)
+        if path.parent.name == ".memlayer":
+            path.parent.chmod(0o700)
+    except OSError:
+        pass  # e.g. a drive without permissions
+
+
+def _unquote_note(note: str) -> str:
+    """Drop old values that earlier versions quoted in notes: forgetting a fact couldn't reach them."""
+    note = re.sub(r"corrected by user \(was: .*\)", "corrected by user", note, flags=re.S)
+    note = re.sub(r"replaced by '.*'", "replaced by a newer value", note, flags=re.S)
+    return re.sub(r"user kept '.*' instead", "user kept the other fact", note, flags=re.S)
+
+
 RRF_K = 60  # reciprocal rank fusion constant
 VERDICTS = ("helpful", "not_relevant", "wrong", "outdated")
 IMPLICIT_WINDOW_HOURS = 24  # a correction within this long after a recall counts against what was recalled
@@ -255,12 +273,15 @@ class MemoryStore:
             Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
             self.path = str(Path(self.path).expanduser())
         self.db = dbcrypt.connect(self.path, key)
+        if self.path != ":memory:":
+            _private(Path(self.path))
         self.encrypted = type(self.db).__module__.startswith("sqlcipher3")
         # Overwrite deleted content on disk instead of leaving it in free pages.
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript(SCHEMA)
         self._migrate()
         oplog.install(self.db)
+        self._upgrade()
         self.db.commit()
         self.embedder = embedder
         self.min_similarity = (
@@ -273,7 +294,40 @@ class MemoryStore:
             with self.db:
                 self.db.execute("DELETE FROM embeddings WHERE model<>?", (embedder.name,))
 
+    def _upgrade(self) -> None:
+        """One-time fixes to data written by older versions."""
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if version < 1:
+            # Versions before 0.3 kept looked-up text as typed, and quoted old values in notes and reports.
+            for r in self.db.execute("SELECT id, query FROM recall_log").fetchall():
+                clean = redact(r["query"])[0]
+                self.db.execute("UPDATE recall_log SET query=?, query_terms=? WHERE id=?",
+                                (clean, json.dumps(query_terms(clean)), r["id"]))
+            for table in ("facts", "feedback"):
+                for r in self.db.execute(f"SELECT id, note FROM {table} WHERE note IS NOT NULL").fetchall():
+                    clean = _unquote_note(r["note"])
+                    if clean != r["note"]:
+                        self.db.execute(f"UPDATE {table} SET note=? WHERE id=?", (clean, r["id"]))
+            self._rewrite_logged_notes(_unquote_note)
+            self.db.execute("UPDATE maintenance_runs SET report=json_remove(report, '$.merged')")
+            self.db.execute("PRAGMA user_version=1")
+
+    def _rewrite_logged_notes(self, change) -> None:
+        """Apply change(note) to notes inside the change log that sync uploads."""
+        rows = self.db.execute(
+            "SELECT device, seq, type, payload FROM oplog WHERE (type IN ('fa_add','fb_add') AND "
+            "json_extract(payload,'$.note') IS NOT NULL) OR (type='fa_set' AND json_extract(payload,'$.f')='note')").fetchall()
+        for r in rows:
+            p = json.loads(r["payload"])
+            key = "v" if r["type"] == "fa_set" else "note"
+            if p.get(key) and (new := change(p[key])) != p[key]:
+                p[key] = new
+                self.db.execute("UPDATE oplog SET payload=? WHERE device=? AND seq=?",
+                                (json.dumps(p, ensure_ascii=False), r["device"], r["seq"]))
+
     def _migrate(self) -> None:
+        if "query_terms" not in {r[1] for r in self.db.execute("PRAGMA table_info(recall_log)")}:
+            self.db.execute("ALTER TABLE recall_log ADD COLUMN query_terms TEXT")
         ep_cols = {r[1] for r in self.db.execute("PRAGMA table_info(episodes)")}
         if "needs_extraction" not in ep_cols:
             # 1 for messages saved without facts (e.g. from the browser), until facts are extracted.
@@ -375,11 +429,16 @@ class MemoryStore:
         vf = parse_time(f.get("valid_from")) or valid_from
         at = now_iso()
 
+        until = parse_time(f.get("valid_to"))
+        ended = bool(until and until <= at)  # was true once and stopped: history, whatever is current now
+        if ended:
+            vf = min(vf, until)
+
         same = self.db.execute(
             "SELECT * FROM facts WHERE scope=? AND subject=? AND predicate=? AND status='active' AND lower(value)=lower(?)",
             (scope, subject, predicate, value),
         ).fetchone()
-        if same:
+        if same and not ended:
             self.db.execute("UPDATE facts SET confirmations=confirmations+1 WHERE id=?", (same["id"],))
             return {"fact_id": same["id"], "status": "confirmed", "text": self._fact_text(same)}
 
@@ -388,7 +447,7 @@ class MemoryStore:
                 "SELECT * FROM facts WHERE scope=? AND subject=? AND predicate=? AND status='active' ORDER BY valid_from DESC",
                 (scope, subject, predicate),
             ).fetchall()
-            if exclusive
+            if exclusive and not ended
             else []
         )
         rank = TRUST_RANK[origin]
@@ -396,10 +455,12 @@ class MemoryStore:
         if review_reason or flagged or rank == 1 or outranked or (origin != "user" and looks_like_injection(value)):
             status = "proposed"
         else:
-            status = "active"
+            status = "ended" if ended else "active"
+        # Something from before the current value started belongs in the history. It must not replace it.
+        past = status == "active" and bool(current) and vf < current[0]["valid_from"]
 
         fid = _id("fa")
-        supersedes = current[0]["id"] if (status == "active" and current) else None
+        supersedes = current[0]["id"] if (status == "active" and current and not past) else None
         self.db.execute(
             "INSERT INTO facts(id,subject,predicate,value,exclusive,scope,origin,status,valid_from,recorded_at,supersedes,source_episode_id,note)"
             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -407,17 +468,27 @@ class MemoryStore:
         )
         self.db.execute("INSERT INTO facts_fts(id, text) VALUES(?,?)", (fid, f"{subject} {predicate} {value}"))
         replaced = []
-        if status == "active":
+        if status == "ended":
+            self.db.execute("UPDATE facts SET valid_to=? WHERE id=?", (until, fid))
+        elif past:
+            from .maintenance import normalize_timelines
+
+            normalize_timelines(self, {(scope, subject, predicate)})
+            status = self.db.execute("SELECT status FROM facts WHERE id=?", (fid,)).fetchone()[0]
+        elif status == "active":
             for c in current:
                 self.db.execute(
                     "UPDATE facts SET status='superseded', valid_to=?, superseded_by=? WHERE id=?", (vf, fid, c["id"])
                 )
                 replaced.append({"fact_id": c["id"], "old_value": c["value"]})
             if signal:
-                self._implicit([c["id"] for c in current], signal, f"replaced by '{value}'")
+                self._implicit([c["id"] for c in current], signal, "replaced by a newer value")
         out: dict[str, Any] = {"fact_id": fid, "status": status, "text": f"{subject} {predicate} {value}"}
         if replaced:
             out["replaced"] = replaced
+        if past and status == "superseded":
+            out["why"] = (f"kept as history: '{current[0]['value']}' has been current since "
+                          f"{current[0]['valid_from'][:10]}. If this one is true now, save it again without valid_from.")
         if status == "proposed":
             out["why"] = (
                 f"held for review: {review_reason}" if review_reason
@@ -444,7 +515,9 @@ class MemoryStore:
         include_untrusted: bool = False,
         max_tokens: int = 2000,
         client_app: str = "unknown",
+        draft: bool = False,
     ) -> dict[str, Any]:
+        """draft: the query is text the user is still typing. It is searched but never written down."""
         q = _fts_query(query)
         as_of_iso = parse_time(as_of)
         scope_n = _norm(scope) if scope else None
@@ -489,14 +562,11 @@ class MemoryStore:
 
         ids = [f["fact_id"] for f in kept_f] + [e["episode_id"] for e in kept_e]
         at = now_iso()
-        rid = _id("rc")
         with self.db:
             self.db.executemany(
                 "UPDATE facts SET use_count=use_count+1, last_used=? WHERE id=?", [(at, f["fact_id"]) for f in kept_f]
             )
-            self.db.execute(
-                "INSERT INTO recall_log VALUES(?,?,?,?,?)", (rid, now_iso(), client_app, query, json.dumps(ids))
-            )
+            rid = self._log_lookup(client_app, query, ids, draft)
         out: dict[str, Any] = {"facts": kept_f, "evidence": kept_e, "approx_tokens": used // 4}
         if ids:
             out["recall_id"] = rid  # pass to memory_feedback to say which of these helped
@@ -509,11 +579,20 @@ class MemoryStore:
             out["note"] = "No matching memories."
         return out
 
+    def _log_lookup(self, app: str, query: str, ids: list[str], draft: bool = False) -> str:
+        """Which app looked up what. Secrets are removed like anywhere else; drafts keep no text at all."""
+        rid, clean = _id("rc"), redact(query)[0]
+        self.db.execute(
+            "INSERT INTO recall_log(id, at, client_app, query, returned_ids, query_terms) VALUES(?,?,?,?,?,?)",
+            (rid, now_iso(), app, "(typing in the browser)" if draft else clean, json.dumps(ids),
+             json.dumps(query_terms(clean))))
+        return rid
+
     # ---------------------------------------------------------------- search
 
     def _search_facts(self, q, qvec, scope, as_of, include_untrusted, limit):
         qterms = set(query_terms(" ".join(re.findall(r'"([^"]+)"', q or ""))))
-        statuses = ["active"] + (["superseded"] if as_of else []) + (["proposed"] if include_untrusted else [])
+        statuses = ["active"] + (["superseded", "ended"] if as_of else []) + (["proposed"] if include_untrusted else [])
         where = f"f.status IN ({','.join('?' * len(statuses))})"
         args: list[Any] = list(statuses)
         if scope:
@@ -714,8 +793,7 @@ class MemoryStore:
         hits = self._search_episodes(q, qvec, _norm(scope) if scope else None, None, include_untrusted, limit,
                                      " AND ".join(where), args, rank_by_time=newest_first)
         with self.db:
-            self.db.execute("INSERT INTO recall_log VALUES(?,?,?,?,?)",
-                            (_id("rc"), now_iso(), client_app, query or "(browse)", json.dumps([h["episode_id"] for h in hits])))
+            self._log_lookup(client_app, query or "(browse)", [h["episode_id"] for h in hits])
         for h in hits:
             if h.get("conversation"):
                 c = self.db.execute("SELECT title FROM conversations WHERE id=?", (h["conversation"],)).fetchone()
@@ -984,7 +1062,7 @@ class MemoryStore:
                    subject: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
         """Facts for browsing. status: current | history | held | all."""
         where, args = [], []
-        statuses = {"current": ["active"], "history": ["superseded", "retracted", "merged", "expired"],
+        statuses = {"current": ["active"], "history": ["superseded", "ended", "retracted", "merged", "expired"],
                     "held": ["proposed"], "all": None}[status]
         if statuses:
             where.append(f"f.status IN ({','.join('?' * len(statuses))})")
@@ -1033,7 +1111,7 @@ class MemoryStore:
         return {
             "episodes": c("SELECT count(*) FROM episodes"),
             "facts_active": c("SELECT count(*) FROM facts WHERE status='active'"),
-            "facts_history": c("SELECT count(*) FROM facts WHERE status IN ('superseded','retracted')"),
+            "facts_history": c("SELECT count(*) FROM facts WHERE status IN ('superseded','ended','retracted')"),
             "awaiting_review": c("SELECT count(*) FROM facts WHERE status='proposed'"),
             "awaiting_extraction": self.pending_count(),
             "conflicts": self.conflict_count(),
@@ -1074,7 +1152,7 @@ class MemoryStore:
                 None,
                 at,
                 False,
-                note=note or f"corrected by user (was: {f['value']})",
+                note=note or "corrected by user",
                 signal=None,  # already counted as "wrong" above
             )
             if f["status"] == "proposed":
@@ -1091,6 +1169,10 @@ class MemoryStore:
         if not approve:
             receipt = self.forget(ids=[fact_id], dry_run=False, reason="rejected in review")
             return {"fact_id": fact_id, "status": "rejected", "receipt": receipt["receipt_id"]}
+        # Approving says it is true now, even if another value was learned while this one waited.
+        newer = f["exclusive"] and self.db.execute(
+            "SELECT 1 FROM facts WHERE scope=? AND subject=? AND predicate=? AND status='active' AND valid_from>?",
+            (f["scope"], f["subject"], f["predicate"], f["valid_from"])).fetchone()
         with self.db:
             self.db.execute("DELETE FROM facts WHERE id=?", (fact_id,))
             self.db.execute("DELETE FROM facts_fts WHERE id=?", (fact_id,))
@@ -1100,7 +1182,7 @@ class MemoryStore:
                 "user",
                 f["scope"],
                 f["source_episode_id"],
-                f["valid_from"],
+                now_iso() if newer else f["valid_from"],
                 False,
                 note=f"approved by user (originally from {f['origin']})",
             )
@@ -1115,8 +1197,9 @@ class MemoryStore:
         """Record whether memories helped: helpful, not_relevant, wrong or outdated.
         Only the memories named get credit or blame, never everything recalled alongside them."""
         saved, errors = [], []
-        q = self.db.execute("SELECT query FROM recall_log WHERE id=?", (recall_id,)).fetchone() if recall_id else None
-        terms = json.dumps(query_terms(q[0])) if q else None
+        q = self.db.execute("SELECT query, query_terms FROM recall_log WHERE id=?",
+                            (recall_id,)).fetchone() if recall_id else None
+        terms = (q[1] or json.dumps(query_terms(q[0]))) if q else None
         with self.db:
             for it in items:
                 mid, verdict = str(it.get("id", "")), str(it.get("verdict", ""))
@@ -1129,7 +1212,7 @@ class MemoryStore:
                     continue
                 self.db.execute("INSERT INTO feedback VALUES(?,?,?,?,?,?,?,?,?)",
                                 (_id("fb"), now_iso(), mid, verdict, source, app[:80], recall_id,
-                                 (str(it.get("note")) if it.get("note") else None), terms))
+                                 (redact(str(it.get("note")))[0] if it.get("note") else None), terms))
                 saved.append({"id": mid, "verdict": verdict, **{k: v for k, v in self.utility(mid).items() if k != "factor"}})
         out: dict[str, Any] = {"saved": saved}
         if errors:
@@ -1142,14 +1225,14 @@ class MemoryStore:
             return
         since = (datetime.now(timezone.utc) - timedelta(hours=IMPLICIT_WINDOW_HOURS)).replace(microsecond=0)
         since_iso = since.isoformat().replace("+00:00", "Z")
-        recent = self.db.execute("SELECT id, client_app, query, returned_ids FROM recall_log WHERE at>=?",
+        recent = self.db.execute("SELECT id, client_app, query, returned_ids, query_terms FROM recall_log WHERE at>=?",
                                  (since_iso,)).fetchall()
         for mid in ids:
             hit = next((r for r in recent if mid in json.loads(r["returned_ids"])), None)
             if hit:
                 self.db.execute("INSERT INTO feedback VALUES(?,?,?,?,?,?,?,?,?)",
                                 (_id("fb"), now_iso(), mid, verdict, "implicit", hit["client_app"], hit["id"], note,
-                                 json.dumps(query_terms(hit["query"]))))
+                                 hit["query_terms"] or json.dumps(query_terms(hit["query"]))))
 
     def utility(self, memory_id: str, historical: bool = False, terms: set[str] | None = None) -> dict[str, Any]:
         """How useful a memory has proved, as a ranking factor from 0.4 to 1.6 (1.0 with no feedback).
@@ -1238,6 +1321,8 @@ class MemoryStore:
         with self.db:
             for f in facts:
                 value = str(f.get("value", ""))
+                if f.get("past") and not f.get("valid_to"):
+                    f = {**f, "valid_to": e["occurred_at"]}  # over by the time it was mentioned
                 reason = None if self.grounded(value, e["content"]) else "the value isn't in the message it came from"
                 res = self._place_fact(f, e, reason)
                 results.append(res)
@@ -1255,7 +1340,7 @@ class MemoryStore:
         subject, predicate = canonical_subject(str(f.get("subject", ""))), _norm(str(f.get("predicate", "")))
         value = redact(str(f.get("value", "")).strip())[0]
         vf = e["occurred_at"]
-        if subject and predicate and value and f.get("exclusive", True) and not review_reason:
+        if subject and predicate and value and f.get("exclusive", True) and not review_reason and not f.get("valid_to"):
             chain = self.db.execute(
                 "SELECT * FROM facts WHERE scope=? AND subject=? AND predicate=? AND exclusive=1 "
                 "AND status IN ('active','superseded') ORDER BY valid_from, recorded_at, id",
@@ -1371,6 +1456,7 @@ class MemoryStore:
             for cv in {e["conversation_id"] for e in eps if e["conversation_id"]}:
                 if not self.db.execute("SELECT 1 FROM episodes WHERE conversation_id=?", (cv,)).fetchone():
                     self.db.execute("DELETE FROM conversations WHERE id=?", (cv,))
+            self._scrub([f["value"] for f in fas] + ([query] if query else []))
             self.db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('optimize')")
             # Rewrite FTS index segments so deleted terms are gone from the index.
             self.db.execute("INSERT INTO episodes_fts(episodes_fts) VALUES('optimize')")
@@ -1390,11 +1476,27 @@ class MemoryStore:
             "deleted_episodes": len(eps),
             "deleted_facts": len(fas),
             "hashes": deleted,
-            "note": "Content removed from the log, facts, search index and audit log. The receipt keeps only hashes.",
+            "note": "Content removed from messages, facts, search indexes, notes and logs. The receipt keeps only hashes.",
         }
 
+    def _scrub(self, texts: list[str]) -> None:
+        """Remove deleted text where something else quotes it: notes, lookups, cleanup reports, the sync log."""
+        texts = [t.strip() for t in texts if t and len(t.strip()) >= 3]
+        if not texts:
+            return
+        pat = re.compile("|".join(rf"(?<!\w){re.escape(t)}(?!\w)" for t in texts), re.I)
+        for table, key, col in (("facts", "id", "note"), ("feedback", "id", "note"), ("deletion_receipts", "id", "reason")):
+            for r in self.db.execute(f"SELECT {key}, {col} FROM {table} WHERE {col} IS NOT NULL").fetchall():
+                if pat.search(r[1]):
+                    self.db.execute(f"UPDATE {table} SET {col}=NULL WHERE {key}=?", (r[0],))
+        for r in self.db.execute("SELECT id, query FROM recall_log").fetchall():
+            if pat.search(r["query"]):
+                self.db.execute("DELETE FROM recall_log WHERE id=?", (r["id"],))
+        self._rewrite_logged_notes(lambda n: None if pat.search(n) else n)
+
     def verify_deleted(self, text: str) -> dict[str, Any]:
-        """Check that a piece of text no longer exists anywhere in the store."""
+        """Check that a piece of text no longer exists anywhere in the store: every text column of every
+        table, including notes, logs and the change log that sync uploads."""
         like = f"%{text}%"
         hits = {
             "episodes": self.db.execute("SELECT count(*) FROM episodes WHERE content LIKE ?", (like,)).fetchone()[0],
@@ -1411,6 +1513,19 @@ class MemoryStore:
             hits["episode_index"] = self.db.execute("SELECT count(*) FROM episodes_fts WHERE episodes_fts MATCH ?", (q,)).fetchone()[0]
             hits["fact_index"] = self.db.execute("SELECT count(*) FROM facts_fts WHERE facts_fts MATCH ?", (q,)).fetchone()[0]
             hits["parts_index"] = self.db.execute("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?", (q,)).fetchone()[0]
+        # Everything else, found by looking at the file's own list of tables, so a new table can't be missed.
+        needles = {text.lower(), json.dumps(text)[1:-1].lower(), json.dumps(text, ensure_ascii=False)[1:-1].lower()}
+        counted = {"episodes": {"content"}, "facts": {"value", "subject"}, "recall_log": {"query"},
+                   "summaries": {"digest"}, "chunks": {"text"}, "conversations": {"title"}}
+        tables = [r[0] for r in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts%'")]
+        for table in tables:
+            cols = [r[1] for r in self.db.execute(f"PRAGMA table_info({table})") if r[1] not in counted.get(table, ())]
+            cond = " OR ".join(f"(typeof({c})='text' AND instr(lower({c}), ?)>0)" for c in cols for _ in needles)
+            if cond:
+                n = self.db.execute(f"SELECT count(*) FROM {table} WHERE {cond}", list(needles) * len(cols)).fetchone()[0]
+                if n:
+                    hits[f"{table} (other text)"] = n
         return {"found_anywhere": any(hits.values()), "counts": hits}
 
     # ------------------------------------------------------------------ export
@@ -1425,6 +1540,8 @@ class MemoryStore:
             "facts": [dict(r) for r in self.db.execute("SELECT * FROM facts ORDER BY valid_from")],
             "deletion_receipts": [dict(r) for r in self.db.execute("SELECT * FROM deletion_receipts")],
         }
+        p.touch(mode=0o600)
+        p.chmod(0o600)
         p.write_text(json.dumps(data, indent=2, ensure_ascii=False))
         return {"path": str(p), "episodes": len(data["episodes"]), "facts": len(data["facts"])}
 

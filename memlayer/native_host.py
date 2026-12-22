@@ -54,6 +54,9 @@ def _app(p: dict[str, Any]) -> str:
     return SITES.get(site, f"{site}-web")
 
 
+MAX_MESSAGE = 5_000_000
+
+
 class Handler:
     """Maps extension requests onto the store. Only these methods exist; params are checked."""
 
@@ -93,7 +96,7 @@ class Handler:
         role = _str(p, "role", "user", 20)
         if role not in ("user", "assistant"):
             raise ValueError("role must be user or assistant")
-        content = (_str(p, "content") or "").strip()
+        content = (_str(p, "content", limit=MAX_MESSAGE) or "").strip()
         if len(content) < 2:
             return {"skipped": "empty"}
         out = self.store().remember(
@@ -105,6 +108,8 @@ class Handler:
             extract_later=role == "user",  # only your own words become facts
             conversation_id=f"{_app(p)}:{chat}" if (chat := _str(p, "chat", None, 200)) else None,
             conversation_title=_str(p, "title", None, 300),
+            external_id=_str(p, "message_id", None, 100),  # sending the same message again saves it once
+            occurred_at=_str(p, "at", None, 40),  # a queued message keeps the time it was written
         )
         self.tick()  # after saving, so a configured extractor sees this message too
         return out
@@ -121,6 +126,7 @@ class Handler:
             limit=max(1, min(limit, 20)),
             max_tokens=max(200, min(int(p.get("max_tokens", 1200)), 4000)),
             client_app=_app(p),
+            draft=bool(p.get("draft")),
         )
 
     def m_inbox(self, p: dict[str, Any]) -> dict[str, Any]:

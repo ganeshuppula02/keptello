@@ -187,7 +187,7 @@ def resolve(st: MemoryStore, conflict_id: str, resolution: str) -> dict[str, Any
         if resolution in ("keep_first", "keep_second"):
             keep, drop = (a, b) if resolution == "keep_first" else (b, a)
             st.db.execute("UPDATE facts SET status='retracted', valid_to=strftime('%Y-%m-%dT%H:%M:%SZ','now'), note=? "
-                          "WHERE id=?", (f"user kept '{keep['predicate']}: {keep['value']}' instead", drop["id"]))
+                          "WHERE id=?", ("user kept the other fact", drop["id"]))
             done["kept"] = keep["id"]
         elif resolution == "same_thing":
             name = _name_to_keep(st, a["scope"], a["subject"], a["predicate"], b["predicate"])

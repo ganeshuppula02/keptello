@@ -74,6 +74,8 @@ def read_config() -> dict[str, Any]:
 def write_config(cfg: dict[str, Any]) -> Path:
     p = config.path()
     p.parent.mkdir(parents=True, exist_ok=True)
+    p.touch(mode=0o600)
+    p.chmod(0o600)
     p.write_text(json.dumps(cfg, indent=2) + "\n")
     return p
 
@@ -201,6 +203,8 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
     sync_dir = opts.sync_dir if opts.sync_dir is not None else ask.text(
         "Sync with your other devices through a folder you already sync (Dropbox, iCloud Drive...)? "
         "Folder path, or leave empty to skip:", cfg.get("sync_dir", ""))
+    if sync_dir.strip().lower() in ("n", "no", "none", "skip", "off", "y", "yes"):
+        sync_dir = ""  # an answer to "Sync?", not a folder name
     if sync_dir:
         step("sync", _sync(sync_dir, opts, cfg, ask))
     else:
@@ -296,7 +300,7 @@ def _encrypt(db: Path, cfg: dict[str, Any], state: bool | None) -> str:
 def _sync(sync_dir: str, opts: Options, cfg: dict[str, Any], ask: Asker) -> str:
     from . import sync
 
-    folder = Path(os.path.expanduser(sync_dir))
+    folder = Path(os.path.expanduser(sync_dir)).resolve()  # apps start in other folders
     pass_file = Path(os.path.expanduser(opts.sync_passphrase_file or cfg.get("sync_passphrase_file")
                                         or str(home() / "sync-pass")))
     if pass_file.exists():

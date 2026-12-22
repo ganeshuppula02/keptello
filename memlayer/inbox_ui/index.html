@@ -289,7 +289,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
   };
 
   const stat = (n, label) => el("div", { class: "stat" }, el("b", { text: (n ?? 0).toLocaleString() }), el("span", { text: label }));
-  const label = (s) => ({ active: "current", superseded: "earlier value", retracted: "no longer true", proposed: "waiting for OK",
+  const label = (s) => ({ active: "current", superseded: "earlier value", ended: "in the past", retracted: "no longer true", proposed: "waiting for OK",
     merged: "merged duplicate", expired: "expired" })[s] || s;
 
   function conflictCard(c) {

@@ -13,9 +13,14 @@ Claude and Gemini in your browser through the memlayer extension.
   Ask `as_of: 2025-01-01` and you get the answer as it was then.
 - **Trust by origin.** Text from web pages or tools can't become a trusted fact about you. It is held for
   your review. An assistant's guess can't overwrite something you said.
-- **Secrets never stored.** API keys, passwords, tokens and card numbers are redacted before writing.
-- **Deletion you can prove.** `forget` previews first, then removes the text, derived facts, search
-  index entries and related audit rows, overwrites freed disk pages, and returns a hash-only receipt.
+- **The past stays the past.** "In 2019 I lived in Chennai" goes into your history. It doesn't replace where
+  you live now.
+- **Secrets are filtered out.** API keys, passwords, tokens, card and ID numbers are recognised and removed
+  before anything is written, including from the log of what was looked up. Recognition is by pattern, so
+  an unusual secret can slip through; `forget` removes it.
+- **Deletion you can check.** `forget` previews first, then removes the text, derived facts, search
+  index entries, and copies quoted in notes, logs and the sync log, overwrites freed disk pages, and returns
+  a hash-only receipt. The check searches every table.
 - **Search by meaning.** "What vehicle do I have?" finds "I drive a Tesla", with no shared words.
   Keyword and meaning results are combined, and it runs on your device by default.
 - **Cleans itself up daily, without losing history.** Duplicates merge, unused facts fade in ranking,
@@ -351,16 +356,9 @@ The browser starts memlayer by itself when needed, without your app settings, so
 - **Controls:** pause everything, switch each site on or off, turn off reply saving, turn off
   suggestions, and mark a single chat as "Don't remember this chat". Search your memory from the
   toolbar popup.
-- **Never loses a message.** If memlayer can't be reached, messages wait in a queue (the badge shows how
-  many) and are saved once it is back.
-
-**How it connects.** The extension uses the browser's native messaging: the browser starts
-`memlayer.native_host` and talks to it over a pipe. There is no network port, and the browser only lets
-the extension ID listed by `memlayer-browser install` connect. The unpacked extension always has the ID
-`emnmimdcgdggdjfeneibcmdkkpfkkcap`, because its manifest carries a fixed public key.
-
-**Limits**
-
+- **Keeps messages when memlayer can't be reached.** They wait in a queue in the browser (the badge shows how
+  many) and are saved once, with their original time, when it is back. The queue holds about 5,000 messages;
+  if it ever fills up, the oldest are dropped and the popup says how many.
 - The extension saves messages only; facts are extracted from them afterwards (see below).
 - Chat sites change their page structure often. Everything site-specific is in
   [`extension/adapters.js`](extension/adapters.js); if saving stops on one site, that's the file to update.

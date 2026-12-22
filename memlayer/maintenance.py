@@ -34,6 +34,7 @@ DEFAULTS = {
     "fade_half_life_days": 120,
     "summary_facts": 40,
     "recent_change_days": 30,
+    "lookup_log_days": 30,
 }
 
 _FILLER = re.compile(r"\b(a|an|the|very|really|quite|just)\b")
@@ -86,10 +87,12 @@ def run(store: MemoryStore, dry_run: bool = False, **opts: Any) -> dict[str, Any
         report["expired_proposals"] = _expire_proposals(store, at, now, cfg["proposal_ttl_days"])
         report["salience"] = _score_salience(store, now, cfg["fade_half_life_days"])
         report["summaries"] = _build_summaries(store, now, cfg)
-        report["housekeeping"] = {} if dry_run else _housekeeping(store)
+        report["housekeeping"] = {} if dry_run else _housekeeping(store, now, cfg["lookup_log_days"])
         if dry_run:
             db.execute("ROLLBACK TO maint")
-        db.execute("INSERT INTO maintenance_runs VALUES(?,?,?,?)", (_id("mt"), at, int(dry_run), json.dumps(report)))
+        # The stored report names merged facts by id only, so forgetting a fact leaves no copy of it here.
+        stored = {**report, "merged": [{"merged": m["id"], "into": m["into"]} for m in report["merged"]]}
+        db.execute("INSERT INTO maintenance_runs VALUES(?,?,?,?)", (_id("mt"), at, int(dry_run), json.dumps(stored)))
         db.execute("RELEASE maint")
         db.commit()
     except Exception:
@@ -227,7 +230,7 @@ def _merge_duplicates(store: MemoryStore, at: str, min_sim: float) -> list[dict[
                 kept.append(r)
             else:
                 _merge_into(store, r, target)
-                merged.append({"merged": f"{r['subject']} {r['predicate']} {r['value']}", "into": target["id"]})
+                merged.append({"merged": f"{r['subject']} {r['predicate']} {r['value']}", "id": r["id"], "into": target["id"]})
     return merged
 
 
@@ -308,15 +311,17 @@ def _build_summaries(store: MemoryStore, now: datetime, cfg: dict[str, Any]) -> 
     return len(scopes)
 
 
-def _housekeeping(store: MemoryStore) -> dict[str, int]:
+def _housekeeping(store: MemoryStore, now: datetime, log_days: int) -> dict[str, int]:
     db = store.db
+    cutoff = (now - timedelta(days=log_days)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    old = db.execute("DELETE FROM recall_log WHERE at<?", (cutoff,)).rowcount
     orphans = db.execute(
         "DELETE FROM embeddings WHERE (kind='ep' AND id NOT IN (SELECT id FROM episodes)) "
         "OR (kind='fa' AND id NOT IN (SELECT id FROM facts))"
     ).rowcount
     db.execute("INSERT INTO episodes_fts(episodes_fts) VALUES('optimize')")
     db.execute("INSERT INTO facts_fts(facts_fts) VALUES('optimize')")
-    return {"orphan_vectors_removed": orphans}
+    return {"orphan_vectors_removed": orphans, "old_lookups_removed": old}
 
 
 def profile(store: MemoryStore, scope: str) -> dict[str, Any]:

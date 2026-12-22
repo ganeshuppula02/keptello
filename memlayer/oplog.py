@@ -123,8 +123,13 @@ def install(db: sqlite3.Connection) -> None:
     }
     db.executemany("INSERT OR IGNORE INTO sync_meta VALUES(?,?)", defaults.items())
     db.execute("UPDATE sync_meta SET v='0' WHERE k='applying'")  # recover from a crash mid-apply
+    have = {r[0]: r[1] for r in db.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger'")}
     for sql in _triggers():
-        db.execute(sql)
+        # A file made by an older version has older triggers, which would leave new columns out of sync.
+        name = sql.split()[5]
+        if have.get(name) != sql.replace("IF NOT EXISTS ", "", 1):
+            db.execute(f"DROP TRIGGER IF EXISTS {name}")
+            db.execute(sql)
     if db.execute(f"SELECT v FROM sync_meta WHERE k='backfilled'").fetchone()[0] == "0":
         _backfill(db)
 

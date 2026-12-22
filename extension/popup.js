@@ -49,6 +49,7 @@ async function status() {
   $("open-inbox").hidden = !st.connected;
   if (!st.connected) {
     $("err").textContent = st.queued ? `${st.queued} message(s) waiting to be saved. ` : "";
+    if (st.dropped) $("err").textContent += `${st.dropped} of the oldest could not be kept: too many were waiting. `;
     if (st.error && !/not found/i.test(st.error)) $("err").textContent += st.error;
     return;
   }
