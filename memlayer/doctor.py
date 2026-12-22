@@ -92,14 +92,23 @@ def _search_check(full: bool) -> Check:
     if emb is None:
         return Check("search by meaning", None, "off (keyword search only)",
                      "Optional: install the local model (memlayer-mcp[local]) and run memlayer setup")
+    if isinstance(emb, embed.LocalEmbedder):
+        from . import model
+
+        if full and not model.ready(emb.model_name):
+            model.fetch_with_progress(emb.model_name, lambda t: print(t, file=sys.stderr))
+        if not model.ready(emb.model_name):
+            s = model.state(emb.model_name)["state"]
+            return Check("search by meaning", None if s == "downloading" else False,
+                         f"{model.describe(emb.model_name)}; keyword search until then"[:300], "" if s == "downloading" else "Run memlayer model")
     if not full:
-        return Check("search by meaning", True, f"{emb.name} (not loaded; use --full to test it)")
+        return Check("search by meaning", True, f"{emb.name} (use --full to test it)")
     try:
         emb.embed(["memlayer doctor"], "query")
         return Check("search by meaning", True, f"{emb.name}: working")
     except Exception as e:
         return Check("search by meaning", False, f"{emb.name}: {type(e).__name__}: {e}"[:300],
-                     "A local model downloads once from Hugging Face; check your connection")
+                     "Run memlayer model --again" if emb.name.startswith("local") else "Check your connection and API key")
 
 
 def _sync_check() -> Check:

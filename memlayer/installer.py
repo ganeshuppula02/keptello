@@ -179,7 +179,7 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
         report["next"].append("Search by meaning needs the local model package: "
                               "pipx inject memlayer-mcp fastembed  (or: uv tool install 'memlayer-mcp[local]')")
     cfg["embedder"] = emb
-    step("search by meaning", emb)
+    step("search by meaning", _get_model(ask, report) if emb == "local" and has("fastembed") else emb)
 
     # Encryption
     enc_available = has("sqlcipher3")
@@ -271,6 +271,19 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
     report["next"].append("Bring in your past chats: export your data from ChatGPT, Claude or Google Takeout (Gemini), "
                           "then run: memlayer import <the export zip>")
     return report
+
+
+def _get_model(ask: Asker, report: dict[str, Any]) -> str:
+    """Download the search model now, while the user is watching, rather than at their first save."""
+    from . import model
+
+    name = os.environ.get("MEMLAYER_EMBED_MODEL", model.DEFAULT_MODEL)
+    problem = model.fetch_with_progress(name, ask.say, ask.out)
+    if not problem:
+        return "local, model ready"
+    report["next"].append("Search by meaning starts when its model is here. memlayer keeps trying while your apps "
+                          "use it; to do it yourself: memlayer model")
+    return "local, model download skipped" if problem == "skipped" else f"local, but the model isn't here yet: {problem}"
 
 
 def _encrypt(db: Path, cfg: dict[str, Any], state: bool | None) -> str:

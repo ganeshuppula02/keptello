@@ -11,6 +11,7 @@ import math
 import re
 import secrets
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -18,7 +19,7 @@ from typing import Any, Iterable
 import numpy as np
 
 from . import dbcrypt, oplog
-from .embed import Embedder
+from .embed import Embedder, hurry
 from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact
 
 SCHEMA = """
@@ -346,6 +347,9 @@ class MemoryStore:
         self._vec_cache: dict[str, tuple[list[str], np.ndarray]] = {}
         self._vec_version = -1
         self.embed_error: str | None = None
+        # An app is waiting on this store: index new memories within a short time, and leave the rest to
+        # index_in_background. Off for commands and tests, which index everything as they go.
+        self.interactive = False
         if embedder:
             # Vectors from a different model can't be compared; drop them and re-embed lazily.
             with self.db:
@@ -474,7 +478,7 @@ class MemoryStore:
                 if title:
                     self.db.execute("UPDATE conversations SET title=? WHERE id=? AND title IS NULL", (title, conversation_id))
             results = [self._add_fact(f, origin, scope, ep, occurred, flagged) for f in facts]
-        self._embed_pending()
+        self._embed_new()
         out: dict[str, Any] = {"episode_id": ep, "scope": scope, "facts": results}
         if kinds:
             out["redacted"] = kinds
@@ -657,7 +661,7 @@ class MemoryStore:
             out["recall_id"] = rid  # pass to memory_feedback to say which of these helped
         out["search"] = "keyword + meaning" if qvec is not None else "keyword only"
         if self.embedder and qvec is None and self.embed_error:
-            out["search_note"] = f"Meaning search unavailable: {self.embed_error}"
+            out["search_note"] = f"Keyword search only: {self.embed_error.removeprefix('RuntimeError: ')}"
         if as_of_iso:
             out["as_of"] = as_of_iso
         if not kept_f and not kept_e:
@@ -971,8 +975,9 @@ class MemoryStore:
         if not self.embedder:
             return None
         try:
-            self._embed_pending()
-            v = self.embedder.embed([query], "query")[0]
+            with hurry(self.interactive):
+                self._embed_pending(seconds=1.5 if self.interactive else None)
+                v = self.embedder.embed([query], "query")[0]
             self.embed_error = None
             return v
         except Exception as e:  # network down, model missing: fall back to keywords
@@ -1020,18 +1025,41 @@ class MemoryStore:
         self._weak |= set(weak)
         return (good + weak)[:n]
 
-    def _embed_pending(self, max_items: int = 512) -> int:
-        """Embed messages and facts that have no vector yet. Failures leave them for next time."""
+    def _embed_new(self) -> None:
+        """After a save. An app doesn't wait here for a model to load or a provider to answer."""
+        if not self.interactive or getattr(self.embedder, "instant", True):
+            self._embed_pending(seconds=0.5 if self.interactive else None)
+
+    def unindexed(self) -> int:
+        """How many messages and facts can't be found by meaning yet."""
+        if not self.embedder:
+            return 0
+        return sum(self.db.execute(f"SELECT count(*) FROM {t} WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?)",
+                                   (self.embedder.name,)).fetchone()[0] for t in ("episodes", "facts", "chunks"))
+
+    def _embed_pending(self, max_items: int = 512, seconds: float | None = None) -> int:
+        """Embed messages and facts that have no vector yet, newest first. Failures leave them for next time.
+        With seconds, works in small batches and stops once that much time has passed."""
+        if seconds is None:
+            return self._embed_batch(max_items)
+        end, total = time.monotonic() + seconds, 0
+        while n := self._embed_batch(12):
+            total += n
+            if time.monotonic() > end:
+                break
+        return total
+
+    def _embed_batch(self, max_items: int) -> int:
         if not self.embedder:
             return 0
         self._chunk_pending()
         model = self.embedder.name
+        part = ("SELECT * FROM (SELECT id, '{}', {} FROM {} WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) "
+                "ORDER BY rowid DESC LIMIT ?)")
         todo = self.db.execute(
-            "SELECT id, 'ep', content FROM episodes WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) "
-            "UNION ALL SELECT id, 'fa', subject||' '||predicate||' '||value FROM facts "
-            "WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) "
-            "UNION ALL SELECT id, 'ch', text FROM chunks WHERE id NOT IN (SELECT id FROM embeddings WHERE model=?) LIMIT ?",
-            (model, model, model, max_items),
+            " UNION ALL ".join([part.format("fa", "subject||' '||predicate||' '||value", "facts"),
+                                part.format("ep", "content", "episodes"), part.format("ch", "text", "chunks")]) + " LIMIT ?",
+            (model, max_items, model, max_items, model, max_items, max_items),
         ).fetchall()
         if not todo:
             return 0
@@ -1265,7 +1293,7 @@ class MemoryStore:
             )
             if f["status"] == "proposed":
                 self.db.execute("UPDATE facts SET status='retracted', valid_to=? WHERE id=?", (at, fact_id))
-        self._embed_pending()
+        self._embed_new()
         res["corrected_from"] = f["value"]
         res["previously_active"] = [r["id"] for r in active]
         return res
@@ -1295,7 +1323,7 @@ class MemoryStore:
                 note=f"approved by user (originally from {f['origin']})",
             )
         self._vec_cache.clear()
-        self._embed_pending()
+        self._embed_new()
         return res
 
     # --------------------------------------------------------------- feedback
@@ -1440,7 +1468,7 @@ class MemoryStore:
             normalize_timelines(self, keys)
             self.db.execute("INSERT INTO extractions VALUES(?,?,?,?)",
                             (episode_id, now_iso(), extractor[:80], sum("fact_id" in r for r in results)))
-        self._embed_pending()
+        self._embed_new()
         return {"episode_id": episode_id, "status": "saved", "facts": results}
 
     def _place_fact(self, f: dict[str, Any], e: sqlite3.Row, review_reason: str | None) -> dict[str, Any]:

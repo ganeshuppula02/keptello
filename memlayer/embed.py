@@ -9,17 +9,37 @@ Choose with MEMLAYER_EMBEDDER:
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import importlib.util
 import json
 import logging
 import os
+import threading
+import time
 import urllib.request
 from typing import Literal, Protocol
 
 import numpy as np
 
+from . import model as local_model
+
 log = logging.getLogger("memlayer.embed")
 
 Kind = Literal["document", "query"]
+
+
+# Set while an app is waiting for an answer: a slow provider then gets one short try instead of many.
+_hurry: contextvars.ContextVar[bool] = contextvars.ContextVar("memlayer_hurry", default=False)
+
+
+@contextlib.contextmanager
+def hurry(on: bool = True):
+    token = _hurry.set(on)
+    try:
+        yield
+    finally:
+        _hurry.reset(token)
 
 
 class Embedder(Protocol):
@@ -38,7 +58,7 @@ def _normalise(m: np.ndarray) -> np.ndarray:
 
 
 class LocalEmbedder:
-    """On-device embeddings with fastembed (ONNX). The model downloads once, then runs offline."""
+    """On-device embeddings with fastembed (ONNX). Never downloads: memlayer.model does that beforehand."""
 
     min_similarity = 0.62  # bge-small v1.5 cosine; tune with MEMLAYER_MIN_SIMILARITY
     # Reworded questions often score 0.5-0.6 against the right memory, and so do some unrelated ones. When
@@ -46,23 +66,29 @@ class LocalEmbedder:
     weak_similarity = 0.50
 
     def __init__(self, model: str | None = None):
-        self.model_name = model or os.environ.get("MEMLAYER_EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+        self.model_name = model or os.environ.get("MEMLAYER_EMBED_MODEL", local_model.DEFAULT_MODEL)
         self.name = f"local:{self.model_name}"
         self._model = None
-        self._load_error: str | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def instant(self) -> bool:
+        """Embedding a sentence now takes milliseconds (loading the model first takes a second or more)."""
+        return self._model is not None
 
     def _load(self):
-        if self._load_error:  # don't retry a failed download on every call
-            raise RuntimeError(self._load_error)
-        if self._model is None:
-            from fastembed import TextEmbedding
+        with self._lock:
+            if self._model is None:
+                if not local_model.ready(self.model_name):
+                    raise RuntimeError(local_model.describe(self.model_name))
+                try:
+                    from fastembed import TextEmbedding
 
-            try:
-                self._model = TextEmbedding(self.model_name)
-            except Exception as e:
-                self._load_error = f"could not load local model {self.model_name}: {e}"[:200]
-                raise RuntimeError(self._load_error) from e
-        return self._model
+                    self._model = TextEmbedding(self.model_name, cache_dir=str(local_model.folder()), local_files_only=True)
+                except Exception as e:
+                    local_model.forget_ready(self.model_name)  # damaged or deleted files: fetch them again
+                    raise RuntimeError(f"could not load the search model {self.model_name}: {e}"[:200]) from e
+            return self._model
 
     def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
         m = self._load()
@@ -74,6 +100,8 @@ class GeminiEmbedder:
     """Google Gemini embeddings. Opt-in: memory text is sent to Google's API."""
 
     min_similarity = 0.64  # measured: related 0.66-0.72, unrelated up to 0.62
+    instant = False  # a network call
+    _pause_until = 0.0
 
     URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:batchEmbedContents"
 
@@ -86,7 +114,15 @@ class GeminiEmbedder:
         self.name = f"gemini:{self.model}:{dim}"
 
     def _post(self, req: urllib.request.Request) -> dict:
-        return post_json(req)
+        if not _hurry.get():
+            return post_json(req)
+        if time.monotonic() < self._pause_until:
+            raise RuntimeError("Gemini didn't answer a moment ago; trying again within a minute")
+        try:
+            return post_json(req, timeout=8, retry=False)
+        except Exception:
+            self._pause_until = time.monotonic() + 60
+            raise
 
     def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
         task = "RETRIEVAL_QUERY" if kind == "query" else "RETRIEVAL_DOCUMENT"
@@ -129,17 +165,15 @@ def _retry_wait(err: Exception, attempt: int) -> float | None:
     return min(2.0 ** attempt, 60.0)
 
 
-def post_json(req: urllib.request.Request, timeout: float = 60) -> dict:
+def post_json(req: urllib.request.Request, timeout: float = 60, retry: bool = True) -> dict:
     """POST and parse JSON, retrying on rate limits, server errors and network failures."""
-    import time
-
     attempt = 0
     while True:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.load(r)
         except Exception as e:
-            wait = _retry_wait(e, attempt)
+            wait = _retry_wait(e, attempt) if retry else None
             if wait is None:
                 raise
             log.info("request to %s failed (%s); retrying in %.0fs", req.full_url.split("?")[0], e, wait)
@@ -154,9 +188,7 @@ def from_env() -> Embedder | None:
     if choice == "gemini":
         return GeminiEmbedder()
     if choice in ("local", "auto"):
-        try:
-            import fastembed  # noqa: F401
-        except ImportError:
+        if importlib.util.find_spec("fastembed") is None:
             if choice == "local":
                 raise RuntimeError("MEMLAYER_EMBEDDER=local needs: pip install 'memlayer[local]'")
             log.info("fastembed not installed; using keyword search only")

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import atexit
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from . import backup, config, embed, extract, maintenance, sync
+from . import backup, config, embed, extract, maintenance, model, sync
 from .store import MemoryStore
 
 config.load()
@@ -31,6 +32,8 @@ def store() -> MemoryStore:
     if _store is None:
         ms = os.environ.get("MEMLAYER_MIN_SIMILARITY")
         _store = MemoryStore(DB_PATH, embedder=embed.from_env(), min_similarity=float(ms) if ms else None)
+        _store.interactive = True
+        _get_model()
     return _store
 
 
@@ -69,12 +72,63 @@ def maybe_extract() -> bool:
     return extract.run_in_background(lambda: MemoryStore(DB_PATH, embedder=shared_embedder), ex)
 
 
+def _get_model() -> None:
+    """Fetch the local search model in a separate process if setup didn't."""
+    e = store().embedder
+    if isinstance(e, embed.LocalEmbedder):
+        model.fetch_in_background(e.model_name)
+
+
+_indexing = threading.Lock()
+
+
+def index_in_background() -> bool:
+    """Make memories that were saved without waiting findable by meaning."""
+    s = store()
+    e = s.embedder
+    if e is None or (isinstance(e, embed.LocalEmbedder) and not model.ready(e.model_name)) or not s.unindexed():
+        return False
+    if not _indexing.acquire(blocking=False):
+        return False
+
+    def work():
+        st = None
+        try:
+            st = MemoryStore(DB_PATH, embedder=e)
+            while _claim_index(st) and st._embed_pending(32):
+                pass
+        except Exception:
+            pass  # tried again at the next request
+        finally:
+            if st is not None:
+                st.close()
+            _indexing.release()
+
+    threading.Thread(target=work, name="memlayer-index", daemon=True).start()
+    return True
+
+
+def _claim_index(st: MemoryStore) -> bool:
+    """One app at a time does this work, so four open apps don't all compute the same thing."""
+    me, now = f"{os.getpid()}", time.time()
+    with st.db:
+        st.db.execute("INSERT INTO sync_meta VALUES('indexing', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v "
+                      "WHERE v LIKE ? OR CAST(substr(v, instr(v,' ')+1) AS REAL) < ?", (f"{me} {now}", f"{me} %", now - 60))
+        return st.db.execute("SELECT v FROM sync_meta WHERE k='indexing'").fetchone()[0].startswith(f"{me} ")
+
+
 def tick() -> None:
     """Sync when due, the daily backup and cleanup when due, and background fact extraction when configured."""
+    _get_model()
     sync_now()
     backup.daily(store())  # before the cleanup changes anything
-    if AUTO_CLEANUP and maintenance.due(store(), CLEANUP_HOURS):
-        maintenance.run(store())
+    e = store().embedder
+    # The cleanup compares facts by meaning. Rather than load the model while someone waits, do it a little later.
+    waiting = isinstance(e, embed.LocalEmbedder) and model.ready(e.model_name) and not e.instant
+    if AUTO_CLEANUP and not waiting and maintenance.due(store(), CLEANUP_HOURS):
+        with embed.hurry():
+            maintenance.run(store())
+    index_in_background()
     try:
         maybe_extract()
     except extract.ExtractionError:

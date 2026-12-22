@@ -335,7 +335,7 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]], log: bool 
         db.execute("DELETE FROM summaries WHERE scope=?", (sc,))
     db.commit()
     store._vec_cache.clear()
-    store._embed_pending()
+    store._embed_new()
     if counts["deleted"]:
         from . import backup
 

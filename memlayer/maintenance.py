@@ -73,7 +73,7 @@ def run(store: MemoryStore, dry_run: bool = False, **opts: Any) -> dict[str, Any
     at = now_iso()
     report: dict[str, Any] = {"dry_run": dry_run}
 
-    store._embed_pending()  # commits on its own, so it must run before the savepoint
+    store._embed_pending(seconds=2 if store.interactive else None)  # commits on its own, so it must run before the savepoint
     db.commit()
     # A savepoint lets a dry run do the real work and then undo it, so the preview is exact.
     db.execute("SAVEPOINT maint")
@@ -101,7 +101,7 @@ def run(store: MemoryStore, dry_run: bool = False, **opts: Any) -> dict[str, Any
         raise
     store._vec_cache.clear()
     if not dry_run:
-        store._embed_pending()
+        store._embed_new()
     return report
 
 

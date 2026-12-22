@@ -34,6 +34,11 @@ def main(argv: list[str] | None = None) -> None:
 
     os.environ["MEMLAYER_EMBEDDER"] = a.embedder
     emb = embed.from_env()
+    if isinstance(emb, embed.LocalEmbedder):
+        from .. import model
+
+        if problem := model.fetch_with_progress(emb.model_name, lambda t: print(t, file=sys.stderr)):
+            sys.exit(f"memlayer-bench: the search model isn't here: {problem}")
     emb = CachedEmbedder(emb) if emb else None
     from .. import extract
     from .systems import MemlayerExtractedLater

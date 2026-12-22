@@ -429,6 +429,12 @@ def main(argv: list[str] | None = None) -> None:
             emb = embed.from_env()
         except RuntimeError:
             emb = None
+        if isinstance(emb, embed.LocalEmbedder):
+            from . import model
+
+            if problem := model.fetch_with_progress(emb.model_name, lambda t: print(t, file=sys.stderr)):
+                print(f"The search model isn't here yet ({problem}). Importing anyway; messages become searchable by "
+                      "meaning once it is.", file=sys.stderr)
         st = MemoryStore(db, embedder=emb)
         _backup_first(st)
         result = {"found": summary, "imported": import_parsed(st, parsed, replies=not a.no_replies,

@@ -43,7 +43,9 @@ def _store():
         emb = embed.from_env()
     except RuntimeError:
         emb = None
-    return MemoryStore(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")), embedder=emb)
+    st = MemoryStore(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")), embedder=emb)
+    st.interactive = True  # the session waits for hooks; the memlayer server indexes what they save
+    return st
 
 
 def _project_scope(cwd: str | None) -> str | None:

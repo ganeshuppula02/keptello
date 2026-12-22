@@ -60,6 +60,9 @@ uv tool install ".[all]"
   each app's settings file before editing it and leaves every other setting alone.
 - Connects **Chrome, Edge, Brave, Arc and Chromium** to the browser extension, and copies the extension to
   `~/.memlayer/extension` for you to load once.
+- Downloads the **search model** (about 65 MB, once), so search by meaning works from your first save. If the
+  download fails or you skip it with Ctrl+C, setup goes on, and memlayer fetches the model in the background
+  while you use it. Until then it searches by keywords and says so. `memlayer model` tries again by hand.
 - Asks about **search by meaning**, **encrypting** the memory file (key in your OS keychain), **sync**
   through a folder you already sync, and **fact extraction** for browser chats.
 - Writes everything to `~/.memlayer/config.json`, which every memlayer program reads.
@@ -189,6 +192,8 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `MEMLAYER_SCOPE` | `personal` | Default memory space |
 | `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
+| `MEMLAYER_MODEL_DIR` | `models` beside the settings file | Where the local search model is kept |
+| `MEMLAYER_MODEL_DOWNLOAD` | `1` | Fetch a missing search model in the background (`0`: only setup, `memlayer model`, `import` and `doctor --full` download it) |
 | `MEMLAYER_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
 | `MEMLAYER_AUTO_BACKUP` | `1` | Back up every day (`0` turns it off) |
 | `MEMLAYER_BACKUP_DIR` | `backups` beside the memory file | Where backups go, for example a folder on another drive |
@@ -594,6 +599,9 @@ messages on one of two synced devices and looks for any trace; and times saving 
 - "Facts + messages" and "facts extracted later" assume perfect extraction (the second applies facts in
   random order, which tests the deferred pipeline). Real extraction makes mistakes, so real results will be
   lower. Measure a real extractor with `--extractor claude` or `--extractor gemini` (this makes API calls).
+- With the local search model on, the same test finds 100% of answers with facts (99% of reworded questions)
+  and 77% with messages only: [report](bench/results/local-model/REPORT.md). There, outdated values rank above
+  the current one 27% of the time for messages without facts.
 - Reworded questions gain from a built-in list of words people swap ("boss" and "manager"). The list and these
   questions were written by the same people, so expect less on real questions.
 - Reworded questions need search by meaning most, and these numbers are with it off. Run with
