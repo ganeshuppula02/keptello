@@ -359,6 +359,14 @@ The browser starts memlayer by itself when needed, without your app settings, so
 - **Keeps messages when memlayer can't be reached.** They wait in a queue in the browser (the badge shows how
   many) and are saved once, with their original time, when it is back. The queue holds about 5,000 messages;
   if it ever fills up, the oldest are dropped and the popup says how many.
+
+**How it connects.** The extension uses the browser's native messaging: the browser starts
+`memlayer.native_host` and talks to it over a pipe. There is no network port, and the browser only lets
+the extension ID listed by `memlayer-browser install` connect. The unpacked extension always has the ID
+`emnmimdcgdggdjfeneibcmdkkpfkkcap`, because its manifest carries a fixed public key.
+
+**Limits**
+
 - The extension saves messages only; facts are extracted from them afterwards (see below).
 - Chat sites change their page structure often. Everything site-specific is in
   [`extension/adapters.js`](extension/adapters.js); if saving stops on one site, that's the file to update.
