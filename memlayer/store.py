@@ -1278,6 +1278,10 @@ class MemoryStore:
         f = self.db.execute("SELECT * FROM facts WHERE id=?", (fact_id,)).fetchone()
         if not f:
             raise ValueError(f"No fact with id {fact_id}")
+        # AI apps sometimes send the whole statement ("user lives in Goa") where only the value belongs.
+        said = f"{f['subject']} {f['predicate']} "
+        if new_value and new_value.strip().lower().startswith(said.lower()):
+            new_value = new_value.strip()[len(said):]
         at = now_iso()
         with self.db:
             self._implicit([fact_id], "wrong", "corrected by the user" if new_value else "retracted by the user")

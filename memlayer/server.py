@@ -282,7 +282,7 @@ def correct(
     unsure: bool = False,
     conflicts_with: str | None = None,
 ) -> dict[str, Any]:
-    """Fix a fact the user says is wrong, by the fact_id recall gave: give new_value, or leave it out to mark the fact no longer true.
+    """Fix a fact the user says is wrong, by the fact_id recall gave: give new_value (just the value), or leave it out to mark the fact no longer true.
     History is kept.
 
     If you only suspect it, change nothing and let the user decide in their inbox: unsure=true flags the

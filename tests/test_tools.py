@@ -111,7 +111,8 @@ def test_history_doubts_conflicts_and_what_helped(tmp_path):
         await call("correct", fact_id=mac, conflicts_with=linux)
         assert "1 possible conflict" in (await call("recall"))["conflicts"]
         assert (await call("recall", query="live Goa"))["facts"][0]["text"] == "user lives in Goa"
-        assert (await call("correct", fact_id=goa, new_value="Delhi"))["status"] == "active"
+        assert (await call("correct", fact_id=goa, new_value="User lives in Delhi"))["status"] == "active"
+        assert (await call("recall", query="live Delhi"))["facts"][0]["text"] == "user lives in Delhi"
     with_server(db, steps)
     st = MemoryStore(db)
     verdicts = [(r[0], r[1]) for r in st.db.execute("SELECT verdict, app FROM feedback WHERE source='explicit' ORDER BY rowid")]
