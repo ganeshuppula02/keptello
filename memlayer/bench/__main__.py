@@ -22,6 +22,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--embedder", default="none", choices=["none", "local", "gemini", "auto"],
                     help="search by meaning for memlayer (default none)")
+    ap.add_argument("--ranking", action="store_true", help="let the ranking model order the results")
     ap.add_argument("--extractor", default="ideal", choices=["ideal", "claude", "gemini"],
                     help="fact extractor for the browser-chats system (default: ideal, no API calls)")
     ap.add_argument("--suites", default="recall,feedback,poisoning,deletion,speed")
@@ -41,7 +42,14 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(f"memlayer-bench: the search model isn't here: {problem}")
     emb = CachedEmbedder(emb) if emb else None
     from .. import extract
-    from .systems import MemlayerExtractedLater
+    from .systems import Memlayer, MemlayerExtractedLater
+
+    if a.ranking:
+        from .. import model, rerank
+
+        if problem := model.fetch_with_progress(rerank.MODEL, lambda t: print(t, file=sys.stderr)):
+            sys.exit(f"memlayer-bench: the ranking model isn't here: {problem}")
+        Memlayer.reranker = rerank.LocalReranker()
 
     if a.extractor != "ideal":
         os.environ["MEMLAYER_EXTRACTOR"] = a.extractor
@@ -50,7 +58,7 @@ def main(argv: list[str] | None = None) -> None:
     personas = data.generate(a.personas, seed=a.seed)
     res: dict = {"config": {
         "version": __version__, "date": date.today().isoformat(), "seed": a.seed, "personas": a.personas,
-        "embedder": emb.name if emb else "off",
+        "embedder": emb.name if emb else "off", "ranking": rerank.MODEL if a.ranking else "off",
         "extractor": MemlayerExtractedLater.extractor.name if MemlayerExtractedLater.extractor else "ideal (no model)",
         "command": "memlayer-bench " + " ".join(shlex.quote(x) for x in (argv if argv is not None else sys.argv[1:])),
     }}

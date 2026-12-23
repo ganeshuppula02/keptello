@@ -307,6 +307,9 @@ def _get_model(ask: Asker, report: dict[str, Any]) -> str:
     name = os.environ.get("MEMLAYER_EMBED_MODEL", model.DEFAULT_MODEL)
     problem = model.fetch_with_progress(name, ask.say, ask.out)
     if not problem:
+        if model.fetch_ranking(ask.say, ask.out):
+            report["next"].append("Search works. The small model that puts the best results first isn't here yet; memlayer "
+                                  "gets it while your apps use it.")
         return "local, model ready"
     report["next"].append("Search by meaning starts when its model is here. memlayer keeps trying while your apps "
                           "use it; to do it yourself: memlayer model")

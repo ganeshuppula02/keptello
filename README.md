@@ -25,6 +25,8 @@ Claude and Gemini in your browser through the memlayer extension.
   a hash-only receipt. The check searches every table.
 - **Search by meaning.** "What vehicle do I have?" finds "I drive a Tesla", with no shared words.
   Keyword and meaning results are combined, and it runs on your device by default.
+- **The best answer comes first.** A small model on your computer reads your question together with the best 30
+  matches and puts the ones that answer it on top.
 - **Cleans itself up daily, without losing history.** Duplicates merge, unused facts fade in ranking,
   stale review items expire, and each project gets a short summary. Nothing is deleted.
 - **Syncs across your devices, end-to-end encrypted.** Through a folder you already sync (Dropbox,
@@ -72,6 +74,7 @@ Don't install memlayer from PyPI: it isn't published there, and the package name
 - Downloads the **search model** (about 65 MB, once), so search by meaning works from your first save. If the
   download fails or you skip it with Ctrl+C, setup goes on, and memlayer fetches the model in the background
   while you use it. Until then it searches by keywords and says so. `memlayer model` tries again by hand.
+- Downloads the **ranking model** (24 MB, once), which puts the best results first. Search works without it.
 - Asks about **search by meaning**, **encrypting** the memory file (key in your OS keychain), **sync**
   through a folder you already sync, and **fact extraction** for browser chats.
 - Writes everything to `~/.memlayer/config.json`, which every memlayer program reads.
@@ -198,7 +201,7 @@ uv tool uninstall memlayer-mcp
 ```
 
 **Extras.** The installer adds every part. In your own Python setup, `[all]` does the same, or pick parts with `local` (search by meaning on your
-computer, about 70 MB model downloaded once), `sync`, `encrypt`, and `extract` (the Claude extractor).
+computer, about 90 MB of models downloaded once), `sync`, `encrypt`, and `extract` (the Claude extractor).
 
 ## For developers
 
@@ -233,7 +236,8 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `MEMLAYER_TOOLS` | six tools | `all` shows your AI apps all 20 tools (more tokens in every chat) |
 | `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
-| `MEMLAYER_MODEL_DIR` | `models` beside the settings file | Where the local search model is kept |
+| `MEMLAYER_RERANK` | `auto` | Let the ranking model order the results (`none` turns it off; it is off with `MEMLAYER_EMBEDDER=none`) |
+| `MEMLAYER_MODEL_DIR` | `models` beside the settings file | Where the local models are kept |
 | `MEMLAYER_MODEL_DOWNLOAD` | `1` | Fetch a missing search model in the background (`0`: only setup, `memlayer model`, `import` and `doctor --full` download it) |
 | `MEMLAYER_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
 | `MEMLAYER_AUTO_BACKUP` | `1` | Back up every day (`0` turns it off) |
@@ -280,8 +284,8 @@ adds `memory_feedback`, `memory_conflicts`, `memory_resolve_conflict`, `memory_r
 ```
 app ──remember──▶ redact secrets ─▶ tag origin / injection check ─▶ raw log (episodes)
                                                                └─▶ fact timeline (valid_from / valid_to)
-app ◀──recall──── budget + cite ◀─ fuse (RRF) × recency × trust ◀─ keyword search (SQLite FTS5)
-                                                                └─ meaning search (embeddings)
+app ◀─ recall ─ budget + cite ◀─ ranking model ◀─ fuse (RRF) × recency × trust ◀─ keyword search (SQLite FTS5)
+                                                                                └─ meaning search (embeddings)
 ```
 
 - **Search by meaning.** Every message and fact gets a vector. Recall runs keyword and meaning search, then
@@ -289,6 +293,11 @@ app ◀──recall──── budget + cite ◀─ fuse (RRF) × recency × tr
   matched (`keyword`, `meaning`, or both). A fact also matches when its source message does, because short
   facts like "user allergy peanuts" embed poorly. If the embedder is down, recall falls back to keywords
   and says so. Memories saved before meaning search was on are embedded on the next recall.
+- **Ranking model.** For messages, [ms-marco-MiniLM-L-6-v2](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2)
+  (Apache-2.0) reads the question with each of the best 30 matches. Its score decides the order; who said it, its
+  age, your feedback and the search score still push a message up or down. It runs on your computer and stops
+  after about 1.5 seconds, keeping the search order for what it didn't reach. It knows English: messages mostly in
+  other scripts keep their place. Lookups while you type in the browser don't use it, so they stay instant.
 
 - `episodes` is the raw evidence log. `facts` is the timeline: a new value for an exclusive fact closes
   the old one (`valid_to`) instead of deleting it.
@@ -654,13 +663,29 @@ messages on one of two synced devices and looks for any trace; and times saving 
   31 of 50 planted instructions and false facts, and 0 of 15 normal memories. The older detector caught 10 of the 50. We then
   fixed what it missed, so that set can't measure it any more. It is small, and new tricks will do better than old ones.
 
+**Tested on questions others wrote.** On 422 questions from
+[LongMemEval-S](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) (each with about 500 messages of
+history, keyword search only), how much of the messages holding the answer is in the top 5 results:
+
+| Version | In the top 5 | First result is one of them |
+|---|---|---|
+| Before | 5% | 4% |
+| Long messages count once | 71% | 56% |
+| The same, with the ranking model | **81%** | **66%** |
+
+Before, a long message was counted as a whole and again as a part, so long AI answers pushed short messages from the
+user down. Settings were chosen on 48 other questions. The ranking model adds 11 points (95% range 8 to 15). It
+helps most when the answer is in something the AI said (8% to 88%), and it makes questions about time slightly worse
+(78% to 75%). These are retrieval numbers: they don't say how often an AI then answers correctly. The last row was
+computed from the model's scores with the rule memlayer uses, without its time limit.
+
 **Standard datasets.** For numbers comparable with other systems, download
 [LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/LongMemEval)
 and pass the file. The adapters measure retrieval (whether the messages holding the answer are returned),
 which needs no API key:
 
 ```bash
-memlayer-bench --suites none --locomo locomo10.json --longmemeval longmemeval_s.json
+memlayer-bench --suites none --ranking --locomo locomo10.json --longmemeval longmemeval_s.json
 ```
 
 ## Roadmap

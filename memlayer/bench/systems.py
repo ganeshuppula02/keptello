@@ -57,10 +57,12 @@ class Memlayer:
 
     label = "memlayer (facts + messages)"
     with_facts = True
+    reranker = None  # memlayer-bench --ranking
 
     def __init__(self, embedder=None, workdir: str | None = None):
         self._dir = tempfile.TemporaryDirectory(dir=workdir)
         self.store = MemoryStore(Path(self._dir.name) / "m.db", embedder=None, key=None)
+        self.store.reranker = self.reranker
         self.embedder = embedder
         self.ids: list[str] = []
 

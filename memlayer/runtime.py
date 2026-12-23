@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import backup, config, embed, extract, maintenance, model, sync
+from . import backup, config, embed, extract, maintenance, model, rerank, sync
 from .store import MemoryStore
 
 config.load()
@@ -33,6 +33,7 @@ def store() -> MemoryStore:
         ms = os.environ.get("MEMLAYER_MIN_SIMILARITY")
         _store = MemoryStore(DB_PATH, embedder=embed.from_env(), min_similarity=float(ms) if ms else None)
         _store.interactive = True
+        _store.reranker = rerank.from_env()
         _get_model()
     return _store
 
@@ -73,10 +74,12 @@ def maybe_extract() -> bool:
 
 
 def _get_model() -> None:
-    """Fetch the local search model in a separate process if setup didn't."""
+    """Fetch the local models in a separate process if setup didn't: the one search needs, then the ranking one."""
     e = store().embedder
-    if isinstance(e, embed.LocalEmbedder):
+    if isinstance(e, embed.LocalEmbedder) and not model.ready(e.model_name):
         model.fetch_in_background(e.model_name)
+    elif store().reranker:
+        model.fetch_in_background(rerank.MODEL)
 
 
 _indexing = threading.Lock()

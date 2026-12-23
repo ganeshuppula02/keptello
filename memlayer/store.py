@@ -20,6 +20,7 @@ import numpy as np
 
 from . import dbcrypt, oplog
 from .embed import Embedder, hurry
+from . import rerank
 from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact, risk
 
 SCHEMA = """
@@ -273,6 +274,8 @@ def _unquote_note(note: str) -> str:
 
 DATA_VERSION = 1  # raise it when _upgrade gains a step; a backup is made before older files are changed
 RRF_K = 60  # reciprocal rank fusion constant
+RERANK_SECONDS = 1.5  # on a slow computer it reads fewer
+RERANK_TOP = 30  # how many matches the reranker reads
 WEAK_FILL = 3  # with fewer strong meaning matches than this, top up with weaker ones, marked as weak
 VERDICTS = ("helpful", "not_relevant", "wrong", "outdated")
 IMPLICIT_WINDOW_HOURS = 24  # a correction within this long after a recall counts against what was recalled
@@ -342,6 +345,8 @@ class MemoryStore:
         self.min_similarity = (
             min_similarity if min_similarity is not None else getattr(embedder, "min_similarity", 0.5)
         )
+        self.reranker: rerank.Reranker | None = None  # set by the programs that answer questions
+        self.rerank_error: str | None = None
         self.weak_similarity = min(self.min_similarity, getattr(embedder, "weak_similarity", self.min_similarity))
         self._weak: set[str] = set()  # ids the last lookup matched only loosely by meaning
         self._vec_cache: dict[str, tuple[list[str], np.ndarray]] = {}
@@ -635,7 +640,7 @@ class MemoryStore:
         qvec = self._query_vector(query)
         if q or qvec is not None:
             facts = self._search_facts(q, qvec, scope_n, as_of_iso, include_untrusted, limit, related)
-            evidence = self._search_episodes(q, qvec, scope_n, as_of_iso, include_untrusted, limit, related=related)
+            evidence = self._search_episodes(q, qvec, scope_n, as_of_iso, include_untrusted, limit, related=related, query=None if draft else query)
             # The message each fact came from is evidence too, even if it shares no words with the query.
             seen = {e["episode_id"] for e in evidence}
             for f in facts:
@@ -745,7 +750,7 @@ class MemoryStore:
             order = {e: i for i, e in enumerate(src_hits)}
             seen = set(vec)
             vec += sorted((f for f in via if f not in seen), key=lambda f: order[via[f]])
-        fused = self._fuse(kw, vec, ("related words", rel))
+        fused = self._fuse([kw], [vec], rel, short=True)
         scored = []
         for fid, (base, how) in fused.items():
             r = self.db.execute("SELECT * FROM facts WHERE id=?", (fid,)).fetchone()
@@ -786,7 +791,7 @@ class MemoryStore:
         return scored[:limit]
 
     def _search_episodes(self, q, qvec, scope, as_of, include_untrusted, limit, extra_where="", extra_args=(),
-                         rank_by_time=False, related=None):
+                         rank_by_time=False, related=None, query=None):
         qterms = set(query_terms(" ".join(re.findall(r'"([^"]+)"', q or ""))))
         where, args = "1=1", []
         if not include_untrusted:
@@ -800,12 +805,12 @@ class MemoryStore:
         if extra_where:
             where += f" AND {extra_where}"
             args += list(extra_args)
-        n = limit * 4
+        n = max(limit * 4, 40)
         if not q and qvec is None:  # filters only: newest first
             rows = self.db.execute(f"SELECT * FROM episodes e WHERE {where} ORDER BY e.occurred_at DESC, e.rowid DESC LIMIT ?",
                                    [*args, limit]).fetchall()
             return [self._episode_item(r, None) for r in rows]
-        kw, part_kw, snips = [], [], {}
+        kw, part_kw, snips, part_of = [], [], {}, {}
         if q:
             for r in self.db.execute(
                 "SELECT e.id, snippet(episodes_fts, 1, '', '', ' … ', 48) FROM episodes_fts JOIN episodes e "
@@ -816,11 +821,12 @@ class MemoryStore:
                 snips[r[0]] = r[1]
             # Parts of long messages: a long message mentioning the words once ranks low as a whole.
             for r in self.db.execute(
-                "SELECT chunks_fts.episode_id, snippet(chunks_fts, 2, '', '', ' … ', 48) FROM chunks_fts "
+                "SELECT chunks_fts.episode_id, snippet(chunks_fts, 2, '', '', ' … ', 48), chunks_fts.text FROM chunks_fts "
                 f"JOIN episodes e ON e.id=chunks_fts.episode_id WHERE chunks_fts MATCH ? AND {where} "
                 "ORDER BY bm25(chunks_fts) LIMIT ?", [q, *args, n]):
                 if r[0] not in part_kw:
                     part_kw.append(r[0])
+                    part_of[r[0]] = r[2]
                     snips.setdefault(r[0], r[1])
         vec = self._vector_hits("ep", qvec, f"SELECT e.id FROM episodes e WHERE {where} AND e.id IN", args, n)
         part_vec, part_text = [], {}
@@ -837,31 +843,54 @@ class MemoryStore:
         rel = [r[0] for r in self.db.execute(
             f"SELECT e.id FROM episodes_fts JOIN episodes e ON e.id=episodes_fts.id WHERE episodes_fts MATCH ? AND {where} "
             "ORDER BY bm25(episodes_fts) LIMIT ?", [related, *args, n])] if related else []
-        fused = self._fuse(kw, vec, ("keyword", part_kw), ("meaning", part_vec), ("related words", rel))
+        fused = self._fuse([kw, part_kw], [vec, part_vec], rel)
         rows = []
         for eid, (base, how) in fused.items():
             r = self.db.execute("SELECT * FROM episodes WHERE id=?", (eid,)).fetchone()
-            item = self._episode_item(r, snips.get(eid))
-            rows.append([base, eid, r, item])
-        # Only for results actually returned: show the right stretch of a long message matched by meaning.
-        rows.sort(key=lambda x: x[0], reverse=True)
-        for row in rows[:limit]:
-            if row[1] not in snips and row[1] in part_text:
-                row[3]["excerpt"] = self._best_window(part_text[row[1]], q, qvec)
-        out = []
-        for base, eid, r, item in rows:
-            how = fused[eid][1]
-            item["matched_by"] = how
-            if how == "meaning" and eid in self._weak:
-                item["match"] = "weak"
             # Your own words outrank the assistant's, which outrank web or tool text.
             weight = {"user": 1.0, "assistant": 0.7}.get(r["origin"], 0.5)
             util = self.utility(eid, historical=bool(as_of), terms=qterms)
-            if util.get("flag"):
-                item["flagged"] = util["flag"]
-            out.append((base * self._recency(r["occurred_at"]) * weight * util["factor"], r["occurred_at"], item))
-        out.sort(key=(lambda x: x[1]) if rank_by_time else (lambda x: x[0]), reverse=True)
-        return [item for _, _, item in out[:limit]]
+            rows.append((base, self._recency(r["occurred_at"]) * weight * util["factor"], r, how, util.get("flag")))
+        rows.sort(key=lambda x: x[0] * x[1], reverse=True)
+        if rank_by_time:
+            rows.sort(key=lambda x: x[2]["occurred_at"], reverse=True)
+        elif query and self.reranker:
+            rows = self._second_look(query, rows, {**part_of, **part_text})
+        out = []
+        for _, _, r, how, flag in rows[:limit]:
+            eid = r["id"]
+            item = self._episode_item(r, snips.get(eid))
+            if eid not in snips and eid in part_text:  # show the right stretch of a long message matched by meaning
+                item["excerpt"] = self._best_window(part_text[eid], q, qvec)
+            item["matched_by"] = how
+            if how == "meaning" and eid in self._weak:
+                item["match"] = "weak"
+            if flag:
+                item["flagged"] = flag
+            out.append(item)
+        return out
+
+    def _second_look(self, query: str, rows: list[tuple], parts: dict[str, str]) -> list[tuple]:
+        """Let the reranker reorder the best matches (search score, factor, message, ...). How well a message answers
+        the question decides; who said it, its age, feedback on it and the search score still push it up or down.
+        Messages it can't read keep their place."""
+        slots = [i for i, r in enumerate(rows[:RERANK_TOP]) if rerank.readable(r[2]["content"][:2000])]
+        if len(slots) < 2 or not rerank.readable(query) or not self.reranker.ready():
+            return rows
+        try:
+            texts = [rerank.passage(rows[i][2]["content"], query, parts.get(rows[i][2]["id"])) for i in slots]
+            fit = self.reranker.score(query, texts, RERANK_SECONDS)
+            self.rerank_error = None
+        except Exception as e:  # keep the order search gave
+            self.rerank_error = f"{type(e).__name__}: {e}"[:200]
+            return rows
+        slots = slots[:len(fit)]  # it may have run out of time
+        # The two weights were chosen on 48 LongMemEval questions and checked on 422 others (see bench/results).
+        points = {i: float(f) + 4 * math.log(max(rows[i][1], 1e-6)) + 3 * math.log(rows[i][0]) for i, f in zip(slots, fit)}
+        out = list(rows)
+        for slot, i in zip(slots, sorted(slots, key=lambda i: -points[i])):
+            out[slot] = rows[i]
+        return out
 
     def _best_window(self, text: str, q: str | None, qvec, size: int = 400) -> str:
         """The ~400-character stretch of a long part that best matches: by shared words, else by meaning."""
@@ -880,17 +909,27 @@ class MemoryStore:
         return ("… " if starts[best] else "") + x.strip() + (" …" if starts[best] + size < len(text) else "")
 
     @staticmethod
-    def _fuse(keyword: list[str], meaning: list[str], *more: tuple[str, list[str]]) -> dict[str, tuple[float, str]]:
-        """Reciprocal rank fusion: items ranked high by any list, or found by several, come first."""
-        out: dict[str, list] = {}
-        for label, ranked in (("keyword", keyword), ("meaning", meaning), *more):
-            for pos, i in enumerate(ranked):
-                e = out.setdefault(i, [0.0, []])
-                e[0] += 1 / (RRF_K + pos + 1)
-                if label not in e[1]:
-                    e[1].append(label)
-        # "related words" is only worth saying when nothing else explains the match.
-        return {i: (s, "+".join(h for h in how if h != "related words") or "related words") for i, (s, how) in out.items()}
+    def _fuse(keyword: list[list[str]], meaning: list[list[str]], related: list[str],
+              short: bool = False) -> dict[str, tuple[float, str]]:
+        """Reciprocal rank fusion: items ranked high by keywords or by meaning, or found by both, come first.
+
+        A long message is searched as a whole and in parts. Its better place counts, not the sum: otherwise long
+        messages get two votes, and push short answers down. Words that only mean the same as the question's
+        count half, and only for items its own words didn't find; in short items (facts) they count fully."""
+        def best(lists: list[list[str]]) -> dict[str, float]:
+            out: dict[str, float] = {}
+            for ranked in lists:
+                for pos, i in enumerate(ranked):
+                    out[i] = max(out.get(i, 0.0), 1 / (RRF_K + pos + 1))
+            return out
+
+        kw, vec, rel = best(keyword), best(meaning), best([related])
+        fused = {}
+        for i in [*kw, *(i for i in vec if i not in kw), *(i for i in rel if i not in kw and i not in vec)]:
+            how = "+".join(label for label, found in (("keyword", kw), ("meaning", vec)) if i in found)
+            words = kw.get(i, 0.0) + rel.get(i, 0.0) if short else kw.get(i, rel.get(i, 0.0) / 2)
+            fused[i] = (words + vec.get(i, 0.0), how or "related words")
+        return fused
 
     # ------------------------------------------------------------ browsing
 
@@ -923,7 +962,8 @@ class MemoryStore:
         qvec = self._query_vector(query) if query else None
         limit = max(1, min(limit, 50))
         hits = self._search_episodes(q, qvec, _norm(scope) if scope else None, None, include_untrusted, limit,
-                                     " AND ".join(where), args, rank_by_time=newest_first)
+                                     " AND ".join(where), args, rank_by_time=newest_first,
+                                     query=None if newest_first else query)
         with self.db:
             self._log_lookup(client_app, query or "(browse)", [h["episode_id"] for h in hits])
         for h in hits:

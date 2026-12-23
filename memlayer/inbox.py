@@ -455,7 +455,7 @@ def serve(store, port: int = 0, idle_exit: float = 1800, ready: Callable[[str], 
 def main(argv: list[str] | None = None) -> None:
     import argparse
 
-    from . import config, embed
+    from . import config, embed, rerank
     from .store import MemoryStore
 
     ap = argparse.ArgumentParser(prog="memlayer inbox", description="See, review and correct your memory in your browser.")
@@ -470,6 +470,7 @@ def main(argv: list[str] | None = None) -> None:
     except RuntimeError:
         emb = None
     st = MemoryStore(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")), embedder=emb)
+    st.reranker = rerank.from_env()
     httpd = serve(st, a.port, a.idle_minutes * 60)
     url = httpd.memlayer_url + ("&view=start" if a.start else "")  # type: ignore[attr-defined]
     print(url, flush=True)

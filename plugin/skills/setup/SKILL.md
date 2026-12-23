@@ -11,7 +11,7 @@ Install memlayer on this computer, only with the user's agreement.
    - it connects memlayer to the AI apps it finds (Claude Code, Codex, Claude Desktop, Cursor, Windsurf, VS Code)
      and to Chromium browsers, keeping a backup of each settings file;
    - memory is kept in `~/.memlayer` on this computer, encrypted when the computer has a keychain for the key;
-   - it downloads a search model of about 65 MB;
+   - it downloads two small search models, about 90 MB in all;
    - this plugin then saves their Claude Code conversations to that memory.
    To connect fewer apps, add `--apps claude-code` (or a comma-separated list) and `--no-browser` to the options.
 2. After a yes, run the command for their system with a timeout of 10 minutes.

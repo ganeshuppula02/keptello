@@ -103,6 +103,10 @@ def _size(d: Path) -> int:
 
 
 def _total_mb(model: str) -> int:
+    from . import rerank
+
+    if model == rerank.MODEL:
+        return rerank.SIZE_MB
     try:
         from fastembed import TextEmbedding
     except ImportError as e:
@@ -211,6 +215,17 @@ def fetch_in_background(model: str) -> bool:
     return True
 
 
+def fetch_ranking(say: Callable[[str], None], out=None) -> str | None:
+    """The small model that puts search results in a better order. Search works without it, so a failure is
+    never a problem worth stopping for. Returns None when it is here or not wanted, else why not."""
+    from . import rerank
+
+    if rerank.from_env() is None or ready(rerank.MODEL):
+        return None
+    say(f"Downloading the ranking model, once ({rerank.SIZE_MB} MB). It puts the best results first.")
+    return _follow(rerank.MODEL, out or sys.stderr)
+
+
 def progress_line(out=None) -> Callable[[int, int], None]:
     """Progress on one line in a terminal; nothing elsewhere."""
     out = out or sys.stderr
@@ -229,6 +244,10 @@ def fetch_with_progress(model: str, say: Callable[[str], None], out=None) -> str
         return None
     out = out or sys.stderr
     say("Downloading the search model, once. After that it works without internet. (Ctrl+C to do it later)")
+    return _follow(model, out)
+
+
+def _follow(model: str, out) -> str | None:
     try:
         fetch(model, progress_line(out))
         return None
@@ -247,8 +266,13 @@ def fetch_with_progress(model: str, say: Callable[[str], None], out=None) -> str
 def _child(model: str, target: str) -> None:
     from fastembed import TextEmbedding
 
+    from . import rerank
+
     try:
-        n = len(next(iter(TextEmbedding(model, cache_dir=target).query_embed("memlayer"))))
+        if model == rerank.MODEL:
+            n = len(list(rerank.cross_encoder(cache_dir=target).rerank("memlayer", ["memlayer"])))
+        else:
+            n = len(next(iter(TextEmbedding(model, cache_dir=target).query_embed("memlayer"))))
     except Exception as e:
         # The library reports only "could not load"; its last known reason is more use.
         sys.exit(f"{type(e).__name__}: {e}".splitlines()[0])
@@ -275,11 +299,16 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(1)
         return
     if a.again:
+        from . import rerank
+
         forget_ready(model)
+        forget_ready(rerank.MODEL)
     problem = fetch_with_progress(model, lambda t: print(t, file=sys.stderr))
     if problem:
         sys.exit(f"memlayer model: {'skipped; run it again to continue' if problem == 'skipped' else problem}")
     print(f"The search model is ready: {model}, in {folder()}")
+    if problem := fetch_ranking(lambda t: print(t, file=sys.stderr)):
+        print(f"The ranking model isn't here ({problem}). Search works without it; to try again: memlayer model")
 
 
 if __name__ == "__main__":

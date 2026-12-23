@@ -101,14 +101,34 @@ def _search_check(full: bool) -> Check:
             s = model.state(emb.model_name)["state"]
             return Check("search by meaning", None if s == "downloading" else False,
                          f"{model.describe(emb.model_name)}; keyword search until then"[:300], "" if s == "downloading" else "Run memlayer model")
+    ranking = _ranking(full)
     if not full:
-        return Check("search by meaning", True, f"{emb.name} (use --full to test it)")
+        return Check("search by meaning", True, f"{emb.name}{ranking} (use --full to test it)")
     try:
         emb.embed(["memlayer doctor"], "query")
-        return Check("search by meaning", True, f"{emb.name}: working")
+        return Check("search by meaning", True, f"{emb.name}: working{ranking}")
     except Exception as e:
         return Check("search by meaning", False, f"{emb.name}: {type(e).__name__}: {e}"[:300],
                      "Run memlayer model --again" if emb.name.startswith("local") else "Check your connection and API key")
+
+
+def _ranking(full: bool) -> str:
+    """About the model that orders results. It is an extra, so its absence is said but is not a failure."""
+    from . import model, rerank
+
+    r = rerank.from_env()
+    if r is None:
+        return ""
+    if full and not r.ready():
+        model.fetch_ranking(lambda t: print(t, file=sys.stderr))
+    if not r.ready():
+        return "; ranking model not here yet, so results come in the simpler order"
+    if full:
+        try:
+            r.score("memlayer", ["memlayer doctor"])
+        except Exception as e:
+            return f"; ranking model: {type(e).__name__}: {e}"[:200]
+    return ", with ranking model"
 
 
 def _sync_check() -> Check:

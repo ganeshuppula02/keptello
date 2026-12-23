@@ -14,7 +14,7 @@ def markdown(res: dict[str, Any]) -> str:
     out = [
         "# memlayer benchmark results",
         "",
-        f"memlayer {cfg['version']} · {cfg['date']} · search by meaning: **{cfg['embedder']}** · "
+        f"memlayer {cfg['version']} · {cfg['date']} · ranking model: **{cfg.get('ranking', 'off')}** · search by meaning: **{cfg['embedder']}** · "
         f"seed {cfg['seed']} · {cfg['personas']} synthetic users · "
         f"fact extractor for browser chats: **{cfg.get('extractor', 'ideal (no model)')}**",
         "",
