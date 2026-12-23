@@ -81,7 +81,7 @@ package version (a test checks this).
 
 **Anthropic's plugin directory** (reaches claude.ai, Cowork and Claude Code users): submit through the
 developer portal at claude.ai/directory/manage, which needs a paid Claude plan. The directory requires a
-license (a LICENSE file at the repository root counts) and uses the icon at
+license (the LICENSE file at the repository root counts) and uses the icon at
 `plugin/.claude-plugin/icon.png`; the first submission fixes the listing icon. It also runs a safety scan
 and policy review. Add `documentationUrl`, `supportUrl` and `privacyPolicyUrl` to plugin.json once those
 pages are public.
@@ -108,6 +108,8 @@ through their "add server" pages. claude-plugins.dev and similar sites pick up p
 
 ## Before the first public release
 
-- Add a license file and the matching `license` field in `pyproject.toml`.
 - Make the repository public, or host the privacy policy somewhere public.
+- Turn on private security reports, which SECURITY.md tells people to use: in the GitHub repository's settings,
+  open the security settings and enable *Private vulnerability reporting*. GitHub offers it for public
+  repositories only, so do this right after making it public.
 - Check the extension on the live ChatGPT, Claude and Gemini sites (`extension/adapters.js`).

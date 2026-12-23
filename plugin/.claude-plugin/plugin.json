@@ -6,5 +6,6 @@
   "author": { "name": "memlayer contributors" },
   "homepage": "https://github.com/ganeshuppula02/memlayer",
   "repository": "https://github.com/ganeshuppula02/memlayer",
+  "license": "Apache-2.0",
   "keywords": ["memory", "long-term memory", "mcp", "context", "recall", "privacy", "local-first"]
 }

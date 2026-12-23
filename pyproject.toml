@@ -5,6 +5,8 @@ name = "memlayer-mcp"
 version = "0.2.0"
 description = "Your own memory for every AI app: one encrypted, portable memory shared by Claude, ChatGPT, Gemini, Cursor and more, over MCP"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "memlayer contributors" }]
 keywords = ["mcp", "memory", "llm", "ai", "claude", "chatgpt", "cursor", "long-term memory"]
@@ -56,7 +58,7 @@ packages = ["memlayer"]
 "extension" = "memlayer/_extension"
 
 [tool.hatch.build.targets.sdist]
-include = ["memlayer", "extension", "plugin", ".claude-plugin", "server.json", "tests", "README.md", "PRIVACY.md", "pyproject.toml"]
+include = ["memlayer", "extension", "plugin", ".claude-plugin", "server.json", "tests", "README.md", "LICENSE", "PRIVACY.md", "SECURITY.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

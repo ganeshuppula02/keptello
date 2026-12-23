@@ -20,6 +20,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for f in sorted(src.rglob("*")):
         if f.is_file() and f.name != "manifest.json" and not f.name.startswith("."):
             z.write(f, f.relative_to(src).as_posix())
+    z.write(root / "LICENSE", "LICENSE")
     z.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
 print(out)
 sys.exit(0)

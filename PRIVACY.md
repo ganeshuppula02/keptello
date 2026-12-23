@@ -26,6 +26,8 @@ Only through features you turn on:
 - **AI apps you connect** (Claude, Cursor and others) receive the memories they ask for, under those apps'
   own privacy policies.
 
+memlayer also downloads its search model once, from Hugging Face. That sends none of your text.
+
 ## The browser extension
 
 - It runs only on chatgpt.com, chat.openai.com, claude.ai and gemini.google.com.
@@ -37,9 +39,9 @@ Only through features you turn on:
 ## Your control
 
 `memlayer` lets you search, correct and delete any memory. Deleting removes it from every table, the
-search index, the audit log and your synced devices, and leaves a receipt that holds only a hash.
+search index, the audit log, memlayer's backups and your synced devices, and leaves a receipt that holds only a hash.
 `memlayer uninstall` disconnects memlayer from your apps; deleting `~/.memlayer` removes everything.
 
 ## Contact
 
-Open an issue on the project's GitHub repository.
+Open an issue on the project's GitHub repository. For a security problem, follow [SECURITY.md](SECURITY.md) instead.

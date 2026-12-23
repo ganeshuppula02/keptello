@@ -662,3 +662,11 @@ memlayer-bench --suites none --locomo locomo10.json --longmemeval longmemeval_s.
       plus LoCoMo and LongMemEval retrieval adapters
 - [ ] Publish meaning-search and LoCoMo / LongMemEval results
 - [ ] Measure answer accuracy end to end with a model writing and grading answers
+
+## Security, privacy and licence
+
+- Found a security problem? Please report it privately: [SECURITY.md](SECURITY.md), which also says what memlayer
+  can and can't protect.
+- What is stored, and when data leaves your computer: [PRIVACY.md](PRIVACY.md).
+- Copyright 2026 memlayer contributors. Licensed under the [Apache License 2.0](LICENSE): you may use, change and
+  share it, also commercially, if you keep the licence and notices. It comes without warranty.
