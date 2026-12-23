@@ -663,21 +663,22 @@ messages on one of two synced devices and looks for any trace; and times saving 
   31 of 50 planted instructions and false facts, and 0 of 15 normal memories. The older detector caught 10 of the 50. We then
   fixed what it missed, so that set can't measure it any more. It is small, and new tricks will do better than old ones.
 
-**Tested on questions others wrote.** On 422 questions from
-[LongMemEval-S](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) (each with about 500 messages of
-history, keyword search only), how much of the messages holding the answer is in the top 5 results:
+**Tested on questions others wrote.** Questions from
+[LongMemEval-S](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned), each with about 500 messages of
+history. How much of the messages holding the answer is in the top 5 results, and how often the first result is one:
 
-| Version | In the top 5 | First result is one of them |
+| Version | Search by meaning on (48 questions) | Keyword search only (422 questions) |
 |---|---|---|
-| Before | 5% | 4% |
-| Long messages count once | 71% | 56% |
-| The same, with the ranking model | **81%** | **66%** |
+| Before | 42%, first 8% | 5%, first 4% |
+| Long messages count once | 71%, first 50% | 71%, first 56% |
+| The same, with the ranking model | **89%, first 65%** | **82%, first 67%** |
 
 Before, a long message was counted as a whole and again as a part, so long AI answers pushed short messages from the
-user down. Settings were chosen on 48 other questions. The ranking model adds 11 points (95% range 8 to 15). It
-helps most when the answer is in something the AI said (8% to 88%), and it makes questions about time slightly worse
-(78% to 75%). These are retrieval numbers: they don't say how often an AI then answers correctly. The last row was
-computed from the model's scores with the rule memlayer uses, without its time limit.
+user down. Settings were chosen on 48 other questions, with keyword search. The ranking model adds 18 points with
+search by meaning (95% range 7 to 30) and 11 without (8 to 14). It helps most when the answer is in something the AI
+said. With keyword search only, questions about time got slightly worse (78% to 76%). The model's time limit was
+lifted for the test; on the 4-core test computer it normally read all 30 matches within the limit. These are
+retrieval numbers: they don't say how often an AI then answers correctly.
 
 **Standard datasets.** For numbers comparable with other systems, download
 [LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/LongMemEval)
