@@ -13,4 +13,5 @@ Save to memlayer: $ARGUMENTS
    values at once (likes, languages). Use this project's scope for project-specific facts.
 3. If it corrects something memlayer already holds, `recall` it first and use `correct` on that fact instead.
 4. Never save passwords, keys or other secrets.
-5. Reply in one line with what was saved, and mention anything that was held for review.
+5. Reply in one line with what was saved. If a fact was held for review, say why and that they can approve it in
+   their memory inbox (`memlayer inbox`). Don't reword it to get it through.

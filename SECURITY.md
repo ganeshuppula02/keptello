@@ -23,8 +23,11 @@ Fixes go into the newest version only, so please check that the problem still ha
   key made with scrypt). The provider can still see file sizes, times and how many devices you have.
 - **Other websites.** The memory inbox answers only on this computer, and only with a one-time key. The browser
   helper talks only to memlayer's own extension.
-- **Planted text.** Facts from web pages and tools never count as yours. They wait for your review, and text that
-  looks like instructions is marked as untrusted.
+- **Planted text.** Facts from web pages and tools never count as yours. They wait for your review. An AI app that was
+  tricked may claim that *you* said something, so whatever it claims, a fact it writes also waits when it has a link,
+  a risky command, payment details or hidden characters in it, reads like an order to an AI, or changes your contact
+  details. An AI app can't approve such a fact. Doubtful text that is read back is marked untrusted, with a warning
+  not to follow it, and is left out of the summary apps get at the start of a chat.
 - **Secrets in chats.** Known kinds of passwords, keys and card numbers are removed before saving.
 - **Leftovers after deleting.** Deleting also cleans the search index, logs and backups, and is passed on to your
   synced devices the next time they sync.
@@ -35,8 +38,9 @@ Fixes go into the newest version only, so please check that the problem still ha
   read, including an unlocked keychain.
 - **The AI apps you connect.** They receive the memories they look up, and their makers handle that text under
   their own rules.
-- **Every secret and every trick.** Finding secrets and planted instructions works by patterns, and some will get
-  through. Don't rely on it as the only guard.
+- **Every secret and every trick.** Finding secrets and planted instructions works by patterns, mostly English ones,
+  and some will get through. A false fact that looks ordinary ("lives in Goa") can't be told from a true one: its card
+  shows where it came from, and one click undoes it. Don't rely on it as the only guard.
 - **Copies you make yourself**: exports are not encrypted, and memlayer can't delete from exports or from backup
   copies you moved elsewhere.
 - **Memory that isn't encrypted.** Encryption is a choice in `memlayer setup`. Without it, use your system's

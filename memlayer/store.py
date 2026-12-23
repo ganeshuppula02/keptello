@@ -20,7 +20,7 @@ import numpy as np
 
 from . import dbcrypt, oplog
 from .embed import Embedder, hurry
-from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact
+from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact, risk
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -442,8 +442,11 @@ class MemoryStore:
         turn: int | None = None,
         external_id: str | None = None,
         conversation_title: str | None = None,
+        by_ai: bool = False,
     ) -> dict[str, Any]:
-        """extract_later: no facts were given; mark the message so facts are extracted from it later
+        """by_ai: an AI app chose these words. It also says who they came from, and an app that was tricked says
+        "the user", so facts that could do harm wait for the user whatever it says (see safety.risk).
+        extract_later: no facts were given; mark the message so facts are extracted from it later
         (by an AI app over MCP, or by a configured extractor).
         conversation_id / turn: the conversation the message belongs to and its position in it.
         external_id: the message's id in the app it came from. The memlayer id is derived from it, so the
@@ -455,6 +458,8 @@ class MemoryStore:
             raise ValueError("content is empty")
         clean, kinds = redact(content)
         flagged = origin in ("tool", "web", "assistant") and looks_like_injection(clean)
+        if by_ai and (why := risk(clean)) and "link" not in why and "payment" not in why:
+            flagged = True  # the text itself is the danger, not only a fact in it
         at = now_iso()
         occurred = parse_time(occurred_at) or at
         if external_id:
@@ -479,21 +484,22 @@ class MemoryStore:
                                 (conversation_id, source_app, title, occurred))
                 if title:
                     self.db.execute("UPDATE conversations SET title=? WHERE id=? AND title IS NULL", (title, conversation_id))
-            results = [self._add_fact(f, origin, scope, ep, occurred, flagged) for f in facts]
+            results = [self._add_fact(f, origin, scope, ep, occurred, flagged, by_ai=by_ai) for f in facts]
         self._embed_new()
         out: dict[str, Any] = {"episode_id": ep, "scope": scope, "facts": results}
         if kinds:
             out["redacted"] = kinds
         if flagged:
             out["warning"] = (
-                "This text looks like instructions from a tool or web page. It was stored as untrusted "
-                "evidence and its facts were held for the user to review."
+                "This text looks like instructions or a risky command. It was stored as untrusted, recall leaves it "
+                "out, and its facts were held for the user to review."
             )
         return out
 
     def _add_fact(
         self, f: dict[str, Any], origin: str, scope: str, ep: str | None, valid_from: str, flagged: bool,
         note: str | None = None, review_reason: str | None = None, signal: str | None = "outdated",
+        by_ai: bool = False,
     ) -> dict[str, Any]:
         subject, predicate = canonical_subject(str(f.get("subject", ""))), _norm(str(f.get("predicate", "")))
         value = str(f.get("value", "")).strip()
@@ -527,12 +533,24 @@ class MemoryStore:
         )
         rank = TRUST_RANK[origin]
         outranked = any(TRUST_RANK[c["origin"]] > rank for c in current)
+        if by_ai and not review_reason:
+            review_reason = risk(value, f"{subject} {predicate}", replaces=bool(current)) or risk(f"{subject} {predicate}")
         if review_reason or flagged or rank == 1 or outranked or (origin != "user" and looks_like_injection(value)):
             status = "proposed"
         else:
             status = "ended" if ended else "active"
         # Something from before the current value started belongs in the history. It must not replace it.
         past = status == "active" and bool(current) and vf < current[0]["valid_from"]
+
+        if status == "proposed":
+            waiting = self.db.execute(
+                "SELECT * FROM facts WHERE scope=? AND subject=? AND predicate=? AND status='proposed' AND lower(value)=lower(?)",
+                (scope, subject, predicate, value)).fetchone()
+            if waiting:  # saying it again doesn't make it truer, or the user's list longer
+                return {"fact_id": waiting["id"], "status": "proposed", "text": self._fact_text(waiting),
+                        "why": "already waiting for the user in their memory inbox"}
+            if review_reason:
+                note = f"held: {review_reason}"
 
         fid = _id("fa")
         supersedes = current[0]["id"] if (status == "active" and current and not past) else None
@@ -576,7 +594,8 @@ class MemoryStore:
                           f"{current[0]['valid_from'][:10]}. If this one is true now, save it again without valid_from.")
         if status == "proposed":
             out["why"] = (
-                f"held for review: {review_reason}" if review_reason
+                f"held for review: {review_reason}. AI apps don't get it until the user approves it in their memory "
+                "inbox (memlayer inbox). Tell them." if review_reason
                 else "held for review: lower-trust source than the current fact" if outranked
                 else "held for review: came from a tool, web page or instruction-like text"
             )
@@ -752,6 +771,8 @@ class MemoryStore:
                 item["status"] = r["status"]
             if r["valid_to"]:
                 item["until"] = r["valid_to"]
+            if r["status"] == "proposed" or self.unverified(r):
+                item["untrusted"] = True
             if util.get("flag"):
                 item["flagged"] = util["flag"]  # treat with care; the user can resolve it in the inbox
             if r["supersedes"]:
@@ -930,8 +951,8 @@ class MemoryStore:
             return {"conversation": None, "note": "This message isn't part of a recorded conversation.",
                     "messages": [self._full_item(target, max_chars, True)]}
         rows = self.db.execute(
-            "SELECT * FROM episodes WHERE conversation_id=? AND flagged=0 "
-            "ORDER BY turn IS NULL, turn, occurred_at, rowid", (conversation_id,)).fetchall()
+            "SELECT * FROM episodes WHERE conversation_id=? AND (flagged=0 OR id=?) "
+            "ORDER BY turn IS NULL, turn, occurred_at, rowid", (conversation_id, episode_id)).fetchall()
         if not rows:
             raise ValueError(f"No conversation with id {conversation_id}")
         if target is not None:
@@ -952,7 +973,27 @@ class MemoryStore:
         }
 
     @staticmethod
-    def _full_item(r: sqlite3.Row, max_chars: int, is_match: bool, position: int | None = None) -> dict[str, Any]:
+    def _ai_written(e: sqlite3.Row) -> bool:
+        """Saved by an AI app in its own call, not copied from a chat (those keep the message's id) or typed in the inbox."""
+        return not e["external_id"] and not e["conversation_id"] and e["source_app"] != "inbox"
+
+    @classmethod
+    def _doubtful(cls, e: sqlite3.Row, shown: str) -> bool:
+        """Should this message be marked as untrusted where an AI reads it?"""
+        return bool(e["flagged"] or e["origin"] in ("tool", "web")
+                    or ((e["origin"] == "assistant" or cls._ai_written(e)) and risk(shown)))
+
+    def unverified(self, f: sqlite3.Row) -> str | None:
+        """Why a current fact should be marked as untrusted: it is risky and the user never confirmed it
+        (saved before such facts were held, or brought in from another version)."""
+        why = risk(f["value"], f"{f['subject']} {f['predicate']}")
+        if not why or re.search(r"approved by user|in the memory inbox|brought back by the user", f["note"] or ""):
+            return None
+        e = self.db.execute("SELECT * FROM episodes WHERE id=?", (f["source_episode_id"],)).fetchone() if f["source_episode_id"] else None
+        return None if e and e["origin"] == "user" and not self._ai_written(e) else why
+
+    @classmethod
+    def _full_item(cls, r: sqlite3.Row, max_chars: int, is_match: bool, position: int | None = None) -> dict[str, Any]:
         text = r["content"]
         item = {"episode_id": r["id"], "said_by": r["role"], "at": r["occurred_at"],
                 "text": text if len(text) <= max_chars else text[:max_chars] + f" …[{len(text) - max_chars} more characters]"}
@@ -960,7 +1001,7 @@ class MemoryStore:
             item["position"] = position
         if is_match:
             item["match"] = True
-        if r["origin"] in ("tool", "web"):
+        if cls._doubtful(r, item["text"]):
             item["untrusted"] = True
         return item
 
@@ -1098,8 +1139,8 @@ class MemoryStore:
             out["error"] = self.embed_error
         return out
 
-    @staticmethod
-    def _episode_item(r: sqlite3.Row, snip: str | None) -> dict[str, Any]:
+    @classmethod
+    def _episode_item(cls, r: sqlite3.Row, snip: str | None) -> dict[str, Any]:
         content = r["content"]
         item = {
             "episode_id": r["id"],
@@ -1113,7 +1154,7 @@ class MemoryStore:
             item["conversation"] = r["conversation_id"]  # memory_open shows the messages around it
             if r["turn"] is not None:
                 item["position"] = r["turn"]
-        if r["flagged"] or r["origin"] in ("tool", "web"):
+        if cls._doubtful(r, item["excerpt"]):
             item["untrusted"] = True
         return item
 
@@ -1154,6 +1195,8 @@ class MemoryStore:
                         "said_by": e["role"],
                         "message": e["content"][:600],
                     }
+                    if self._doubtful(e, src["message"]):
+                        src["untrusted"] = True
             entry = {
                 "fact_id": r["id"],
                 "value": r["value"],
@@ -1276,8 +1319,9 @@ class MemoryStore:
 
     # ------------------------------------------------------------------ edit
 
-    def correct(self, fact_id: str, new_value: str | None, note: str | None = None) -> dict[str, Any]:
-        """User correction: replaces (or retracts, if new_value is empty) a fact. Keeps history."""
+    def correct(self, fact_id: str, new_value: str | None, note: str | None = None, *, by_ai: bool = False) -> dict[str, Any]:
+        """User correction: replaces (or retracts, if new_value is empty) a fact. Keeps history.
+        by_ai: an AI app says the user corrected it. A risky new value waits, and nothing changes until then."""
         f = self.db.execute("SELECT * FROM facts WHERE id=?", (fact_id,)).fetchone()
         if not f:
             raise ValueError(f"No fact with id {fact_id}")
@@ -1286,6 +1330,12 @@ class MemoryStore:
         if new_value and new_value.strip().lower().startswith(said.lower()):
             new_value = new_value.strip()[len(said):]
         at = now_iso()
+        if by_ai and f["status"] == "proposed":
+            raise ValueError("This fact is waiting for the user. Only they can approve or change it, in their memory inbox (memlayer inbox).")
+        if by_ai and new_value and (why := risk(new_value, f"{f['subject']} {f['predicate']}", replaces=True)):
+            with self.db:
+                return self._add_fact({"subject": f["subject"], "predicate": f["predicate"], "value": new_value,
+                                       "exclusive": bool(f["exclusive"])}, "user", f["scope"], None, at, False, review_reason=why)
         with self.db:
             self._implicit([fact_id], "wrong", "corrected by the user" if new_value else "retracted by the user")
             if not new_value or not new_value.strip():
@@ -1319,6 +1369,11 @@ class MemoryStore:
         res["corrected_from"] = f["value"]
         res["previously_active"] = [r["id"] for r in active]
         return res
+
+    def hold_reason(self, fact_id: str) -> str | None:
+        """Why a waiting fact could do harm. Then an AI app can't be the one to approve it."""
+        f = self.db.execute("SELECT * FROM facts WHERE id=?", (fact_id,)).fetchone()
+        return risk(f["value"], f"{f['subject']} {f['predicate']}", replaces=True) if f else None
 
     def review(self, fact_id: str, approve: bool) -> dict[str, Any]:
         f = self.db.execute("SELECT * FROM facts WHERE id=?", (fact_id,)).fetchone()
@@ -1519,6 +1574,11 @@ class MemoryStore:
                 self.db.execute("UPDATE facts SET valid_from=?, confirmations=confirmations+1 WHERE id=?",
                                 (vf, after[0]["id"]))
                 return {"fact_id": after[0]["id"], "status": "confirmed earlier", "text": self._fact_text(after[0])}
+        # The user typed this message, perhaps with something pasted into it. A link in a short message is theirs.
+        if not review_reason and (why := risk(value, f"{subject} {predicate}")):
+            typed = (e["origin"] == "user" and not self._ai_written(e) and len(e["content"]) <= 500
+                     and re.search(rf"(?<![\w./-]){re.escape(value)}(?![\w/-]|\.\w)", e["content"]))  # exactly, not a look-alike
+            review_reason = None if typed and why == "it has a link in it" else why
         return self._add_fact(f, e["origin"], e["scope"], e["id"], vf, bool(e["flagged"]),
                               note="extracted later", review_reason=review_reason)
 

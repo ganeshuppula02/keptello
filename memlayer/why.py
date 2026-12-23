@@ -101,7 +101,8 @@ def why(st: MemoryStore, f: sqlite3.Row) -> dict[str, Any]:
         end = {"retracted": f"It was marked as no longer true{ended}.", "undone": f"You undid it{ended}.",
                "ended": f"It was true until {day(f['valid_to'])}." if f["valid_to"] else None,
                "merged": "It said the same as another fact, so the two were combined.",
-               "proposed": "It is waiting for your OK, so AI apps don't use it yet.",
+               "proposed": "It is waiting for your OK, so AI apps don't use it yet"
+                           + (f": {note.removeprefix('held: ')}." if note.startswith("held: ") else "."),
                "expired": f"Nobody approved it, so it was dropped{ended}."}.get(f["status"])
         if end:
             lines.append(end)

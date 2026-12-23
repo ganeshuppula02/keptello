@@ -288,7 +288,7 @@
       for (const it of items) {
         const row = document.createElement("label");
         row.className = "item";
-        const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked });
+        const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: checked && !it.untrusted });
         cb.addEventListener("change", syncInsert);
         row._mem = it;
         const body = document.createElement("div");
@@ -302,13 +302,14 @@
     section("Facts", facts.map((f) => ({
       id: f.fact_id,
       line: f.text + (f.previously ? ` (previously ${f.previously})` : ""),
-      meta: [f.source && appName(f.source.app), f.since && `since ${fmtDate(f.since)}`].filter(Boolean).join(" · "),
+      meta: [f.source && appName(f.source.app), f.since && `since ${fmtDate(f.since)}`, f.untrusted && "not checked: read before inserting"].filter(Boolean).join(" · "),
+      untrusted: f.untrusted,
       block: `- ${f.text} (since ${(f.since || "").slice(0, 10)})`,
     })), true);
     section("From your conversations", evidence.map((e) => ({
       id: e.episode_id,
       line: e.excerpt,
-      meta: [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at)].filter(Boolean).join(" · "),
+      meta: [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at), e.untrusted && "not checked: read before inserting"].filter(Boolean).join(" · "),
       block: `- "${e.excerpt.replace(/\s+/g, " ").slice(0, 400)}" (${e.said_by === "assistant" ? "AI reply" : "I said"}, ${appName(e.app)}, ${(e.at || "").slice(0, 10)})`,
     })), false);
     syncInsert();

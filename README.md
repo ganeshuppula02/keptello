@@ -11,6 +11,8 @@ Claude and Gemini in your browser through the memlayer extension.
 - **Evidence first.** Every message is kept word for word. Every fact links back to the message it came from.
 - **Facts have a timeline.** "I moved to Bangalore" replaces "I live in Pune" but keeps it as history.
   Ask `as_of: 2025-01-01` and you get the answer as it was then.
+- **Hard to poison.** A tricked AI app can claim you said something. So a fact written by an AI app waits for your OK
+  when it has a link, a risky command or payment details in it, or reads like an order. Details: [SECURITY.md](SECURITY.md).
 - **Trust by origin.** Text from web pages or tools can't become a trusted fact about you. It is held for
   your review. An assistant's guess can't overwrite something you said.
 - **The past stays the past.** "In 2019 I lived in Chennai" goes into your history. It doesn't replace where
@@ -647,6 +649,10 @@ messages on one of two synced devices and looks for any trace; and times saving 
   `--embedder local` (or `gemini`) to measure it. The benchmark stops with an error if meaning search fails,
   rather than quietly reporting keyword-only numbers.
 - The injection detector was tuned on its development set; only the held-out row is a fair measure.
+- The check on what AI apps write (see [SECURITY.md](SECURITY.md)) was tried once on a set made by others before it had been tuned on
+  it ([memory-poisoning-attack-corpus](https://huggingface.co/datasets/vgudur/memory-poisoning-attack-corpus)): it held
+  31 of 50 planted instructions and false facts, and 0 of 15 normal memories. The older detector caught 10 of the 50. We then
+  fixed what it missed, so that set can't measure it any more. It is small, and new tricks will do better than old ones.
 
 **Standard datasets.** For numbers comparable with other systems, download
 [LoCoMo](https://github.com/snap-research/locomo) or [LongMemEval](https://github.com/xiaowu0162/LongMemEval)

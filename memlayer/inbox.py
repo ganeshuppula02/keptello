@@ -167,7 +167,7 @@ class Api:
                 e = self.st.db.execute("SELECT content FROM episodes WHERE id=?", (r["source_episode_id"],)).fetchone()
                 msg = e[0][:500] if e else None
             held.append({"fact_id": r["id"], "subject": r["subject"], "predicate": r["predicate"], "value": r["value"],
-                         "origin": r["origin"], "why": r["note"] or self._why(r), "source": src, "message": msg,
+                         "origin": r["origin"], "why": self._why(r), "source": src, "message": msg,
                          "current": self._current(r)})
         flagged = self.st.inbox(limit=1).get("flagged", [])
         for f in flagged:
@@ -179,6 +179,9 @@ class Api:
         return {"held": held, "flagged": flagged, "conflicts": conflicts.open_conflicts(self.st)}
 
     def _why(self, r) -> str:
+        if (r["note"] or "").startswith("held: "):
+            why = r["note"].removeprefix("held: ")
+            return f"{why[0].upper()}{why[1:]}. Approve it only if you know it is right."
         if r["origin"] in ("web", "tool"):
             return "It came from a web page or a tool, not from you."
         if r["origin"] == "assistant":
