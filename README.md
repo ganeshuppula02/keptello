@@ -168,8 +168,10 @@ Opens a page in your browser (also from the extension's popup: *Open memory inbo
 - **Start here**: bring in chats and see what memlayer learned (above).
 - **Review**: facts held because they came from a web page, a tool or an AI's guess (approve or reject),
   and facts flagged as wrong or out of date (still true, correct, or no longer true).
-- **Facts**: search everything memlayer knows; open a fact to see every value it has had, when, and the
-  message each came from.
+- **Facts**: search everything memlayer knows. Open a fact to see **why memlayer thinks so**: who said it, where
+  and when, what it replaced, and how often your AI apps used it. It says so when a fact came from an AI or a
+  web page, or isn't in the message word for word. One click goes back to the earlier value or brings back a fact
+  you marked as no longer true, and an undo can itself be undone. Synced devices follow.
 - **Conversations**: search your saved chats from every app and read them in order.
 - **Activity**: which app looked up what, and a list of deletions.
 - **Add a memory** in your own words.
@@ -258,7 +260,7 @@ six tools and keeps them short: about 1,400 tokens in each chat, down from about
 | `recall` | Current facts with sources, and the original messages, within a token budget. Supports `as_of` and `scope`. With no question: a short summary, for the start of a session |
 | `remember` | Save the original text plus the facts in it (subject / predicate / value). Also saves the facts found in waiting messages |
 | `memory_search` | Search past messages, filtered by app, who said it, dates or conversation. `waiting` lists messages not yet read for facts |
-| `memory_open` | Read a conversation around a message, or a fact's full history with the message behind each value |
+| `memory_open` | Read a conversation around a message, or why memlayer believes a fact, with its full history and the message behind each value |
 | `correct` | Fix a wrong fact, or mark it no longer true; history is kept. If the AI only suspects a mistake or a conflict, it flags it for you instead |
 | `forget` | Preview, then permanently delete by id or query; returns a receipt |
 

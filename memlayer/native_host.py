@@ -149,6 +149,11 @@ class Handler:
             raise RuntimeError("the memory inbox didn't start")
         return {"url": url}
 
+    def m_why(self, p: dict[str, Any]) -> dict[str, Any]:
+        from . import why
+
+        return why.card(self.store(), _str(p, "fact_id", "", 40) or "")
+
     def m_feedback(self, p: dict[str, Any]) -> dict[str, Any]:
         items = p.get("items")
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):

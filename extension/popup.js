@@ -77,19 +77,40 @@ async function search(q) {
   }
   const { facts = [], evidence = [] } = r.result;
   const rows = [
-    ...facts.map((f) => [f.text, [f.source && appName(f.source.app), f.since && `since ${fmtDate(f.since)}`].filter(Boolean).join(" · ")]),
+    ...facts.map((f) => [f.text, [f.source && appName(f.source.app), f.since && `since ${fmtDate(f.since)}`].filter(Boolean).join(" · "), f.fact_id]),
     ...evidence.map((e) => [e.excerpt, [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at)].filter(Boolean).join(" · ")]),
   ];
   if (!rows.length) {
     box.append(Object.assign(document.createElement("div"), { className: "none", textContent: "Nothing matches yet." }));
     return;
   }
-  for (const [t, m] of rows) {
+  for (const [t, m, factId] of rows) {
     const d = Object.assign(document.createElement("div"), { className: "res" });
     d.append(Object.assign(document.createElement("div"), { className: "t", textContent: t }),
              Object.assign(document.createElement("div"), { className: "m", textContent: m }));
+    if (factId) d.append(...whyButton(factId, t));
     box.append(d);
   }
+}
+
+// "Why?" under a fact: where it came from and what it replaced.
+function whyButton(factId, text) {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "why", textContent: "Why?" });
+  const more = Object.assign(document.createElement("div"), { className: "whybox", hidden: true });
+  b.setAttribute("aria-expanded", "false");
+  b.setAttribute("aria-label", `Why? ${text}`);
+  b.addEventListener("click", async () => {
+    if (!more.childNodes.length) {
+      const r = await ask("why", { fact_id: factId });
+      const lines = r.ok ? r.result.why : [r.error];
+      if (!more.childNodes.length) more.append(...lines.map((l) => Object.assign(document.createElement("p"), { textContent: l })),
+        ...(r.ok && r.result.quote ? [Object.assign(document.createElement("blockquote"), { textContent: r.result.quote })] : []));
+      if (!r.ok) { more.hidden = false; setTimeout(() => more.replaceChildren(), 4000); return; }
+    }
+    more.hidden = !more.hidden;
+    b.setAttribute("aria-expanded", String(!more.hidden));
+  });
+  return [b, more];
 }
 
 let timer;

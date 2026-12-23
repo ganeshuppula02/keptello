@@ -92,6 +92,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.waitForFunction(() => document.querySelector('.timeline li.active .fact')?.textContent.startsWith('Lisbon, Portugal'));
   ok('correcting a fact keeps the old value in its history');
 
+  assert.match(await page.locator('.whycard').textContent(), /It was corrected on .*, from “Lisbon”/);
+  await page.getByRole('button', { name: 'Go back to “Lisbon”' }).click();
+  await page.waitForFunction(() => document.querySelector('.timeline li.active .fact')?.textContent.startsWith('Lisbon current'));
+  const card = await page.locator('.whycard').textContent();
+  assert.match(card, /You said it in Claude on .*, in “Lisbon flat hunt”/);
+  assert.match(card, /It replaced “Porto”/);
+  assert.match(card, /We relocated to Lisbon last week/);
+  await page.waitForTimeout(3000);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'inbox-why.png'), fullPage: true });
+  await page.locator('.timeline li', { hasText: 'undone' }).getByRole('button', { name: /Why/ }).click();
+  await page.getByRole('button', { name: 'Bring back “Lisbon, Portugal”' }).click();
+  await page.waitForFunction(() => document.querySelector('.timeline li.active .fact')?.textContent.startsWith('Lisbon, Portugal'));
+  await page.getByRole('button', { name: 'No longer true' }).click();
+  await page.getByRole('button', { name: 'Bring back “Lisbon, Portugal”' }).click();
+  await page.waitForFunction(() => document.querySelector('.timeline li.active .fact')?.textContent.startsWith('Lisbon, Portugal'));
+  ok('the card says why, and a change can be undone and redone');
+
   await page.locator('.timeline li').last().getByRole('button', { name: 'Open the conversation' }).click();
   await page.waitForSelector('text=Moving to Lisbon');
   assert.equal(await page.locator('.msg').count(), 2);

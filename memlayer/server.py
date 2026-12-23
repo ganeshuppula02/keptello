@@ -266,7 +266,7 @@ def memory_open(
     start: int | None = None,
 ) -> dict[str, Any]:
     """Read the conversation around one message (episode_id), or a conversation from position start. Given a
-    fact_id as episode_id: every value that fact has had, when, and the message behind each."""
+    fact_id as episode_id: why memlayer believes it, every value it has had, and the message behind each."""
     if not episode_id and not conversation_id:
         raise ValueError("Give an episode_id or a conversation_id")
     if episode_id and episode_id.startswith("fa_"):

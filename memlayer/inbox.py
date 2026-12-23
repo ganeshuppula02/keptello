@@ -196,7 +196,9 @@ class Api:
                                   offset=int(q.get("offset", 0)))
 
     def fact(self, q):
-        out = self.st.explain(q["id"])
+        from . import why
+
+        out = {**self.st.explain(q["id"]), "card": why.card(self.st, q["id"])}
         out["usefulness"] = {k: v for k, v in self.st.utility(q["id"]).items() if k != "factor"}
         return out
 
@@ -236,6 +238,11 @@ class Api:
 
     def correct(self, b):
         return self.st.correct(b["fact_id"], b.get("value") or None, b.get("note") or "corrected in the memory inbox")
+
+    def undo(self, b):
+        from . import why
+
+        return why.undo(self.st, b["fact_id"])
 
     def confirm(self, b):
         return self.st.feedback([{"id": b["fact_id"], "verdict": "helpful", "note": "confirmed in the memory inbox"}],
@@ -287,7 +294,7 @@ class Api:
     GET: dict[str, str] = {"start": "start", "job": "job_status", "overview": "overview", "review": "review", "facts": "facts", "fact": "fact",
                            "messages": "messages", "conversation": "conversation", "activity": "activity",
                            "backups": "backups"}
-    POST: dict[str, str] = {"approve": "approve", "correct": "correct", "confirm": "confirm", "forget": "forget",
+    POST: dict[str, str] = {"approve": "approve", "correct": "correct", "undo": "undo", "confirm": "confirm", "forget": "forget",
                             "remember": "remember", "resolve": "resolve", "backup": "backup", "restore": "restore",
                             "guess": "guess", "about": "about", "ask": "ask", "import-history": "import_history"}
 

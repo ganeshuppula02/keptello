@@ -180,6 +180,9 @@ const handlers = {
   async search(msg) {
     return call("recall", { query: msg.query, site: "popup", limit: 12, max_tokens: 3000 });
   },
+  async why(msg) {
+    return call("why", { fact_id: msg.fact_id });
+  },
   async status() {
     try {
       const st = await call("status", {}, 20000);

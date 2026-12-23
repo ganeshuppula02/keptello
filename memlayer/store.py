@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS facts(
   exclusive INTEGER NOT NULL DEFAULT 1,
   scope TEXT NOT NULL,
   origin TEXT NOT NULL,
-  status TEXT NOT NULL,          -- active | superseded | retracted | proposed | merged | expired
+  status TEXT NOT NULL,          -- active | superseded | ended | retracted | undone | proposed | merged | expired
   valid_from TEXT NOT NULL,
   valid_to TEXT,
   recorded_at TEXT NOT NULL,
@@ -1167,7 +1167,10 @@ class MemoryStore:
             if r["note"]:
                 entry["note"] = r["note"]
             timeline.append(entry)
-        return {"subject": f["subject"], "predicate": f["predicate"], "scope": f["scope"], "timeline": timeline}
+        from .why import why
+
+        return {"subject": f["subject"], "predicate": f["predicate"], "scope": f["scope"], "why": why(self, f)["why"],
+                "timeline": timeline}
 
     def inbox(self, *, since: str | None = None, status: str | None = None, limit: int = 30) -> dict[str, Any]:
         sql, args = "SELECT * FROM facts WHERE 1=1", []
@@ -1210,7 +1213,7 @@ class MemoryStore:
                    subject: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
         """Facts for browsing. status: current | history | held | all."""
         where, args = [], []
-        statuses = {"current": ["active"], "history": ["superseded", "ended", "retracted", "merged", "expired"],
+        statuses = {"current": ["active"], "history": ["superseded", "ended", "retracted", "merged", "expired", "undone"],
                     "held": ["proposed"], "all": None}[status]
         if statuses:
             where.append(f"f.status IN ({','.join('?' * len(statuses))})")
@@ -1308,6 +1311,8 @@ class MemoryStore:
                 note=note or "corrected by user",
                 signal=None,  # already counted as "wrong" above
             )
+            if f["status"] == "active" and not f["exclusive"] and res.get("status") == "active":
+                self.db.execute("UPDATE facts SET superseded_by=? WHERE id=?", (res["fact_id"], fact_id))
             if f["status"] == "proposed":
                 self.db.execute("UPDATE facts SET status='retracted', valid_to=? WHERE id=?", (at, fact_id))
         self._embed_new()

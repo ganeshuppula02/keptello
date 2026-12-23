@@ -69,6 +69,10 @@ textarea { padding: 10px 12px; min-height: 90px; width: 100%; resize: vertical; 
 .chip.err { background: transparent; color: var(--err); border: 1px solid var(--err); }
 .chip.ok { color: var(--ok); }
 .empty { color: var(--mute); padding: 26px 4px; }
+.whycard { background: var(--panel); margin: 14px 0 22px; }
+.whycard h2 { margin: 0 0 8px; font-size: 16px; }
+.whycard ul { margin: 0; padding-left: 18px; } .whycard li { margin: 4px 0; overflow-wrap: anywhere; }
+.whycard .meta { margin-top: 10px; }
 .timeline { list-style: none; margin: 0; padding: 0; }
 .timeline li { position: relative; padding: 0 0 16px 22px; border-left: 2px solid var(--line); margin-left: 6px; }
 .timeline li::before { content: ""; position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%;
@@ -158,7 +162,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
   };
   const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "claude-code": "Claude Code",
     "chatgpt-memory": "ChatGPT saved memory", "cursor": "Cursor", "claude-desktop": "Claude Desktop", "inbox": "you, here",
-    "windsurf": "Windsurf", "vscode": "VS Code", "unknown": "an app that didn't give its name" };
+    "windsurf": "Windsurf", "vscode": "VS Code", "codex": "Codex", "unknown": "an app that didn't give its name" };
   const appName = (a) => APPS[a] || a || "unknown app";
   const day = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   const toast = (t) => { const x = $("toast"); x.textContent = t; x.classList.add("show"); setTimeout(() => x.classList.remove("show"), 2600); };
@@ -264,29 +268,34 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
       let t; search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
       status.addEventListener("change", load);
       show(el("h1", { text: "Facts" }),
-        el("p", { class: "lede", text: "What memlayer knows, with where each fact came from. Open a fact to see how it changed over time." }),
+        el("p", { class: "lede", text: "What memlayer knows, with where each fact came from. Open a fact to see why memlayer thinks so, how it changed, and to undo a change." }),
         el("div", { class: "toolbar" }, search, status), list);
       await load();
     },
     async fact({ id }) {
       const d = await api("fact?" + qs({ id }));
       const cur = d.timeline.find((x) => x.status === "active") || d.timeline[d.timeline.length - 1];
+      const shown = d.timeline.find((x) => x.fact_id === id) || cur;
+      const past = shown.status !== "active" && cur.status === "active";
       show(
         el("button", { class: "back", onclick: () => go("facts") }, "← Facts"),
         el("h1", {}, `${d.subject} · ${d.predicate}`),
         el("p", { class: "lede" }, `Memory space: ${d.scope}.`,
           d.usefulness.helpful ? ` Helped ${d.usefulness.helpful} time${d.usefulness.helpful > 1 ? "s" : ""}.` : "",
           d.usefulness.flag ? ` Flagged ${d.usefulness.flag}.` : ""),
+        whyCard(d.card, past ? el("button", { class: "btn", onclick: () => go("fact", { id: cur.fact_id }) }, "See the current value") : null),
         el("div", { class: "actions" },
-          cur && cur.status === "active" ? el("button", { class: "btn primary", onclick: () => correctDialog(cur.fact_id, cur.value) }, "Correct") : null,
-          cur && cur.status === "active" ? el("button", { class: "btn", onclick: async () => { await api("correct", { fact_id: cur.fact_id, value: null }); toast("Marked as no longer true"); go("fact", { id }); } }, "No longer true") : null,
+          !past && cur.status === "active" ? el("button", { class: "btn primary", onclick: () => correctDialog(cur.fact_id, cur.value) }, "Correct…") : null,
+          !past && cur.status === "active" ? el("button", { class: "btn", onclick: (e) => act(e, () => api("correct", { fact_id: cur.fact_id, value: null }), "Marked as no longer true") }, "No longer true") : null,
           el("button", { class: "btn danger", onclick: () => forgetDialog(d.timeline.map((x) => x.fact_id), "every value of this fact") }, "Delete…")),
         el("h2", { text: "History" }),
         el("ul", { class: "timeline" }, ...[...d.timeline].reverse().map((x) => el("li", { class: x.status === "active" ? "active" : "" },
           el("div", { class: "fact" }, x.value, " ", el("span", { class: "chip" + (x.status === "active" ? " ok" : "") }, label(x.status))),
-          el("div", { class: "meta" }, `${day(x.from)}${x.until ? " to " + day(x.until) : " to now"} · ${x.source ? "said in " + appName(x.source.app) : "added directly"}${x.note ? " · " + x.note : ""}`),
-          x.source ? el("div", { class: "quote", text: x.source.message }) : null,
-          x.source ? el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => go("conversation", { episode_id: x.source.episode_id }) }, "Open the conversation")) : null))),
+          el("div", { class: "meta" }, `${day(x.from)}${x.until ? " to " + day(x.until) : " to now"} · ${x.source ? "said in " + appName(x.source.app) : "added directly"}${x.note && x.note !== "undone; " ? " · " + x.note.replace(/^undone; /, "") : ""}`),
+          x.source && x.fact_id !== shown.fact_id ? el("div", { class: "quote", text: x.source.message }) : null,
+          x.fact_id !== shown.fact_id ? el("div", { class: "actions" },
+            x.source ? el("button", { class: "btn", onclick: () => go("conversation", { episode_id: x.source.episode_id }) }, "Open the conversation") : null,
+            el("button", { class: "btn", "aria-label": `Why ${x.value}?`, onclick: () => go("fact", { id: x.fact_id }) }, "Why?")) : null))),
       );
     },
     async messages(state = {}) {
@@ -409,7 +418,8 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
   }
   function askResult(r) {
     const items = [
-      ...r.facts.map((f) => el("div", { class: "card" }, el("div", { class: "fact", text: f.text }), el("div", { class: "meta", text: `Fact, since ${day(f.since)}${f.match === "weak" ? " · weak match" : ""}` }))),
+      ...r.facts.map((f) => el("div", { class: "card" }, el("div", { class: "fact", text: f.text }), el("div", { class: "meta", text: `Fact, since ${day(f.since)}${f.match === "weak" ? " · weak match" : ""}` }),
+        el("div", { class: "actions" }, el("button", { class: "btn", "aria-label": `Why? ${f.text}`, onclick: () => go("fact", { id: f.fact_id }) }, "Why?")))),
       ...r.evidence.map((e) => el("div", { class: "card" }, el("div", { text: e.excerpt }), el("div", { class: "meta", text: `${e.said_by === "user" ? "You" : "AI reply"}, ${appName(e.source_app || e.app)}, ${day(e.at)}${e.match === "weak" ? " · weak match" : ""}` }),
         el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => go("conversation", { episode_id: e.episode_id }) }, "Open the conversation"))))];
     const note = !items.length ? "Nothing stored about this." : r.facts.concat(r.evidence).every((x) => x.match === "weak") ? "I'm not sure about these: they may be about something else." : null;
@@ -481,7 +491,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
 
   const stat = (n, label) => el("div", { class: "stat" }, el("b", { text: (n ?? 0).toLocaleString() }), el("span", { text: label }));
   const label = (s) => ({ active: "current", superseded: "earlier value", ended: "in the past", retracted: "no longer true", proposed: "waiting for OK",
-    merged: "merged duplicate", expired: "expired" })[s] || s;
+    merged: "merged duplicate", undone: "undone", expired: "expired" })[s] || s;
 
   function conflictCard(c) {
     const side = (f) => el("div", { class: "side" }, factLine(f), el("div", { class: "meta", text: `Since ${day(f.since)} · from ${source(f.source)}` }));
@@ -513,7 +523,19 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
         el("button", { class: "btn primary", onclick: async (e) => act(e, () => api("confirm", { fact_id: f.fact_id }), "Confirmed as still true") }, "Still true"),
         el("button", { class: "btn", onclick: () => correctDialog(f.fact_id, f.value) }, "Correct…"),
         el("button", { class: "btn", onclick: async (e) => act(e, () => api("correct", { fact_id: f.fact_id, value: null }), "Marked as no longer true") }, "No longer true"),
-        el("button", { class: "btn", onclick: () => go("fact", { id: f.fact_id }) }, "History")));
+        el("button", { class: "btn", onclick: () => go("fact", { id: f.fact_id }) }, "Why?")));
+  }
+  function whyCard(c, ...more) {
+    return el("section", { class: "card whycard", "aria-label": "Why memlayer thinks this" },
+      el("h2", {}, ["active", "proposed"].includes(c.status) ? `Why “${c.value}”?` : `About the earlier value “${c.value}”`),
+      el("ul", {}, ...c.why.map((t) => el("li", { text: t }))),
+      c.quote ? el("div", { class: "quote", text: c.quote }) : null,
+      el("div", { class: "actions" },
+        c.undo ? el("button", { class: "btn", title: c.undo.effect, onclick: (e) => act(e, async () => {
+          const r = await api("undo", { fact_id: c.fact_id });
+          current.arg = { id: r.current[0].fact_id };
+        }, "Done. You can change it back in the history.") }, c.undo.label) : null,
+        c.episode_id ? el("button", { class: "btn", onclick: () => go("conversation", { episode_id: c.episode_id }) }, "Open the conversation") : null, ...more));
   }
   function factRow(f) {
     return el("div", { class: "row", tabindex: "0", role: "button", onclick: () => go("fact", { id: f.fact_id }),
@@ -539,7 +561,7 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     const d = dialog(el("h2", { text: "Correct this fact", style: "margin-top:0" }),
       el("p", { class: "meta", text: "The old value stays in the history." }), input,
       el("div", { class: "actions" },
-        el("button", { class: "btn primary", onclick: async () => { try { await api("correct", { fact_id: factId, value: input.value }); d.close(); toast("Corrected"); await refreshBadge(); await render(); } catch (e) { toast(e.message); } } }, "Save"),
+        el("button", { class: "btn primary", onclick: async () => { try { const r = await api("correct", { fact_id: factId, value: input.value }); if (current.view === "fact" && r.fact_id) current.arg = { id: r.fact_id }; d.close(); toast("Corrected"); await refreshBadge(); await render(); } catch (e) { toast(e.message); } } }, "Save"),
         el("button", { class: "btn", onclick: () => d.close() }, "Cancel")));
     input.focus(); input.select();
   }

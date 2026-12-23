@@ -142,6 +142,16 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     await waitFor(async () => (await popup.locator('#state').textContent()) === 'On', 'popup says On again');
     await popup.locator('#q').fill('pnpm');
     await waitFor(async () => (await popup.locator('.res').count()) > 0, 'popup search results');
+    // "Why?" under a fact says where it came from.
+    execFileSync(PY, ['-c', `from memlayer.store import MemoryStore
+s = MemoryStore(${JSON.stringify(db)})
+s.remember("I moved to Lisbon", source_app="cursor", facts=[{"subject": "user", "predicate": "lives in", "value": "Lisbon"}])
+s.close()`], { env: { ...env, MEMLAYER_EMBEDDER: 'none' }, cwd: ROOT });
+    await popup.locator('#q').fill('lisbon');
+    await popup.locator('.res .why').first().click();
+    await waitFor(async () => /You said it in Cursor on/.test(await popup.locator('.whybox').first().textContent()), 'the reason');
+    assert.doesNotMatch(await popup.locator('.whybox').first().textContent(), /looked it up/);  // the popup is you, not an AI app
+    assert.equal(await popup.locator('.whybox blockquote').first().textContent(), 'I moved to Lisbon');
     if (SHOTS) {
       await popup.setViewportSize({ width: 360, height: 600 });
       await popup.screenshot({ path: path.join(SHOTS, 'popup.png'), fullPage: true });

@@ -176,6 +176,9 @@ def normalize_timelines(store: MemoryStore, keys: set[tuple[str, str, str]]) -> 
             nxt = rows[i + 1] if i + 1 < len(rows) else None
             prev = rows[i - 1] if i > 0 else None
             want = {"supersedes": prev["id"] if prev else None}
+            if not nxt and r["status"] == "superseded" and r["superseded_by"] not in by_id and db.execute(
+                    "SELECT 1 FROM facts WHERE id=? AND status='active'", (r["superseded_by"],)).fetchone():
+                continue  # ended by a fact with another relation name ("doesn't like" ended "likes")
             if r["status"] != "retracted":
                 want["status"] = "superseded" if nxt else "active"
                 want["valid_to"] = nxt["valid_from"] if nxt else None
