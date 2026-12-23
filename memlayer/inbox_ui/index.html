@@ -325,9 +325,12 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
       const d = await api("activity");
       show(el("h1", { text: "Activity" }),
         el("p", { class: "lede", text: "Which app looked something up in your memory, and when. Deletions are listed with a receipt that keeps no content." }),
+        el("h2", { text: "What it costs your AI apps" }),
+        el("p", { class: "meta", text: `Each chat carries about ${d.cost.tools.toLocaleString()} tokens so the app knows how to use memlayer. ${d.cost.lookups
+          ? `In the last 7 days, ${d.cost.lookups.toLocaleString()} lookup${d.cost.lookups === 1 ? "" : "s"} added about ${d.cost.tokens.toLocaleString()} more.` : "Nothing was looked up in the last 7 days."} These are estimates; apps count tokens differently.` }),
         el("h2", { text: "Recent lookups" }),
-        d.recalls.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "When" }), el("th", { text: "App" }), el("th", { text: "Asked" }), el("th", { text: "Memories returned" }))),
-          el("tbody", {}, ...d.recalls.map((r) => el("tr", {}, el("td", { text: new Date(r.at).toLocaleString() }), el("td", { text: appName(r.app) }), el("td", { text: r.query }), el("td", { text: String(r.returned.length) })))))
+        d.recalls.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "When" }), el("th", { text: "App" }), el("th", { text: "Asked" }), el("th", { text: "Memories returned" }), el("th", { text: "Tokens" }))),
+          el("tbody", {}, ...d.recalls.map((r) => el("tr", {}, el("td", { text: new Date(r.at).toLocaleString() }), el("td", { text: appName(r.app) }), el("td", { text: r.query }), el("td", { text: String(r.returned.length) }), el("td", { text: r.tokens ? `~${r.tokens.toLocaleString()}` : "" })))))
           : el("p", { class: "empty", text: "No lookups yet." }),
         el("h2", { text: "Deletions" }),
         d.deletions.length ? el("table", {}, el("tbody", {}, ...d.deletions.map((x) => el("tr", {}, el("td", { text: new Date(x.at).toLocaleString() }), el("td", { text: x.reason || "" }), el("td", { text: `${x.count} item${x.count === 1 ? "" : "s"}` })))))

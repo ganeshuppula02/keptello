@@ -218,7 +218,13 @@ class Api:
                 "error": backup.last_error, "automatic": os.environ.get("MEMLAYER_AUTO_BACKUP", "1") != "0"}
 
     def activity(self, q):
-        return {"recalls": self.st.audit(int(q.get("limit", 50))),
+        from . import server
+
+        week = self.st.db.execute("SELECT count(*), coalesce(sum(tokens), 0) FROM recall_log WHERE tokens IS NOT NULL "
+                                  "AND at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')").fetchone()
+        return {"cost": {"tools": server.cost(server.server._tool_manager.list_tools(), server.INSTRUCTIONS),
+                         "lookups": week[0], "tokens": week[1]},
+                "recalls": self.st.audit(int(q.get("limit", 50))),
                 "deletions": [{"at": r[0], "reason": r[1], "count": sum(len(v) for v in json.loads(r[2]).values())}
                               for r in self.st.db.execute(
                                   "SELECT at, reason, deleted FROM deletion_receipts ORDER BY at DESC LIMIT 20")]}

@@ -450,7 +450,7 @@ def is_export(data: Any) -> bool:
 
 
 def merge_export(store, data: dict[str, Any]) -> dict[str, Any]:
-    """Add what an export_memory file holds to this memory. What is already here, or was deleted here, stays so."""
+    """Add what a memlayer export file holds to this memory. What is already here, or was deleted here, stays so."""
     from . import sync
 
     ops = []
@@ -524,6 +524,32 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(out, indent=2))
     except (BackupError, dbcrypt.EncryptionError) as e:
         sys.exit(f"memlayer backup: {e}")
+
+
+def export_main(argv: list[str] | None = None) -> None:
+    import argparse
+    import json
+
+    from .store import MemoryStore
+
+    ap = argparse.ArgumentParser(prog="memlayer export", description="Write everything in your memory to a JSON file. "
+                                 "The file is not encrypted. memlayer import reads it back.")
+    ap.add_argument("file", nargs="?", help="where to write it (default: export-DATE.json beside the memory file)")
+    a = ap.parse_args(argv)
+    db = _db_path()
+    out = Path(a.file).expanduser() if a.file else db.parent / f"export-{datetime.now():%Y%m%d-%H%M%S}.json"
+    try:
+        if not db.exists():
+            raise BackupError(f"There is no memory file at {db} yet.")
+        if out.exists():
+            raise BackupError(f"{out} already exists. Choose another name.")
+        st = MemoryStore(db)
+        done = st.export(out)
+        st.close()
+        print(json.dumps(done, indent=2))
+        print("This file is not encrypted, and it keeps memories you delete later. Store it somewhere safe.", file=sys.stderr)
+    except (BackupError, dbcrypt.EncryptionError, OSError) as e:
+        sys.exit(f"memlayer export: {e}")
 
 
 def restore_main(argv: list[str] | None = None) -> None:

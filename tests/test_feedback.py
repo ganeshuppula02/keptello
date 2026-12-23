@@ -153,7 +153,7 @@ def test_mcp_tool(tmp_path):
     s.remember("I use pnpm", facts=[fact("user", "package manager", "pnpm")])
     s.close()
     params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"],
-                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none",
+                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all",
                                         "MEMLAYER_APP": "cursor"})
 
     async def run():

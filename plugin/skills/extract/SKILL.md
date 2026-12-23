@@ -1,16 +1,13 @@
 ---
 name: extract
-description: Extract facts from chat messages memlayer saved without facts (from the browser extension, imports, and Claude Code sessions). Use when memlayer reports messages awaiting extraction and the user isn't waiting on something else.
-allowed-tools: mcp__plugin_memlayer_memlayer__memory_pending_extraction mcp__plugin_memlayer_memlayer__memory_save_extraction
+description: Find the facts in chat messages memlayer saved without facts (from the browser extension, imports, and Claude Code sessions). Use when memlayer reports waiting messages and the user isn't waiting on something else.
+allowed-tools: mcp__plugin_memlayer_memlayer__memory_search mcp__plugin_memlayer_memlayer__remember
 ---
 
-Work through memlayer's extraction queue.
+Work through the messages memlayer has not read for facts yet.
 
-1. Call `memory_pending_extraction` (up to 20 messages at a time).
-2. For each message, list the lasting facts it states about the user or their projects: who they are, where they live
-   and work, what they use, preferences, decisions and their choices, relationships, corrections. Most messages have
-   none. Use subject / predicate / value, reuse the known predicates it lists, and never invent or infer a value the
-   message doesn't state. Never extract secrets.
-3. Call `memory_save_extraction` with every message from the batch, with an empty `facts` list when there are none.
-4. Repeat while messages remain, up to five batches, then tell the user in one line how many facts were added and
+1. Call `memory_search` with `waiting: true` (20 messages at a time) and follow the rules in its `how`.
+2. Call `remember` once per batch: `messages_read` lists the episode_id of every message in the batch, also those
+   without facts, and `facts` holds what you found, each with its `episode_id`. Leave `content` empty.
+3. Repeat while messages remain, up to five batches, then tell the user in one line how many facts were added and
    how many messages are left.

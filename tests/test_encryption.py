@@ -209,7 +209,7 @@ def test_server_opens_encrypted_file_with_key_file(tmp_path):
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "memlayer.server"],
-        env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_DB_KEY_FILE": str(kf), "MEMLAYER_EMBEDDER": "none"},
+        env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_DB_KEY_FILE": str(kf), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all"},
     )
 
     async def run():

@@ -241,7 +241,7 @@ def test_mcp_tools_round_trip(tmp_path):
     browser(st, "Can you write a haiku?", "2025-03-02")
     st.close()
     params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"],
-                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none",
+                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all",
                                         "MEMLAYER_APP": "claude-code"})
 
     async def run():

@@ -401,6 +401,8 @@ class MemoryStore:
     def _migrate(self) -> None:
         if "query_terms" not in {r[1] for r in self.db.execute("PRAGMA table_info(recall_log)")}:
             self.db.execute("ALTER TABLE recall_log ADD COLUMN query_terms TEXT")
+        if "tokens" not in {r[1] for r in self.db.execute("PRAGMA table_info(recall_log)")}:
+            self.db.execute("ALTER TABLE recall_log ADD COLUMN tokens INTEGER")  # about what the answer cost the app
         ep_cols = {r[1] for r in self.db.execute("PRAGMA table_info(episodes)")}
         if "needs_extraction" not in ep_cols:
             # 1 for messages saved without facts (e.g. from the browser), until facts are extracted.
@@ -658,7 +660,7 @@ class MemoryStore:
             rid = self._log_lookup(client_app, query, ids, draft)
         out: dict[str, Any] = {"facts": kept_f, "evidence": kept_e, "approx_tokens": used // 4}
         if ids:
-            out["recall_id"] = rid  # pass to memory_feedback to say which of these helped
+            out["recall_id"] = rid  # ties later feedback to this question
         out["search"] = "keyword + meaning" if qvec is not None else "keyword only"
         if self.embedder and qvec is None and self.embed_error:
             out["search_note"] = f"Keyword search only: {self.embed_error.removeprefix('RuntimeError: ')}"
@@ -671,6 +673,13 @@ class MemoryStore:
                            "answers the question; otherwise say nothing is stored about it.")
         return out
 
+    last_lookup: str | None = None
+
+    def lookup_size(self, tokens: int) -> None:
+        """How large the answer to the last lookup was."""
+        with self.db:
+            self.db.execute("UPDATE recall_log SET tokens=? WHERE id=?", (tokens, self.last_lookup))
+
     def _log_lookup(self, app: str, query: str, ids: list[str], draft: bool = False) -> str:
         """Which app looked up what. Secrets are removed like anywhere else; drafts keep no text at all."""
         rid, clean = _id("rc"), redact(query)[0]
@@ -678,6 +687,7 @@ class MemoryStore:
             "INSERT INTO recall_log(id, at, client_app, query, returned_ids, query_terms) VALUES(?,?,?,?,?,?)",
             (rid, now_iso(), app, "(typing in the browser)" if draft else clean, json.dumps(ids),
              json.dumps(query_terms(clean))))
+        self.last_lookup = rid
         return rid
 
     # ---------------------------------------------------------------- search
@@ -1190,7 +1200,7 @@ class MemoryStore:
             if u.get("flag"):
                 r = self.db.execute("SELECT * FROM facts WHERE id=?", (mid,)).fetchone()
                 flagged.append({"fact_id": mid, "text": self._fact_text(r), "flag": u["flag"],
-                                "fix": "correct it, or confirm it with memory_feedback helpful"})
+                                "fix": "correct it if the user says so; they can also confirm it in their inbox"})
         out = {"items": items, "awaiting_review": pending}
         if flagged:
             out["flagged"] = flagged
@@ -1240,7 +1250,8 @@ class MemoryStore:
     def audit(self, limit: int = 20) -> list[dict[str, Any]]:
         rows = self.db.execute("SELECT * FROM recall_log ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
         return [
-            {"at": r["at"], "app": r["client_app"], "query": r["query"], "returned": json.loads(r["returned_ids"])}
+            {"at": r["at"], "app": r["client_app"], "query": r["query"], "returned": json.loads(r["returned_ids"]),
+             "tokens": r["tokens"]}
             for r in rows
         ]
 

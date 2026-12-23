@@ -157,20 +157,27 @@ def _server_check(command: list[str]) -> Check:
     from mcp import Client
     from mcp.client.stdio import StdioServerParameters
 
+    from .server import cost
+
     names: list[str] = []
+    tokens = 0
 
     async def run():
+        nonlocal tokens
         params = StdioServerParameters(command=command[0], args=command[1:], env=dict(os.environ))
         with anyio.fail_after(60):
             async with Client(params) as c:
-                names.extend(t.name for t in (await c.list_tools()).tools)
+                tools = (await c.list_tools()).tools
+                names.extend(t.name for t in tools)
+                tokens = cost(tools, c.instructions)
 
     try:
         anyio.run(run)
     except Exception as e:
         return Check("MCP server", False, f"{' '.join(command)}: {type(e).__name__}: {e}"[:300],
                      "Run memlayer setup again; if it still fails, run `memlayer` in a terminal to see the error")
-    return Check("MCP server", "recall" in names, f"starts and offers {len(names)} tools")
+    return Check("MCP server", "recall" in names, f"starts and offers {len(names)} tools, "
+                 f"which add about {tokens:,} tokens to each chat")
 
 
 def _client_checks(command: list[str]) -> list[Check]:

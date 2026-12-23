@@ -20,7 +20,7 @@ def test_stdio_round_trip(tmp_path):
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "memlayer.server"],
-        env={**os.environ, "MEMLAYER_DB": str(tmp_path / "m.db"), "MEMLAYER_APP": "test-client", "MEMLAYER_EMBEDDER": "none"},
+        env={**os.environ, "MEMLAYER_DB": str(tmp_path / "m.db"), "MEMLAYER_APP": "test-client", "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all"},
     )
 
     async def run():
@@ -70,7 +70,7 @@ def test_two_devices_sync_through_servers(tmp_path):
             command=sys.executable,
             args=["-m", "memlayer.server"],
             env={**os.environ, "MEMLAYER_DB": str(tmp_path / f"{name}.db"), "MEMLAYER_APP": name,
-                 "MEMLAYER_EMBEDDER": "none", "MEMLAYER_SYNC_DIR": str(share),
+                 "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all", "MEMLAYER_SYNC_DIR": str(share),
                  "MEMLAYER_SYNC_PASSPHRASE": "pw for test", "MEMLAYER_SYNC_SECONDS": "0"},
         )
 

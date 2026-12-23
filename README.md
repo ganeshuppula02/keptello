@@ -214,6 +214,7 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `MEMLAYER_DB` | `~/.memlayer/memory.db` | Where memory is stored |
 | `MEMLAYER_APP` | `unknown` | Name of the app, shown in citations and the audit log |
 | `MEMLAYER_SCOPE` | `personal` | Default memory space |
+| `MEMLAYER_TOOLS` | six tools | `all` shows your AI apps all 20 tools (more tokens in every chat) |
 | `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
 | `MEMLAYER_MODEL_DIR` | `models` beside the settings file | Where the local search model is kept |
@@ -235,28 +236,28 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 
 ## Tools
 
+An AI app sends every tool's description to its AI in every chat, and you pay for that text. So memlayer shows
+six tools and keeps them short: about 1,400 tokens in each chat, down from about 5,100 for the earlier 20
+(estimates, at 4 characters a token). `memlayer doctor` shows the number for your setup, and the inbox's
+**Activity** page shows about how much your lookups added.
+
 | Tool | What it does |
 |---|---|
-| `remember` | Save the original text plus extracted facts (subject / predicate / value) |
-| `recall` | Search memory; returns current facts with sources and the original messages, within a token budget. Supports `as_of` and `scope` |
-| `memory_search` | Search past messages themselves, filtered by app, who said it, dates or conversation; or list them newest first |
-| `memory_open` | Read a conversation around a message, or page through a whole conversation, with its title and dates |
-| `memory_feedback` | Say which recalled memories helped, or turned out wrong or outdated |
-| `memory_conflicts` | Facts that may conflict, waiting for the user |
-| `memory_resolve_conflict` | Settle one with the user's decision |
-| `memory_report_conflict` | Report two facts that can't both be true |
-| `explain` | Full history of a fact, with the source message for each value |
-| `correct` | Fix or retract a wrong memory; history is kept |
+| `recall` | Current facts with sources, and the original messages, within a token budget. Supports `as_of` and `scope`. With no question: a short summary, for the start of a session |
+| `remember` | Save the original text plus the facts in it (subject / predicate / value). Also saves the facts found in waiting messages |
+| `memory_search` | Search past messages, filtered by app, who said it, dates or conversation. `waiting` lists messages not yet read for facts |
+| `memory_open` | Read a conversation around a message, or a fact's full history with the message behind each value |
+| `correct` | Fix a wrong fact, or mark it no longer true; history is kept. If the AI only suspects a mistake or a conflict, it flags it for you instead |
 | `forget` | Preview, then permanently delete by id or query; returns a receipt |
-| `memory_inbox` | What was learned recently; facts awaiting review come first |
-| `review` | Approve or reject a fact held for review |
-| `memory_audit` | Which app recalled what, plus totals |
-| `memory_profile` | Short summary of a memory space: key facts and recent changes. Call at session start |
-| `memory_cleanup` | Run the cleanup now, or preview it with `dry_run` |
-| `memory_sync` | Sync with your other devices now, and list them |
-| `memory_pending_extraction` | Messages waiting for facts, the most promising first |
-| `memory_save_extraction` | Save facts extracted from those messages |
-| `export_memory` | Export everything to a JSON file |
+
+Everything else is yours to do, not the AI's: review held facts, settle conflicts and see who looked up what in
+`memlayer inbox`; `memlayer sync`, `memlayer cleanup` and `memlayer export` in a terminal (sync and cleanup also
+run on their own).
+
+To give your AI apps all 20 tools again, put `"tools": "all"` in `~/.memlayer/config.json` and restart them. That
+adds `memory_feedback`, `memory_conflicts`, `memory_resolve_conflict`, `memory_report_conflict`, `explain`,
+`memory_inbox`, `review`, `memory_audit`, `memory_profile`, `memory_cleanup`, `memory_sync`,
+`memory_pending_extraction`, `memory_save_extraction` and `export_memory`.
 
 ## How it works
 
@@ -331,7 +332,7 @@ Facts can disagree in ways a timeline can't settle on its own:
   get one name (the old one stays in the fact's history). If they say different things ("lives in: Pune",
   "home city: Goa"), you decide. Matches found only by meaning are always asked, never merged.
 - **Contradictions.** "Uses a Mac" and "switched to Linux" can't be caught by rules, so an AI app that
-  notices one reports it with `memory_report_conflict`.
+  notices one reports it with `correct` (`conflicts_with`).
 
 Open conflicts appear in the inbox's Review section (and are mentioned at the start of Claude Code
 sessions). For each: keep the first, keep the second, both are true (never asked again), or same thing
@@ -341,7 +342,7 @@ are involved, never their text.
 ## Daily cleanup
 
 The cleanup runs by itself on the first tool call after 24 hours have passed, so it needs no setup.
-Each step changes a fact's status, never deletes it, so `explain` still shows the full history:
+Each step changes a fact's status, never deletes it, so its full history can still be seen:
 
 | Step | What it does |
 |---|---|
@@ -349,7 +350,7 @@ Each step changes a fact's status, never deletes it, so `explain` still shows th
 | Merge duplicates | The same fact in different words folds into the oldest copy (exact after normalising, or 0.93+ meaning similarity). Never across scopes or subjects |
 | Expire proposals | Facts held for review and not reviewed within 30 days are marked expired |
 | Salience | Scores each fact 0–1 from origin, confirmations, how often it is recalled, and time idle (half-life 120 days). Fading facts rank lower but still appear |
-| Summaries | Builds the `memory_profile` digest per scope: top facts and changes in the last 30 days |
+| Summaries | Builds the summary `recall` gives at the start of a session, per scope: top facts and changes in the last 30 days |
 | Relation names | Facts about the same subject whose relation names mean the same thing ("lives in", "home city", "based in"). Same value: one name, and the duplicate merges. Different values: sent to the inbox |
 | Housekeeping | Embeds anything missing, removes orphan vectors, optimises search indexes |
 
@@ -411,8 +412,8 @@ Messages you send in the browser are saved first and marked as waiting for fact 
 messages only, never the AI's replies). Facts get extracted in one of two ways:
 
 1. **By an AI app you already use, at no extra cost.** When Claude Code, Cursor or Claude Desktop starts a
-   session, `memory_profile` tells it how many messages are waiting. It reads them with
-   `memory_pending_extraction`, extracts facts, and saves them with `memory_save_extraction`.
+   session, `recall` tells it how many messages are waiting. It reads them with `memory_search`
+   (`waiting`), finds the facts, and saves them with `remember`.
 2. **By an extractor that runs on its own.** Off by default, because it sends your messages to the model's
    provider. Set it in `~/.memlayer/config.json`:
 
@@ -479,7 +480,7 @@ To start encrypted from day one, set `MEMLAYER_DB_KEY_FILE` to a file holding 64
 encrypted. Temporary data stays in memory. Wrong or missing keys give a clear error, never a silent
 empty memory.
 
-**What isn't:** `export_memory` writes plain JSON (the tool warns you). Overwriting the old file can't
+**What isn't:** `memlayer export` writes plain JSON (it warns you). Overwriting the old file can't
 guarantee the old blocks are gone on SSDs or copy-on-write file systems; turn on full-disk encryption
 (FileVault, BitLocker, LUKS) for that. Anyone who can unlock your keychain can read the key. If you lose
 a key file, the memory file can't be opened, but synced devices still hold their own copies.

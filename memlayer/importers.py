@@ -177,7 +177,7 @@ def _chatgpt(data: list[dict[str, Any]], out: Parsed) -> None:
 
 
 def _memlayer_export(path: Path) -> dict[str, Any] | None:
-    """The contents of a file made by export_memory, or None if it is something else."""
+    """The contents of a file made by memlayer export, or None if it is something else."""
     from .backup import is_export
 
     if not path.is_file() or zipfile.is_zipfile(path):

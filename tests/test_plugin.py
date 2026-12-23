@@ -131,7 +131,7 @@ def test_skills_only_name_real_tools():
     real = {t.name for t in anyio.run(server.list_tools)}
     for skill in PLUGIN.glob("skills/*/SKILL.md"):
         named = set(re.findall(r"mcp__plugin_memlayer_memlayer__(\w+)", skill.read_text()))
-        assert named <= real, (skill.parent.name, named - real)
+        assert named <= real, (skill.parent.name, named - real)  # the six every app gets
         assert skill.read_text().startswith("---\nname: " + skill.parent.name)
 
 

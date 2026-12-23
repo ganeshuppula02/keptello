@@ -83,8 +83,7 @@ def session_context(inp: dict[str, Any]) -> str:
                      "relevant; they can settle them in the memory inbox (memlayer inbox) or with you.")
         if pending:
             head += (f" {pending} saved chat messages are waiting for facts to be extracted: when not busy with the "
-                     "user's request, use memory_pending_extraction and memory_save_extraction (or the "
-                     "/memlayer:extract command).")
+                     "user's request, call memory_search with waiting=true (or use the /memlayer:extract command).")
         text = "\n\n".join([head, *parts])
         return text if len(text) <= MAX_CONTEXT else text[:MAX_CONTEXT] + "\n…(more in memlayer: use recall)"
     finally:

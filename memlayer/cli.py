@@ -7,6 +7,7 @@
   memlayer inbox      see, review and correct your memory in your browser
   memlayer backup     back up your memory now (this also happens every day); --list shows the backups
   memlayer restore    go back to a backup
+  memlayer export F   write everything to a JSON file you own (not encrypted)
   memlayer model      download the local search model, if setup didn't
   memlayer uninstall  disconnect memlayer from your apps (keeps your memory)
   memlayer import F   bring in your ChatGPT, Claude or Gemini history from a data export,
@@ -33,6 +34,7 @@ COMMANDS = {
     "hook": ("memlayer.hooks", "main"),
     "backup": ("memlayer.backup", "main"),
     "restore": ("memlayer.backup", "restore_main"),
+    "export": ("memlayer.backup", "export_main"),
     "model": ("memlayer.model", "main"),
     "inbox": ("memlayer.inbox", "main"),
 }

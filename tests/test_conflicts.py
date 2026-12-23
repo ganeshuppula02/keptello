@@ -165,7 +165,7 @@ def test_mcp_tools(tmp_path):
     ids = [add(s, "I use a Mac", "user", "computer", "Mac"), add(s, "I use Linux", "user", "operating system", "Linux")]
     s.close()
     params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"],
-                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none",
+                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all",
                                         "MEMLAYER_APP": "cursor", "MEMLAYER_AUTO_CLEANUP": "0"})
 
     async def run():
