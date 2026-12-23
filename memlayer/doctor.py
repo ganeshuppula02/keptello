@@ -91,7 +91,7 @@ def _search_check(full: bool) -> Check:
         return Check("search by meaning", False, str(e), "Run memlayer setup and choose search again")
     if emb is None:
         return Check("search by meaning", None, "off (keyword search only)",
-                     "Optional: install the local model (memlayer-mcp[local]) and run memlayer setup")
+                     f"Optional: add the local model with: {config.INSTALL}")
     if isinstance(emb, embed.LocalEmbedder):
         from . import model
 
@@ -142,7 +142,7 @@ def _extract_check() -> Check:
             import anthropic  # noqa: F401
         except ImportError:
             return Check("fact extraction", False, f"{ex.name}: the anthropic package is missing",
-                         "pipx inject memlayer-mcp anthropic")
+                         f"Add it with: {config.INSTALL}")
         has_cred = (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("MEMLAYER_ANTHROPIC_KEY_FILE")
                     or (Path.home() / ".config" / "anthropic").exists())
         if not has_cred:
@@ -212,7 +212,7 @@ def _browser_checks() -> list[Check]:
     out.append(Check("browser helper", not bad, f"registered for {', '.join(st['browsers'])}"
                      + (f"; missing launcher for {', '.join(bad)}" if bad else ""), "Run memlayer setup"))
     launcher = next(iter(st["browsers"].values()))
-    path = json.loads(Path(launcher["manifest"]).read_text())["path"]
+    path = json.loads(Path(launcher["manifest"]).read_text(encoding="utf-8"))["path"]
     msg = json.dumps({"id": 1, "method": "status"}).encode()
     try:
         p = subprocess.run([path], input=struct.pack("=I", len(msg)) + msg, capture_output=True, timeout=60)

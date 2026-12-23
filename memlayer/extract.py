@@ -5,7 +5,7 @@ Two ways facts get extracted:
      memory_pending_extraction / memory_save_extraction. No extra cost, no extra setup.
   2. By an extractor configured here, which runs in the background on its own. Off by default,
      because it sends your messages to the model provider:
-       MEMLAYER_EXTRACTOR=claude   Claude API (pip install 'memlayer[extract]'), model MEMLAYER_EXTRACT_MODEL
+       MEMLAYER_EXTRACTOR=claude   Claude API (needs the anthropic package), model MEMLAYER_EXTRACT_MODEL
        MEMLAYER_EXTRACTOR=gemini   Google Gemini API (needs GEMINI_API_KEY)
 
 Only your own messages are extracted, never the assistant's replies.
@@ -20,6 +20,8 @@ import threading
 import urllib.request
 from pathlib import Path
 from typing import Any, Protocol
+
+from . import config
 
 log = logging.getLogger("memlayer.extract")
 
@@ -128,10 +130,10 @@ class ClaudeExtractor:
             try:
                 import anthropic
             except ImportError as e:
-                raise ExtractionError("MEMLAYER_EXTRACTOR=claude needs: pip install 'memlayer[extract]'") from e
+                raise ExtractionError(f"The Claude extractor needs a part that isn't installed. Add it with: {config.INSTALL}") from e
             key_file = os.environ.get("MEMLAYER_ANTHROPIC_KEY_FILE")
             if key_file:
-                self._client = anthropic.Anthropic(api_key=Path(key_file).expanduser().read_text().strip())
+                self._client = anthropic.Anthropic(api_key=Path(key_file).expanduser().read_text(encoding="utf-8").strip())
             else:  # ANTHROPIC_API_KEY, or a profile from `ant auth login`
                 self._client = anthropic.Anthropic()
         return self._client
@@ -259,7 +261,6 @@ def main(argv: list[str] | None = None) -> None:
     """memlayer-extract [--limit N] [--status]"""
     import argparse
 
-    from . import config
 
     config.load()
     from .store import MemoryStore

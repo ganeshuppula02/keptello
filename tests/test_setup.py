@@ -166,18 +166,45 @@ def test_server_command_prefers_installed_script(monkeypatch, tmp_path):
     assert installer.server_command() == [str(script.absolute())]
 
 
-def test_claude_code_plugin_takes_over(home, monkeypatch):
-    """With the memlayer plugin installed, setup doesn't add a second, hand-made entry, and removes an old one."""
-    fake = next(p for p in os.environ["PATH"].split(os.pathsep) if (Path(p) / "claude").exists())
-    script = Path(fake) / "claude"
-    script.write_text(script.read_text().replace(
-        'case "$1 $2" in',
-        'if [ "$1 $2 $3" = "plugin list --json" ]; then echo \'[{"id": "memlayer@memlayer", "enabled": true}]\'; exit 0; fi\n'
-        'case "$1 $2" in'))
+def with_plugin(home, plugin, on_update=None):
+    """Make the stand-in `claude` report this plugin, or another one after an update."""
+    script = next(Path(p) / "claude" for p in os.environ["PATH"].split(os.pathsep) if (Path(p) / "claude").exists())
+    (home / "plugins.json").write_text(json.dumps(plugin))
+    (home / "updated.json").write_text(json.dumps(on_update or plugin))
+    script.write_text(script.read_text().replace('case "$1 $2" in', """case "$1 $2" in
+"plugin list") cat "$HOME/plugins.json"; exit 0;;
+"plugin update") cp "$HOME/updated.json" "$HOME/plugins.json"; exit 0;;
+"plugin install") [ -n "$PLUGIN_FAILS" ] && { echo "no access" >&2; exit 1; }; cp "$HOME/updated.json" "$HOME/plugins.json"; exit 0;;"""))
+    return lambda: (home / "claude-calls.log").read_text()
+
+
+NEW = [{"id": "memlayer@memlayer", "enabled": True}]
+OLD = [{"id": "memlayer@memlayer", "enabled": True, "mcpServers": {"memlayer": {}}}]
+
+
+def test_plugin_is_only_added_when_asked_for(home, monkeypatch):
     monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    log = with_plugin(home, [], NEW)
+    rep = run_setup(browser=False, clients=["claude-code"])
+    assert "plugin install" not in log() and any("--plugin" in n for n in rep["next"])
+    monkeypatch.setenv("PLUGIN_FAILS", "1")
+    r = steps(run_setup(browser=False, clients=["claude-code"], plugin=True))
+    assert r["Claude Code plugin"] == "failed: no access" and "added" in r["Claude Code"]
+    monkeypatch.delenv("PLUGIN_FAILS")
+    r = steps(run_setup(browser=False, clients=["claude-code"], plugin=True))
+    assert r["Claude Code plugin"] == "installed" and "added" in r["Claude Code"]
+    assert "plugin marketplace add ganeshuppula02/memlayer" in log()
+
+
+def test_an_old_plugin_is_updated_or_else_not_doubled(home, monkeypatch):
+    """Before 0.3 the plugin had its own connection to memlayer."""
+    monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
+    log = with_plugin(home, OLD, NEW)
     r = steps(run_setup(browser=False, clients=["claude-code"]))
-    assert r["Claude Code"] == "connected through the memlayer plugin"
-    log = (home / "claude-calls.log").read_text()
-    assert "mcp add" not in log and "mcp remove memlayer --scope user" in log
-    st = clients.status(clients.BY_KEY["claude-code"])
-    assert st == {"configured": True, "via": "plugin"}
+    assert r["Claude Code plugin"] == "installed" and "mcp add memlayer" in log()
+    (home / "claude-calls.log").unlink()
+    (home / "plugins.json").write_text(json.dumps(OLD))
+    (home / "updated.json").write_text(json.dumps(OLD))
+    r = steps(run_setup(browser=False, clients=["claude-code"]))
+    assert r["Claude Code"] == "connected through the memlayer plugin" and "mcp add" not in log()
+    assert clients.status(clients.BY_KEY["claude-code"]) == {"configured": True, "via": "plugin"}

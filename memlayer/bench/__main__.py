@@ -90,8 +90,8 @@ def main(argv: list[str] | None = None) -> None:
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "results.json").write_text(json.dumps(res, indent=2))
-    (out / "REPORT.md").write_text(report.markdown(res))
+    (out / "results.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+    (out / "REPORT.md").write_text(report.markdown(res), encoding="utf-8")
     print(f"wrote {out / 'REPORT.md'} and {out / 'results.json'}", file=sys.stderr)
 
 

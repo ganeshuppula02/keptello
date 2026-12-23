@@ -53,7 +53,7 @@ def forget_ready(model: str) -> None:
 
 def _read(p: Path) -> dict[str, Any]:
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -106,8 +106,7 @@ def _total_mb(model: str) -> int:
     try:
         from fastembed import TextEmbedding
     except ImportError as e:
-        raise ModelError("the local model package is missing: pipx inject memlayer-mcp fastembed "
-                         "(or: uv tool install 'memlayer-mcp[local]')") from e
+        raise ModelError(f"the local model package is missing. To add it: {config.INSTALL}") from e
     known = {m["model"].lower(): m for m in TextEmbedding.list_supported_models()}
     if model.lower() not in known:
         raise ModelError(f"there is no local model called {model!r}. Check MEMLAYER_EMBED_MODEL")
@@ -135,7 +134,7 @@ def _attempt(model: str, d: Path, lock: Path, total: int, progress, plain: bool,
                 if now != last:
                     last, moved = now, time.monotonic()
                 done = min(round(now / 1e6), max(0, total - 1))
-                lock.write_text(json.dumps({"done_mb": done, "total_mb": total, "pid": os.getpid()}))
+                lock.write_text(json.dumps({"done_mb": done, "total_mb": total, "pid": os.getpid()}), encoding="utf-8")
                 if progress:
                     progress(done, total)
                 if time.monotonic() - moved > stall:
@@ -187,10 +186,10 @@ def fetch(model: str, progress: Callable[[int, int], None] | None = None, stall:
                 if problem2:
                     raise ModelError(f"{problem}. Check the connection; a company network may block huggingface.co")
         except ModelError as e:
-            failed.write_text(json.dumps({"error": str(e)}))
+            failed.write_text(json.dumps({"error": str(e)}), encoding="utf-8")
             raise
         failed.unlink(missing_ok=True)
-        _file(model, "ready").write_text("")
+        _file(model, "ready").write_text("", encoding="utf-8")
     finally:
         lock.unlink(missing_ok=True)
 

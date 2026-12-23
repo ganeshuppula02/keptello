@@ -65,7 +65,7 @@ def read_config() -> dict[str, Any]:
     p = config.path()
     if p.exists():
         try:
-            return json.loads(p.read_text())
+            return json.loads(p.read_text(encoding="utf-8"))
         except ValueError as e:
             raise SystemExit(f"{p} isn't valid JSON ({e}). Fix or move it, then run setup again.") from e
     return {}
@@ -76,14 +76,14 @@ def write_config(cfg: dict[str, Any]) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.touch(mode=0o600)
     p.chmod(0o600)
-    p.write_text(json.dumps(cfg, indent=2) + "\n")
+    p.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     return p
 
 
 def write_secret(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text.strip() + "\n")
 
 
@@ -152,6 +152,7 @@ class Options:
     yes: bool = False
     clients: list[str] | None = None     # None: every detected app
     browser: bool | None = None
+    plugin: bool | None = None           # the Claude Code plugin
     embedder: str | None = None          # local | gemini | none
     encrypt: bool | None = None
     sync_dir: str | None = None          # "" to turn sync off
@@ -176,8 +177,7 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
         "Search by meaning? local runs on this computer; gemini sends text to Google; none uses keywords only",
         ["local", "gemini", "none"], default_emb)
     if emb == "local" and not has("fastembed"):
-        report["next"].append("Search by meaning needs the local model package: "
-                              "pipx inject memlayer-mcp fastembed  (or: uv tool install 'memlayer-mcp[local]')")
+        report["next"].append(f"Search by meaning needs a part that isn't installed. Add it with: {config.INSTALL}")
     cfg["embedder"] = emb
     step("search by meaning", _get_model(ask, report) if emb == "local" and has("fastembed") else emb)
 
@@ -192,8 +192,8 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
         want = opts.encrypt if opts.encrypt is not None else (
             enc_available and ask.yes("Encrypt your memory file, with the key kept in your OS keychain?", True))
         if want and not enc_available:
-            step("encryption", "skipped: needs pip install 'memlayer-mcp[encrypt]'")
-            report["next"].append("To encrypt: install the encrypt extra, then run memlayer setup again.")
+            step("encryption", "skipped: the encryption part isn't installed")
+            report["next"].append(f"To encrypt, add the missing part with: {config.INSTALL}")
         elif want:
             step("encryption", _encrypt(db, cfg, state))
         else:
@@ -220,7 +220,7 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
         cfg.get("extractor", "none"))
     cfg["extractor"] = ex
     if ex == "claude" and not has("anthropic"):
-        report["next"].append("The Claude extractor needs: pipx inject memlayer-mcp anthropic, then: ant auth login")
+        report["next"].append(f"The Claude extractor needs a part that isn't installed ({config.INSTALL}), then: ant auth login")
     step("fact extraction", ex)
 
     report["config"] = str(write_config(cfg))
@@ -248,13 +248,17 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
         if opts.clients is None and not ask.yes(f"Connect {c.label}?", True):
             step(c.label, "skipped")
             continue
+        # Before connecting: an old version of the plugin brings its own connection.
+        plugin = _plugin(opts, ask, report) if c.key == "claude-code" else None
         try:
             step(c.label, clients.add(c, command))
         except (RuntimeError, OSError) as e:
             step(c.label, f"failed: {e}")
+        if plugin:
+            step("Claude Code plugin", plugin)
     if not any(s["step"] in {c.label for c in clients.CLIENTS} for s in report["steps"]):
-        report["next"].append("No AI apps were found. Install Claude Code, Claude Desktop, Cursor, Windsurf or "
-                              "VS Code, then run memlayer setup again.")
+        report["next"].append("No AI apps were found. Install Claude Code, Codex, Claude Desktop, Cursor, Windsurf "
+                              "or VS Code, then run memlayer setup again.")
 
     # Browsers
     if opts.browser if opts.browser is not None else ask.yes("Connect the browser extension (ChatGPT, Claude, Gemini)?", True):
@@ -270,6 +274,30 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
     report["next"].append("Restart your AI apps so they start memlayer, then run: memlayer doctor")
     report["next"].append("Bring in your past chats and see what memlayer learned about you: memlayer start")
     return report
+
+
+def _plugin(opts: Options, ask: Asker, report: dict[str, Any]) -> str | None:
+    """The plugin saves whole conversations, so it is only added when the user says so."""
+    if clients.claude_plugin():
+        if clients.plugin_connects():
+            try:
+                clients.add_claude_plugin(update=True)
+            except RuntimeError as e:
+                return f"an older version, which could not be updated: {e}"
+        return "installed"
+    hint = "To save your Claude Code conversations and load memory at the start of each: memlayer setup --plugin"
+    if opts.plugin is None and not ask.interactive:
+        report["next"].append(hint)
+        return None
+    if not (opts.plugin if opts.plugin is not None else ask.yes(
+            "Also save your Claude Code conversations, and load your memory when a session starts?", True)):
+        return "skipped"
+    try:
+        clients.add_claude_plugin()
+    except RuntimeError as e:
+        report["next"].append(hint)
+        return f"failed: {e}"
+    return "installed"
 
 
 def _get_model(ask: Asker, report: dict[str, Any]) -> str:
@@ -316,7 +344,7 @@ def _sync(sync_dir: str, opts: Options, cfg: dict[str, Any], ask: Asker) -> str:
     pass_file = Path(os.path.expanduser(opts.sync_passphrase_file or cfg.get("sync_passphrase_file")
                                         or str(home() / "sync-pass")))
     if pass_file.exists():
-        pw = pass_file.read_text().strip()
+        pw = pass_file.read_text(encoding="utf-8").strip()
     else:
         new = not (folder / sync.CONFIG).exists()
         pw = ask.secret("Choose a sync passphrase (you'll enter it on your other devices)" if new
@@ -367,6 +395,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--yes", "-y", action="store_true", help="don't ask; take the defaults")
     ap.add_argument("--apps", help=f"comma-separated, from: {', '.join(clients.BY_KEY)} (default: every one found)")
     ap.add_argument("--no-browser", action="store_true")
+    plug = ap.add_mutually_exclusive_group()
+    plug.add_argument("--plugin", action="store_true", default=None,
+                      help="also save your Claude Code conversations, through the memlayer plugin")
+    plug.add_argument("--no-plugin", dest="plugin", action="store_false")
     ap.add_argument("--search", choices=["local", "gemini", "none"], help="search by meaning")
     enc = ap.add_mutually_exclusive_group()
     enc.add_argument("--encrypt", action="store_true", default=None)
@@ -380,7 +412,7 @@ def main(argv: list[str] | None = None) -> None:
     for x in apps or []:
         if x not in clients.BY_KEY:
             ap.error(f"unknown app {x!r}")
-    opts = Options(yes=a.yes, clients=apps, browser=False if a.no_browser else None, embedder=a.search,
+    opts = Options(yes=a.yes, clients=apps, browser=False if a.no_browser else None, plugin=a.plugin, embedder=a.search,
                    encrypt=a.encrypt, sync_dir=a.sync_dir, sync_passphrase_file=a.sync_passphrase_file,
                    extractor=a.extractor)
     ask = Asker(assume_yes=a.yes)

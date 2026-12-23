@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import config
+
 KEYCHAIN_SERVICE = "memlayer"
 PLAIN_HEADER = b"SQLite format 3\x00"
 _HEX_KEY = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -36,7 +38,7 @@ def _cipher_module():
     try:
         from sqlcipher3 import dbapi2
     except ImportError as e:
-        raise EncryptionError("Encryption needs: pip install 'memlayer[encrypt]'") from e
+        raise EncryptionError(f"Encryption needs a part that isn't installed. Add it with: {config.INSTALL}") from e
     return dbapi2
 
 
@@ -91,7 +93,7 @@ def keychain_get(path: str | Path) -> str | None:
 def keychain_set(path: str | Path, key: str) -> None:
     kr = _keyring()
     if not kr:
-        raise EncryptionError("Saving the key in the OS keychain needs: pip install 'memlayer[encrypt]'")
+        raise EncryptionError(f"Saving the key in the OS keychain needs a part that isn't installed. Add it with: {config.INSTALL}")
     try:
         kr.set_password(KEYCHAIN_SERVICE, str(Path(str(path)).expanduser().resolve()), key)
     except Exception as e:
@@ -111,7 +113,7 @@ def resolve_key(path: str | Path) -> str | None:
     f = os.environ.get("MEMLAYER_DB_KEY_FILE")
     if f:
         try:
-            return Path(f).expanduser().read_text().strip()
+            return Path(f).expanduser().read_text(encoding="utf-8").strip()
         except OSError as e:
             raise EncryptionError(f"Can't read MEMLAYER_DB_KEY_FILE ({f}): {e.strerror}") from e
     if os.environ.get("MEMLAYER_DB_KEY"):
@@ -225,7 +227,7 @@ def _store_key(path: Path, key: str, key_file: str | None) -> str:
         kf = Path(key_file).expanduser()
         kf.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(kf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(key + "\n")
         return f"key file {kf} (set MEMLAYER_DB_KEY_FILE={kf} for your apps)"
     keychain_set(path, key)

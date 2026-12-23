@@ -15,6 +15,10 @@ on:
         description: "Also run the tests on macOS (billed at 10x)"
         type: boolean
         default: false
+      windows:
+        description: "Also try the installer on Windows (billed at 2x)"
+        type: boolean
+        default: false
 
 # A newer push makes an older run of the same branch pointless.
 concurrency:
@@ -56,11 +60,10 @@ jobs:
           npx -y @anthropic-ai/claude-code plugin validate ./plugin --strict
       - name: Build, install in a clean environment, run setup and doctor
         run: |
-          uv build
-          uv tool install "$(ls dist/*.whl)[sync]"
           export HOME="$(mktemp -d)"
-          mkdir -p "$HOME/.cursor"
-          memlayer setup --yes --no-browser --no-encrypt --search none --extractor none --sync-dir ""
+          export PATH="$HOME/.local/bin:$PATH"
+          mkdir -p "$HOME/.cursor" "$HOME/.codex"
+          ./install.sh --yes --no-browser --no-encrypt --search none --extractor none --sync-dir ""
           memlayer doctor
       - name: Install for the browser tests
         run: |
@@ -88,3 +91,20 @@ jobs:
         run: uv pip install -e ".[sync,encrypt,extract,dev]"
       - name: Test
         run: .venv/bin/python -m pytest -q
+
+  install-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install with the one command, connect pretend apps, and check
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$HOME/.cursor", "$HOME/.codex" | Out-Null
+          $env:MEMLAYER_SETUP_ARGS = '--yes --no-browser --search none --extractor none'
+          ./install.ps1
+          if ($LASTEXITCODE) { exit 1 }
+          & "$(uv tool dir --bin)/memlayer.exe" doctor
+          exit $LASTEXITCODE

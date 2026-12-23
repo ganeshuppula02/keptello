@@ -2,7 +2,7 @@
 name: recall
 description: Look something up in the user's long-term memory (memlayer), across all their AI apps and past conversations. Use when the user asks what they said, decided or prefer, or refers to earlier work.
 argument-hint: [question]
-allowed-tools: mcp__plugin_memlayer_memlayer__recall mcp__plugin_memlayer_memlayer__memory_search mcp__plugin_memlayer_memlayer__memory_open mcp__plugin_memlayer_memlayer__correct
+allowed-tools: mcp__memlayer__recall mcp__memlayer__memory_search mcp__memlayer__memory_open mcp__memlayer__correct
 ---
 
 Answer from memlayer: $ARGUMENTS

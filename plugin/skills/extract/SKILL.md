@@ -1,7 +1,7 @@
 ---
 name: extract
 description: Find the facts in chat messages memlayer saved without facts (from the browser extension, imports, and Claude Code sessions). Use when memlayer reports waiting messages and the user isn't waiting on something else.
-allowed-tools: mcp__plugin_memlayer_memlayer__memory_search mcp__plugin_memlayer_memlayer__remember
+allowed-tools: mcp__memlayer__memory_search mcp__memlayer__remember
 ---
 
 Work through the messages memlayer has not read for facts yet.

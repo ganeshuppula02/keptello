@@ -70,7 +70,7 @@ def _mean(rows: list[dict[str, float]]) -> dict[str, float]:
 
 
 def locomo(path: str | Path, embedder=None, limit: int | None = None) -> dict[str, Any]:
-    samples = json.loads(Path(path).read_text())[: limit or None]
+    samples = json.loads(Path(path).read_text(encoding="utf-8"))[: limit or None]
     ml_rows, kw_rows = [], []
     by_cat: dict[str, list[dict[str, float]]] = {}
     for s in samples:
@@ -110,7 +110,7 @@ def locomo(path: str | Path, embedder=None, limit: int | None = None) -> dict[st
 
 
 def longmemeval(path: str | Path, embedder=None, limit: int | None = None) -> dict[str, Any]:
-    items = json.loads(Path(path).read_text())[: limit or None]
+    items = json.loads(Path(path).read_text(encoding="utf-8"))[: limit or None]
     sess_rows, turn_rows, kw_rows = [], [], []
     by_type: dict[str, list[dict[str, float]]] = {}
     for it in items:

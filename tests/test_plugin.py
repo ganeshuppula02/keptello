@@ -116,12 +116,10 @@ def test_plugin_files_are_consistent():
     market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
     assert market["plugins"][0]["name"] == manifest["name"] == "memlayer"
     assert market["plugins"][0]["version"] == manifest["version"] == __import__("memlayer").__version__
-    mcp = json.loads((PLUGIN / ".mcp.json").read_text())["mcpServers"]["memlayer"]
-    assert mcp["command"] == "${CLAUDE_PLUGIN_ROOT}/scripts/run-memlayer"
+    assert not (PLUGIN / ".mcp.json").exists()  # setup connects memlayer; twice would double every tool
     hooks_json = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
     assert set(hooks_json) == {"SessionStart", "Stop", "SessionEnd"}
-    for s in ("run-memlayer", "hook"):
-        assert (PLUGIN / "scripts" / s).stat().st_mode & stat.S_IXUSR
+    assert (PLUGIN / "scripts" / "hook").stat().st_mode & stat.S_IXUSR
 
 
 def test_skills_only_name_real_tools():
@@ -130,7 +128,7 @@ def test_skills_only_name_real_tools():
 
     real = {t.name for t in anyio.run(server.list_tools)}
     for skill in PLUGIN.glob("skills/*/SKILL.md"):
-        named = set(re.findall(r"mcp__plugin_memlayer_memlayer__(\w+)", skill.read_text()))
+        named = set(re.findall(r"mcp__memlayer__(\w+)", skill.read_text()))
         assert named <= real, (skill.parent.name, named - real)  # the six every app gets
         assert skill.read_text().startswith("---\nname: " + skill.parent.name)
 
@@ -142,11 +140,9 @@ def test_launcher_scripts(tmp_path):
     fake.write_text('#!/bin/sh\necho "memlayer called with: $*"\n')
     fake.chmod(0o755)
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
-    r = subprocess.run([str(PLUGIN / "scripts" / "run-memlayer")], capture_output=True, text=True, env=env)
-    assert r.stdout.strip() == "memlayer called with:"
     r = subprocess.run([str(PLUGIN / "scripts" / "hook"), "capture"], capture_output=True, text=True, env=env, input="{}")
     assert r.stdout.strip() == "memlayer called with: hook capture"
     # Not installed: the session-start hook explains, and nothing fails.
     bare = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     r = subprocess.run([str(PLUGIN / "scripts" / "hook"), "session-start"], capture_output=True, text=True, env=bare, input="{}")
-    assert r.returncode == 0 and "uv tool install" in r.stdout
+    assert r.returncode == 0 and "/memlayer:setup" in r.stdout and "unless the user agrees" in r.stdout

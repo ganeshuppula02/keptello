@@ -42,6 +42,10 @@ COMMANDS = {
 
 def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
+    if sys.platform == "win32":  # Windows would use its own encoding, which can't hold every language
+        for s in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(s, "reconfigure"):
+                s.reconfigure(encoding="utf-8", errors="replace")
     if not args:  # AI apps start memlayer with no arguments: run the MCP server on stdio
         from .server import main as serve
 

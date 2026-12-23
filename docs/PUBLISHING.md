@@ -13,29 +13,25 @@ the install commands in README.md, `memlayer/installer.py` and `memlayer/doctor.
 2. Go to *Your account → Publishing → Add a new pending publisher*: owner and repository of this project,
    workflow `release.yml`, environment `pypi`.
 3. In the GitHub repository: *Settings → Environments → New environment* named `pypi`.
-4. Release: bump `version` in `pyproject.toml`, `memlayer/__init__.py` and `extension/manifest.json`, commit,
+4. Release: bump `version` in `pyproject.toml`, `memlayer/__init__.py`, `extension/manifest.json`, `server.json` and
+   the two plugin files (section 4), commit,
    then tag and push:
 
    ```bash
-   git tag v0.2.0
+   git tag v0.3.0
    ```
 
    ```bash
-   git push origin v0.2.0
+   git push origin v0.3.0
    ```
 
    The Release workflow checks the tag matches the version, builds, publishes to PyPI, and creates a GitHub
    release with the package and the Chrome Web Store zip.
 
-Users then install with:
-
-```bash
-uv tool install "memlayer-mcp[all]"
-```
-
-```bash
-memlayer setup
-```
+Until then nothing in this project may tell people to install `memlayer-mcp` from PyPI: whoever registers a name
+there first decides what runs on their computers. `install.sh` and `install.ps1` install from this GitHub
+repository. After your first PyPI release, put `memlayer-mcp[all]` first in their list of sources, and update the
+README's install section.
 
 ## 3. Chrome Web Store
 
@@ -108,6 +104,7 @@ through their "add server" pages. claude-plugins.dev and similar sites pick up p
 
 ## Before the first public release
 
+- Try `install.sh` on a Mac and `install.ps1` on Windows: both have only been tested on Linux.
 - Make the repository public, or host the privacy policy somewhere public.
 - Turn on private security reports, which SECURITY.md tells people to use: in the GitHub repository's settings,
   open the security settings and enable *Private vulnerability reporting*. GitHub offers it for public

@@ -3,7 +3,7 @@ name: forget
 description: Permanently delete something from the user's memlayer memory. Only when the user asks to forget or delete something.
 argument-hint: [what to forget]
 disable-model-invocation: true
-allowed-tools: mcp__plugin_memlayer_memlayer__forget mcp__plugin_memlayer_memlayer__recall mcp__plugin_memlayer_memlayer__memory_search
+allowed-tools: mcp__memlayer__forget mcp__memlayer__recall mcp__memlayer__memory_search
 ---
 
 Forget from memlayer: $ARGUMENTS

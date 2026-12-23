@@ -1717,7 +1717,7 @@ class MemoryStore:
         }
         p.touch(mode=0o600)
         p.chmod(0o600)
-        p.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+        p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return {"path": str(p), "episodes": len(data["episodes"]), "facts": len(data["facts"])}
 
     def close(self) -> None:

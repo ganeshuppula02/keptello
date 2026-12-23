@@ -1,12 +1,13 @@
 #!/bin/sh
-# Runs a memlayer hook. If memlayer isn't installed yet, the session-start hook says how to install it,
-# and every hook exits 0 so the session is never blocked.
-for c in "$(command -v memlayer 2>/dev/null)" "$HOME/.local/bin/memlayer" "$HOME/.cargo/bin/memlayer" \
-         "/opt/homebrew/bin/memlayer" "/usr/local/bin/memlayer"; do
+# Runs a memlayer hook with the memlayer program on this computer. On Windows, Claude Code runs this with the
+# Git Bash that comes with Git for Windows. If memlayer isn't installed yet, the session-start hook tells
+# Claude how to offer it, and every hook exits 0 so the session is never blocked.
+for c in "$(command -v memlayer 2>/dev/null)" "$HOME/.local/bin/memlayer" "$HOME/.local/bin/memlayer.exe" \
+         "$HOME/.cargo/bin/memlayer" "/opt/homebrew/bin/memlayer" "/usr/local/bin/memlayer"; do
   if [ -n "$c" ] && [ -x "$c" ]; then exec "$c" hook "$@"; fi
 done
 if [ "$1" = "session-start" ]; then
   cat >/dev/null
-  echo "The memlayer plugin is installed, but the memlayer program isn't. Tell the user once: install it with uv tool install 'memlayer-mcp[all]' and then run memlayer setup, then restart Claude Code."
+  echo "The memlayer plugin is here, but the memlayer program it needs isn't installed. Mention this once, and offer to install it with the /memlayer:setup skill. Don't install anything unless the user agrees."
 fi
 exit 0

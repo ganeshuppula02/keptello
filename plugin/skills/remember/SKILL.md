@@ -2,7 +2,7 @@
 name: remember
 description: Save something to the user's long-term memory in memlayer. Use when the user asks to remember something, states a lasting preference or decision, or corrects an earlier fact.
 argument-hint: [what to remember]
-allowed-tools: mcp__plugin_memlayer_memlayer__remember mcp__plugin_memlayer_memlayer__recall mcp__plugin_memlayer_memlayer__correct
+allowed-tools: mcp__memlayer__remember mcp__memlayer__recall mcp__memlayer__correct
 ---
 
 Save to memlayer: $ARGUMENTS

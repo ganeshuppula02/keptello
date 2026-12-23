@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import oplog
+from . import config, oplog
 
 if TYPE_CHECKING:
     from .store import MemoryStore
@@ -46,7 +46,7 @@ def _crypto():
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
     except ImportError as e:  # pragma: no cover
-        raise SyncError("Sync needs: pip install 'memlayer[sync]'") from e
+        raise SyncError(f"Sync needs a part that isn't installed. Add it with: {config.INSTALL}") from e
     return AESGCM, Scrypt
 
 
@@ -84,7 +84,7 @@ class SyncFolder:
             cfg = {"version": 1, "kdf": "scrypt", "salt": base64.b64encode(salt).decode(), **SCRYPT,
                    "check": cipher.seal(CHECK_TEXT, b"check")}
             _atomic_write(cfg_path, json.dumps(cfg, indent=2))
-        cfg = json.loads(cfg_path.read_text())
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         self.cipher = Cipher.from_passphrase(passphrase, base64.b64decode(cfg["salt"]), cfg["n"], cfg["r"], cfg["p"])
         try:
             ok = self.cipher.open(cfg["check"], b"check") == CHECK_TEXT
@@ -100,7 +100,7 @@ class SyncFolder:
     def read_device(self, path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         device_id = path.stem
         aad = device_id.encode()
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
         if not lines:
             return {}, []
         head = json.loads(self.cipher.open(lines[0], aad))
@@ -116,7 +116,7 @@ class SyncFolder:
 
 def _atomic_write(path: Path, text: str) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=path.suffix)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
@@ -364,7 +364,7 @@ def from_env(store: MemoryStore) -> SyncFolder | None:
 def _passphrase(file: str | None = None) -> str:
     file = file or os.environ.get("MEMLAYER_SYNC_PASSPHRASE_FILE")
     if file:
-        return Path(file).expanduser().read_text().strip()
+        return Path(file).expanduser().read_text(encoding="utf-8").strip()
     return os.environ.get("MEMLAYER_SYNC_PASSPHRASE", "")
 
 

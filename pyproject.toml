@@ -2,7 +2,7 @@
 # "memlayer" is taken on PyPI by an unrelated project, so the package has its own name.
 # The command you run is still `memlayer`.
 name = "memlayer-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Your own memory for every AI app: one encrypted, portable memory shared by Claude, ChatGPT, Gemini, Cursor and more, over MCP"
 readme = "README.md"
 license = "Apache-2.0"
@@ -58,7 +58,7 @@ packages = ["memlayer"]
 "extension" = "memlayer/_extension"
 
 [tool.hatch.build.targets.sdist]
-include = ["memlayer", "extension", "plugin", ".claude-plugin", "server.json", "tests", "README.md", "LICENSE", "PRIVACY.md", "SECURITY.md", "pyproject.toml"]
+include = ["memlayer", "extension", "plugin", ".claude-plugin", "server.json", "tests", "README.md", "LICENSE", "PRIVACY.md", "SECURITY.md", "install.sh", "install.ps1", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

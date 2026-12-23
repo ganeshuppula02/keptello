@@ -22,7 +22,7 @@ from typing import Literal, Protocol
 
 import numpy as np
 
-from . import model as local_model
+from . import config, model as local_model
 
 log = logging.getLogger("memlayer.embed")
 
@@ -190,7 +190,7 @@ def from_env() -> Embedder | None:
     if choice in ("local", "auto"):
         if importlib.util.find_spec("fastembed") is None:
             if choice == "local":
-                raise RuntimeError("MEMLAYER_EMBEDDER=local needs: pip install 'memlayer[local]'")
+                raise RuntimeError(f"Search by meaning on this computer needs a part that isn't installed. Add it with: {config.INSTALL}")
             log.info("fastembed not installed; using keyword search only")
             return None
         return LocalEmbedder()

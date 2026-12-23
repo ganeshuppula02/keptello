@@ -313,7 +313,7 @@ def restore(db_path: str | Path, which: str | Path, key_file: str | None = None)
     if src.exists() and live.exists() and src.samefile(live):
         raise BackupError("That is the memory file itself, not a backup.")
     key = dbcrypt.resolve_key(live)
-    extra = Path(key_file).expanduser().read_text().strip() if key_file else None
+    extra = Path(key_file).expanduser().read_text(encoding="utf-8").strip() if key_file else None
     conn, src_key = _open_backup(src, [extra, key])
 
     # Open the current memory, if it still can be. A wrong key is a setup problem, not damage: stop there.

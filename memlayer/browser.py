@@ -62,7 +62,7 @@ def write_launcher(python: str | None = None) -> Path:
         p.write_text(f'@echo off\r\n"{python}" -m memlayer.native_host %*\r\n')
     else:
         p = d / "native-host.sh"
-        p.write_text(f'#!/bin/sh\nexec "{python}" -m memlayer.native_host "$@"\n')
+        p.write_text(f'#!/bin/sh\nexec "{python}" -m memlayer.native_host "$@"\n', encoding="utf-8")
         p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return p
 
@@ -88,7 +88,7 @@ def install(browsers: list[str] | None = None, extension_ids: list[str] | None =
         import winreg  # type: ignore[import-not-found]
 
         mpath = home_dir() / f"{HOST_NAME}.json"
-        mpath.write_text(json.dumps(data, indent=2))
+        mpath.write_text(json.dumps(data, indent=2), encoding="utf-8")
         for b in browsers or list(_WIN_KEYS):
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{_WIN_KEYS[b]}\\{HOST_NAME}") as k:
                 winreg.SetValueEx(k, "", 0, winreg.REG_SZ, str(mpath))
@@ -101,12 +101,12 @@ def install(browsers: list[str] | None = None, extension_ids: list[str] | None =
             if browsers is None and not target.parent.exists():
                 continue
             target.mkdir(parents=True, exist_ok=True)
-            (target / f"{HOST_NAME}.json").write_text(json.dumps(data, indent=2))
+            (target / f"{HOST_NAME}.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
             done[b] = str(target / f"{HOST_NAME}.json")
     for d in extra_dirs or []:
         target = Path(d).expanduser()
         target.mkdir(parents=True, exist_ok=True)
-        (target / f"{HOST_NAME}.json").write_text(json.dumps(data, indent=2))
+        (target / f"{HOST_NAME}.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         done[str(target)] = str(target / f"{HOST_NAME}.json")
     return {"launcher": str(launcher), "extension_ids": ids, "installed": done,
             "next": "Load the extension (chrome://extensions → Developer mode → Load unpacked → the extension folder), "
@@ -139,7 +139,7 @@ def status() -> dict[str, Any]:
         for b, d in _DIRS[_platform()].items():
             f = Path(d).expanduser() / f"{HOST_NAME}.json"
             if f.exists():
-                m = json.loads(f.read_text())
+                m = json.loads(f.read_text(encoding="utf-8"))
                 out["browsers"][b] = {"manifest": str(f), "launcher_exists": Path(m["path"]).exists(),
                                       "allowed": m["allowed_origins"]}
     return out

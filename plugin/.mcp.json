@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "memlayer": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/run-memlayer",
-      "args": [],
-      "env": { "MEMLAYER_APP": "claude-code" }
-    }
-  }
-}

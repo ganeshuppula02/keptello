@@ -36,28 +36,35 @@ Claude and Gemini in your browser through the memlayer extension.
 
 ## Install
 
-Two commands. memlayer finds your AI apps and browsers and connects them; it asks before each choice.
+One command installs memlayer, finds your AI apps and browsers, and asks before connecting each. Run it again to
+update.
+
+macOS and Linux:
 
 ```bash
-uv tool install "memlayer-mcp[all]"
+curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/install.sh | sh
 ```
 
-```bash
-memlayer setup
+Windows, in PowerShell (new, and not yet tried on a real Windows computer):
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/install.ps1 | iex"
 ```
 
-Not on PyPI yet? Install from a copy of this repository instead:
+It needs no administrator rights and no Python. It installs [uv](https://docs.astral.sh/uv/) from astral.sh if you
+don't have it, and memlayer in a folder of its own. To read it first: [install.sh](install.sh),
+[install.ps1](install.ps1).
 
-```bash
-uv tool install ".[all]"
-```
+While this repository is private, those addresses don't open. From a copy of the repository, run `./install.sh`
+(or `.\install.ps1`) instead.
 
-`pipx install "memlayer-mcp[all]"` works too. Python 3.11 or newer is needed (uv installs it for you).
+Don't install memlayer from PyPI: it isn't published there, and the package named `memlayer` is another project.
 
 **What `memlayer setup` does**
 
-- Connects **Claude Code, Claude Desktop, Cursor, Windsurf and VS Code**: whichever it finds. It backs up
+- Connects **Claude Code, Codex, Claude Desktop, Cursor, Windsurf and VS Code**: whichever it finds. It backs up
   each app's settings file before editing it and leaves every other setting alone.
+- Offers the **Claude Code plugin** (below), which saves your Claude Code conversations.
 - Connects **Chrome, Edge, Brave, Arc and Chromium** to the browser extension, and copies the extension to
   `~/.memlayer/extension` for you to load once.
 - Downloads the **search model** (about 65 MB, once), so search by meaning works from your first save. If the
@@ -82,7 +89,8 @@ status, and checks each app's settings, then says how to fix anything that fails
 
 **Claude Code plugin**
 
-In Claude Code, install the plugin (after installing memlayer itself, above):
+`memlayer setup` offers it. You can also start here instead: install the plugin in Claude Code, and if memlayer
+isn't on your computer yet, Claude offers to install it and asks first.
 
 ```text
 /plugin install memlayer --marketplace ganeshuppula02/memlayer
@@ -93,19 +101,18 @@ While the repository is private, this needs your git credentials for GitHub on t
 
 The plugin:
 
-- **Connects memlayer to Claude Code**, with no config to edit. If you connected it by hand before,
-  `memlayer setup` removes that entry so the tools don't appear twice.
 - **Loads your memory at the start of each session**: a short summary of what's known about you and about
   the project you're in (matched by the repository's folder name), and how many saved messages are waiting
   for fact extraction.
 - **Saves your Claude Code conversations** to memlayer after each reply, like the browser extension does for
   ChatGPT, Claude and Gemini on the web: what you typed and Claude's written answers, not tool calls, tool
   output or Claude's reasoning. Turn this off with `"claude_code_capture": false` in `~/.memlayer/config.json`.
-- **Adds commands:** `/memlayer:remember`, `/memlayer:recall`, `/memlayer:forget` (always previews first),
+- **Adds commands:** `/memlayer:setup` (installs memlayer), `/memlayer:remember`, `/memlayer:recall`, `/memlayer:forget` (always previews first),
   `/memlayer:extract` (works through the extraction queue), and `/memlayer:status` (runs `memlayer doctor`).
 
-The plugin runs memlayer from your computer, so install memlayer first. It works on macOS and Linux; on
-Windows, use `memlayer setup` to connect Claude Code instead.
+The connection between Claude Code and memlayer is made by `memlayer setup`, the same way on every system. On
+Windows the plugin also needs [Git for Windows](https://git-scm.com/downloads/win), which Claude Code uses to
+fetch it.
 
 **Your first five minutes**
 
@@ -179,9 +186,14 @@ memory through it. It stops after 30 minutes without use.
 memlayer uninstall
 ```
 
-This disconnects memlayer from your apps and browsers. Your memory stays in `~/.memlayer` until you delete it.
+This disconnects memlayer from your apps and browsers. Your memory stays in `~/.memlayer` until you delete it. To
+remove the program too:
 
-**Extras.** `[all]` includes everything. Pick parts instead with `local` (search by meaning on your
+```bash
+uv tool uninstall memlayer-mcp
+```
+
+**Extras.** The installer adds every part. In your own Python setup, `[all]` does the same, or pick parts with `local` (search by meaning on your
 computer, about 70 MB model downloaded once), `sync`, `encrypt`, and `extract` (the Claude extractor).
 
 ## For developers
