@@ -38,6 +38,7 @@ const css = `*{box-sizing:border-box}body{font:16px/1.55 Inter,ui-sans-serif,sys
 .top{height:52px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;padding:0 24px;font-weight:600;color:#6b7280}
 #thread{max-width:720px;margin:0 auto;padding:26px 20px}.me{margin-left:auto;width:fit-content;max-width:80%;background:#f1f2f4;border-radius:18px;padding:10px 16px;margin-bottom:22px}
 form{position:fixed;left:50%;translate:-50%;width:720px;bottom:24px;display:flex;gap:10px;border:1px solid #d1d5db;border-radius:20px;padding:12px 14px;background:#fff}
+@media(prefers-color-scheme:dark){body{background:#14121a;color:#eceaf2}.top{border-color:#2c2935}.me{background:#2a2734}form{background:#1d1b25;border-color:#3b3747}form button{background:#eceaf2;color:#14121a}}
 [contenteditable]{flex:1;min-height:26px;outline:0}form button{border:0;border-radius:99px;background:#1f2328;color:#fff;font:600 14px Inter,sans-serif;padding:0 16px}`;
 const CHAT = `<!doctype html><meta charset=utf-8><title>Lisbon</title><style>${css}</style><div class=top>Your AI chat</div>
 <div id=thread><div class=me>Can you help me plan our days in Lisbon?</div><div data-is-streaming=false><div class=font-claude-response><p>Of course. When are you going, who is coming along,<br>and is there any food I should avoid?</p></div></div></div>
@@ -107,6 +108,26 @@ div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-heigh
   await inbox.waitForTimeout(500);
   await inbox.screenshot({ path: raw('why') });
 
+  // The website is dark, so it shows the same pages in the app's own dark mode.
+  fs.mkdirSync(path.join(OUT, 'site'), { recursive: true });
+  const site = (n) => ({ path: path.join(OUT, 'site', `${n}.png`) });
+  await inbox.emulateMedia({ colorScheme: 'dark' });
+  await inbox.screenshot(site('why'));
+  await inbox.getByRole('button', { name: 'Review' }).click();
+  await inbox.waitForSelector('.card.held');
+  await inbox.screenshot(site('review'));
+  await page.bringToFront();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
+  await page.locator('.ProseMirror').click();
+  await page.keyboard.type('Our Lisbon trip: check the dates, travellers, hotels and allergies');
+  await page.waitForTimeout(1500);
+  await page.locator('memlayer-ui .chip').click();
+  await page.locator('memlayer-ui label.item').first().waitFor();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => document.querySelector('memlayer-ui').shadowRoot.activeElement?.blur());
+  await page.screenshot(site('panel'));
+
   const art = await chromium.launch();
   const p = await art.newPage({ viewport: { width: 1280, height: 800 } });
   const draw = async (html, file, w = 1280, h = 800) => { await p.setViewportSize({ width: w, height: h }); await p.setContent(html); await p.evaluate(() => document.fonts.ready); await p.screenshot({ path: path.join(OUT, file) }); };
@@ -117,7 +138,6 @@ div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-heigh
   await draw(frame('Off until you agree', uri(raw('welcome')), 779, 640), 'store-5-agree.png');
   await draw(tile(440, 280, 1), 'store-promo-440x280.png', 440, 280);
   await draw(tile(1400, 560, 2.2), 'store-marquee-1400x560.png', 1400, 560);
-  for (const n of ['panel', 'why', 'review']) fs.copyFileSync(raw(n), path.join(OUT, `${n}.png`));
   await art.close();
   await ctx.close();
   console.log('images are in', OUT);
