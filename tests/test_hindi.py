@@ -124,6 +124,7 @@ def test_ranking_model_leaves_hindi_and_hinglish_alone():
 
 
 def test_language_setting(monkeypatch):
+    pytest.importorskip("fastembed")
     monkeypatch.setenv("KEPTELLO_EMBEDDER", "local")
     assert type(embed.from_env()) is embed.LocalEmbedder
     monkeypatch.setenv("KEPTELLO_LANGUAGE", "hindi")

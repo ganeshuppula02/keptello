@@ -11,6 +11,9 @@
 function Install-Keptello {
     $repo = 'https://github.com/ganeshuppula02/keptello'
     $python = '3.13'
+    # Windows PowerShell treats anything a program writes to its error output as a failure. Exit codes are checked
+    # instead, so don't stop on it. This holds only inside this function.
+    $ErrorActionPreference = 'Continue'
 
     function Find-Uv {
         $c = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -51,11 +54,8 @@ function Install-Keptello {
                 $src = 'file:///' + (($parts | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/').Replace('%3A', ':')
             }
             Write-Host 'Installing Keptello (a few minutes the first time)...'
-            # Windows PowerShell treats anything a program writes to its error output as a failure, so don't stop on it.
-            $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
             $log = & $uv tool install --python $python --force --reinstall-package keptello "keptello[$extras] @ $src" 2>&1 | ForEach-Object { "$_" }
-            $code = $LASTEXITCODE; $ErrorActionPreference = $old
-            if ($code -eq 0) { $done = $true; break }
+            if ($LASTEXITCODE -eq 0) { $done = $true; break }
         }
         if ($done) { break }
     }
@@ -76,7 +76,7 @@ function Install-Keptello {
     Write-Host "Installed: $exe`n"
     $setup = @('setup') + @("$env:KEPTELLO_SETUP_ARGS".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
     & $exe @setup
-    if (-not (Get-Command Keptello -ErrorAction SilentlyContinue)) { Write-Host "`nOpen a new terminal to use the keptello command." }
+    if (-not (Get-Command keptello -ErrorAction SilentlyContinue)) { Write-Host "`nOpen a new terminal to use the keptello command." }
 }
 
 Install-Keptello
