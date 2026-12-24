@@ -15,7 +15,7 @@ Cursor or Claude Code can use it. Keptello saves your chats word for word, learn
 - **Hard to trick.** Text from a web page can't become a fact about you, and doubtful facts wait for your yes.
 - **English, Hindi and Hinglish.** Ask "when is my sister's wedding?" and it finds "meri behen ki shaadi february me hai".
 
-Keptello is new. It is tested on Linux, and hasn't been tried on a real Mac or Windows computer yet, so please
+Keptello is new. It installs on Windows, Mac and Linux test machines, but few people have used it yet, so please
 [tell us](https://github.com/ganeshuppula02/keptello/issues) what breaks.
 
 ## Install
