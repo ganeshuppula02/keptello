@@ -1,4 +1,4 @@
-:root { --bg:#ffffff; --ink:#1f2328; --mute:#6b7280; --line:#e5e7eb; --soft:#f4f5f7; --accent:#c2410c; --ok:#15803d; --err:#b91c1c; color-scheme: light dark; }
+:root { --bg:#ffffff; --ink:#1f2328; --mute:#6b7280; --line:#e5e7eb; --soft:#f4f5f7; --accent:#c2410c; --fill:#c2410c; --ok:#15803d; --err:#b91c1c; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { :root { --bg:#1f2023; --ink:#ececec; --mute:#9ca3af; --line:#3a3b40; --soft:#2a2b2f; --accent:#f97316; --ok:#4ade80; --err:#f87171; } }
 * { box-sizing: border-box; }
 body { margin: 0; width: 360px; padding: 14px 16px 12px; background: var(--bg); color: var(--ink);
@@ -32,4 +32,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); ou
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
 button.ghost { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; }
 footer { margin: 8px 0 0; }
+button.primary { height: 38px; padding: 0 16px; border-radius: 9px; border: 0; background: var(--fill); color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
 button.wide { width: 100%; margin: 4px 0 6px; font-weight: 600; }

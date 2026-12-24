@@ -3,12 +3,27 @@
 //  - Saves the assistant's replies once they have finished appearing (if turned on).
 //  - Shows a memory button by the message box: relevant memories for what you're typing,
 //    which you can insert into your message. Nothing is ever added without you seeing it.
+// Until you agree on the welcome page, none of this starts: the page isn't read at all.
 "use strict";
 
 (() => {
   const A = globalThis.memlayerAdapterFor(location.hostname);
   if (!A || globalThis.__memlayerLoaded) return;
   globalThis.__memlayerLoaded = true;
+
+  const store = chrome.storage.local;
+  store.get("agreed").then(({ agreed }) => {
+    if (agreed) return start(A);
+    const wait = (c) => {
+      if (!c.agreed?.newValue) return;
+      store.onChanged.removeListener(wait);
+      start(A);
+    };
+    store.onChanged.addListener(wait);
+  });
+})();
+
+function start(A) {
 
   const BLOCK_START = "[memory context, from memlayer]";
   const BLOCK_END = "[/memory context]";
@@ -267,7 +282,7 @@
     if (state && state.error) {
       const d = Object.assign(document.createElement("div"), { className: "empty err" });
       d.textContent = /native messaging host not found|Specified native messaging host/i.test(state.error)
-        ? "memlayer isn't connected. On this computer, run: memlayer-browser install"
+        ? "memlayer isn't connected. On this computer, run: memlayer setup"
         : state.error;
       list.append(d);
       insertBtn.disabled = true;
@@ -457,4 +472,4 @@
 
   place();
   setInterval(place, 1000); // sites re-render the message box; keep the button next to it
-})();
+}

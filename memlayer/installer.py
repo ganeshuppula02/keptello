@@ -283,7 +283,7 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
             report["extension"] = str(ext)
             report["next"].append(
                 f"Load the extension once: open chrome://extensions, turn on Developer mode, click Load unpacked, "
-                f"and choose {ext}")
+                f"and choose {ext}. Then click Agree and turn on in the page that opens")
     report["command"] = command
     report["next"].append("Restart your AI apps so they start memlayer, then run: memlayer doctor")
     report["next"].append("Bring in your past chats and see what memlayer learned about you: memlayer start")

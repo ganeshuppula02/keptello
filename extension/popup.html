@@ -12,10 +12,16 @@
   <span id="state" class="pill">Checking…</span>
 </header>
 
+<section id="agree" hidden>
+  <p><b>memlayer is off.</b> It reads and saves nothing until you have seen what it keeps and agreed.</p>
+  <button id="welcome" type="button" class="primary wide">See what it saves</button>
+</section>
+
 <section id="connect" hidden>
   <p><b>Not connected to memlayer on this computer.</b></p>
-  <p>Install memlayer, then run this once in a terminal:</p>
-  <pre><code>memlayer-browser install</code></pre>
+  <p>The extension needs the free memlayer program. <a href="https://github.com/ganeshuppula02/memlayer#install" target="_blank" rel="noopener">How to install it</a>.
+  Already installed? Run this in a terminal:</p>
+  <pre><code>memlayer setup</code></pre>
   <button id="copy" type="button" class="ghost">Copy command</button>
   <p class="small" id="err"></p>
 </section>
@@ -33,7 +39,7 @@
 </form>
 <div id="results" aria-live="polite"></div>
 
-<section class="settings" aria-label="Settings">
+<section class="settings" id="settings" aria-label="Settings">
   <label class="row"><span>Pause memory everywhere</span><input type="checkbox" id="paused"></label>
   <div class="row sites">
     <span>Remember chats on</span>

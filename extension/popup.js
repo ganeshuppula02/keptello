@@ -5,10 +5,14 @@ const ask = (type, data = {}) => chrome.runtime.sendMessage({ type, ...data });
 const appName = (a) => ({ "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini" })[a] || a || "";
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 let settings = null;
+let agreed = false;
 
 async function loadSettings() {
   const r = await ask("getSettings");
   settings = r.result.settings;
+  agreed = r.result.agreed;
+  $("agree").hidden = agreed;
+  $("settings").hidden = !agreed;
   $("paused").checked = settings.paused;
   $("saveReplies").checked = settings.saveReplies;
   $("suggest").checked = settings.suggest;
@@ -25,7 +29,10 @@ let lastStatus = null;
 function showState(st) {
   const pill = $("state");
   if (!st) return;
-  if (!st.connected) {
+  if (!agreed) {
+    pill.textContent = "Off";
+    pill.className = "pill";
+  } else if (!st.connected) {
     pill.textContent = "Not connected";
     pill.className = "pill bad";
   } else if (settings?.paused) {
@@ -134,9 +141,13 @@ $("open-inbox").addEventListener("click", async () => {
   if (!r.ok) $("open-inbox").textContent = "Couldn't open it: " + r.error;
   else window.close();
 });
+$("welcome").addEventListener("click", async () => {
+  await ask("openWelcome");
+  window.close();
+});
 $("copy").addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText("memlayer-browser install");
+    await navigator.clipboard.writeText("memlayer setup");
     $("copy").textContent = "Copied";
   } catch {
     $("copy").textContent = "Select the text above to copy";

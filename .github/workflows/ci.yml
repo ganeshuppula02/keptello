@@ -2,7 +2,8 @@ name: CI
 
 # Kept cheap on purpose: GitHub rounds each job up to a whole minute and bills macOS at 10x Linux.
 # Every push: Linux tests on the oldest and newest supported Python, plus one job for packaging, the
-# Claude Code plugin and the browser tests. macOS only when started by hand (Actions → CI → Run workflow).
+# Claude Code plugin and the browser tests. macOS and Windows run on every push once the repository is public, where
+# GitHub doesn't charge for them; before that, only when started by hand (Actions → CI → Run workflow).
 on:
   push:
     branches: [main]
@@ -24,6 +25,9 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -79,7 +83,7 @@ jobs:
         run: PYTHON=.venv/bin/python node tests/browser/start.e2e.js
 
   test-macos:
-    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    if: ${{ !github.event.repository.private || inputs.macos }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -93,7 +97,7 @@ jobs:
         run: .venv/bin/python -m pytest -q
 
   install-windows:
-    if: github.event_name == 'workflow_dispatch' && inputs.windows
+    if: ${{ !github.event.repository.private || inputs.windows }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

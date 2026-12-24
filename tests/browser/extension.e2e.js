@@ -70,6 +70,30 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     sw.on('console', (m) => console.log('[sw]', m.text()));
   }
 
+  await step('Nothing is read or saved before you agree on the welcome page', async () => {
+    const welcome = ctx.pages().find((p) => p.url().endsWith('/welcome.html')) || (await ctx.waitForEvent('page', { predicate: (p) => p.url().endsWith('/welcome.html') }));
+    await page.goto('https://chatgpt.com/');
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('Typed before agreeing.');
+    await page.keyboard.press('Enter');
+    await sleep(2500);
+    assert.equal(await page.locator('memlayer-ui').count(), 0);
+    const kept = await sw.evaluate(async () => JSON.stringify([await chrome.storage.local.get(null), await remember({ site: 'chatgpt', role: 'user', content: 'Typed before agreeing.' })]));
+    assert.match(kept, /not agreed/);
+    assert.ok(!kept.includes('Typed'), kept);
+    assert.equal(rows('SELECT count(*) FROM episodes')[0]?.[0] || 0, 0);
+    await welcome.locator('#no').click();
+    assert.ok(await welcome.locator('#off').isVisible());
+    await welcome.reload();
+    if (SHOTS) await welcome.screenshot({ path: path.join(SHOTS, 'welcome.png'), fullPage: true });
+    await welcome.locator('#yes').click();
+    await welcome.locator('#ok').waitFor();
+    await page.locator('memlayer-ui .chip').waitFor(); // starts in the open chat, without a reload
+    await sleep(2500);
+    assert.equal(rows('SELECT count(*) FROM episodes')[0]?.[0] || 0, 0); // what came before stays out
+    await welcome.close();
+  });
+
   await step('ChatGPT: a sent message is saved, an old reply is not, the new reply is', async () => {
     await page.goto('https://chatgpt.com/');
     const box = page.locator('#prompt-textarea');

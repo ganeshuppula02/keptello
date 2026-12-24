@@ -55,6 +55,9 @@ const settle = () => new Promise((r) => setTimeout(r, 80));
     },
   };
   const { ctx, local } = load(host);
+  assert.equal((await ctx.remember(msg('before agreeing'))).skipped, 'not agreed');
+  assert.equal(local.data.queue, undefined);
+  local.data.agreed = 'yes';
   for (let i = 0; i < 5; i++) assert.ok((await ctx.remember(msg(`offline ${i}`))).queued);
   assert.equal(local.data.queue.length, 5);
 
@@ -77,6 +80,7 @@ const settle = () => new Promise((r) => setTimeout(r, 80));
   console.log('ok - the same words in another chat are saved, a repeat in the same chat is not');
 
   const off = load({ up: false });
+  off.local.data.agreed = 'yes';
   off.local.data.queue = Array.from({ length: 5000 }, (_, i) => ({ content: `m${i}` }));
   await off.ctx.remember(msg('one more'));
   assert.equal(off.local.data.queue.length, 5000);

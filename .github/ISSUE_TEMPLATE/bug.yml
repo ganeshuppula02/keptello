@@ -1,0 +1,31 @@
+name: Something doesn't work
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**This page is public. Please don't paste real memories, chats or keys.** Use made-up examples."
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what did you expect, and what happened?
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your computer
+      options: [macOS (Apple chip), macOS (Intel), Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Which app or site?
+      placeholder: ChatGPT in Chrome, Claude Code, Cursor...
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What does "memlayer doctor" say?
+      description: It shows settings and folder names, not memories. Read it before you paste, and remove anything private.
+      render: text

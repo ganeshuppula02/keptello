@@ -138,7 +138,7 @@ def markdown(res: dict[str, Any]) -> str:
         "with numbers other projects report on their own data.",
         "- Facts are given as an ideal extractor would produce them. Real AI apps will extract some facts wrongly or "
         "miss them, so real-world results with facts will be lower.",
-        "- For comparison with other systems, run the LoCoMo and LongMemEval adapters (see README).",
+        "- For comparison with other systems, run the LoCoMo and LongMemEval adapters (see docs/RESULTS.md).",
         "",
     ]
     return "\n".join(out)

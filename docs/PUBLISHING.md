@@ -1,10 +1,29 @@
 # Publishing memlayer
 
+## First launch, in this order
+
+Each step needs the one before it.
+
+1. **Make the repository public:** *Settings → General → Danger Zone → Change visibility*. The install command, the plugin and
+   the website's links start working. GitHub Actions are free for public repositories, and the tests then also run on macOS
+   and Windows on each push.
+2. **Turn on private security reports:** *Settings → Advanced Security → Private vulnerability reporting → Enable*. SECURITY.md
+   sends people there.
+3. **Turn on the website:** *Settings → Pages → Deploy from a branch → `main`, folder `/docs`*. It appears at
+   `https://ganeshuppula02.github.io/memlayer/`. Put that address in the repository's *About* box.
+4. **Run the tests:** *Actions → CI → Run workflow*. Wait until macOS and Windows are green.
+5. **Install it on a real Mac and a real Windows computer** with the public command, and try ChatGPT, Claude and Gemini with the
+   extension. The automatic tests use stand-in pages, not the live sites (`extension/adapters.js`).
+6. **Claim the package name** on PyPI (section 2) before you tell many people: until then, someone else could take it.
+7. **Submit the extension** to the Chrome Web Store (section 3).
+8. **Let about ten people install it** while you watch or they tell you where they got stuck. Fix that first.
+9. Then announce it, and list it in the MCP Registry and the plugin directory (sections 4 and 5).
+
 ## 1. Choose the package name
 
 "memlayer" is taken on PyPI by an unrelated project. The package is currently named `memlayer-mcp`
 (`name` in `pyproject.toml`); the command stays `memlayer`. If you pick another name, change it there and in
-the install commands in README.md, `memlayer/installer.py` and `memlayer/doctor.py` (search for
+`memlayer/installer.py` and `memlayer/doctor.py` (search for
 `memlayer-mcp`).
 
 ## 2. PyPI, through GitHub Actions (no token stored anywhere)
@@ -35,29 +54,24 @@ README's install section.
 
 ## 3. Chrome Web Store
 
-1. Register as a Chrome Web Store developer (one-time fee) at the Chrome Web Store developer dashboard.
-2. Build the zip (or take it from the GitHub release):
+1. Register at the [developer dashboard](https://chrome.google.com/webstore/devconsole): a one-time $5 fee, 2-step verification
+   on the Google account, and a choice between *trader* and *non-trader* (traders' name and address are shown).
+2. Build the zip:
 
    ```bash
    python3 scripts/package_extension.py
    ```
 
-3. Upload `dist/memlayer-extension-<version>.zip`, and fill in the listing:
-   - **Summary:** Your own memory for ChatGPT, Claude and Gemini, stored on your computer.
-   - **Category:** Productivity.
-   - **Single purpose:** Save the user's AI chat messages to memlayer on their computer and show related
-     memories next to the message box.
-   - **Permission reasons:** `nativeMessaging`: talks to the memlayer program installed on the user's
-     computer, which stores the memory. `storage`: keeps settings and messages waiting to be saved.
-     `alarms`: retries saving messages when memlayer was unreachable. Host access (chatgpt.com,
-     chat.openai.com, claude.ai, gemini.google.com): reads the message box and replies on those sites
-     only, to save them and to insert memories the user picks.
-   - **Data use:** collects website content (chat text) and stores it only on the user's computer; not
-     sold, not used for unrelated purposes, not used for credit decisions.
-   - **Privacy policy:** a public link to `PRIVACY.md` (the repository must be public, or host the file).
-   - **Screenshots:** the memory panel and the popup (1280×800).
-4. After approval, copy the store's extension ID into `STORE_EXTENSION_ID` in `memlayer/browser.py` and
-   release a new version, so `memlayer setup` lets the store version connect.
+3. Upload `dist/memlayer-extension-<version>.zip` as a new item, **and don't submit it yet**. The store gives it an ID, shown
+   in the dashboard's address and on the item's page (32 letters).
+4. Put that ID in `STORE_EXTENSION_ID` in `memlayer/browser.py` and push to `main`. **Do this before you submit.** The browser
+   lets only listed extensions talk to memlayer, so without it the store's reviewer sees an extension that can't connect.
+5. Fill in the tabs from [STORE_LISTING.md](STORE_LISTING.md), and submit. The repository must be public by then: the privacy
+   policy, the source and the reviewer's install command are all there.
+6. Once it is approved, link to it from README.md, `docs/index.html` and the setup messages in `memlayer/installer.py`.
+
+Chrome's rules since August 2026 ask every extension to show what it collects and get a clear yes first. That is
+`extension/welcome.html`. If the extension ever collects something new, change that page and ask again.
 
 ## 4. Claude Code plugin
 
@@ -101,12 +115,3 @@ there too.
 
 Glama and Smithery list servers from public GitHub repositories: once the repository is public, add it
 through their "add server" pages. claude-plugins.dev and similar sites pick up public plugin marketplaces.
-
-## Before the first public release
-
-- Try `install.sh` on a Mac and `install.ps1` on Windows: both have only been tested on Linux.
-- Make the repository public, or host the privacy policy somewhere public.
-- Turn on private security reports, which SECURITY.md tells people to use: in the GitHub repository's settings,
-  open the security settings and enable *Private vulnerability reporting*. GitHub offers it for public
-  repositories only, so do this right after making it public.
-- Check the extension on the live ChatGPT, Claude and Gemini sites (`extension/adapters.js`).

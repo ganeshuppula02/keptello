@@ -110,7 +110,7 @@ def install(browsers: list[str] | None = None, extension_ids: list[str] | None =
         done[str(target)] = str(target / f"{HOST_NAME}.json")
     return {"launcher": str(launcher), "extension_ids": ids, "installed": done,
             "next": "Load the extension (chrome://extensions → Developer mode → Load unpacked → the extension folder), "
-                    "then open ChatGPT, Claude or Gemini."}
+                    "click Agree and turn on in the page that opens, then open ChatGPT, Claude or Gemini."}
 
 
 def uninstall() -> dict[str, Any]:

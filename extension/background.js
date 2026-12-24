@@ -71,6 +71,11 @@ async function settings() {
   return { ...DEFAULTS, ...(s || {}), sites: { ...DEFAULTS.sites, ...(s?.sites || {}) } };
 }
 
+// Nothing is read or saved before you agree on the welcome page.
+async function agreed() {
+  return !!(await chrome.storage.local.get("agreed")).agreed;
+}
+
 async function ignoredChats() {
   const { ignoredChats: m } = await chrome.storage.local.get("ignoredChats");
   return m || {};
@@ -141,6 +146,7 @@ async function flushOnce() {
 }
 
 async function remember(msg) {
+  if (!(await agreed())) return { skipped: "not agreed" };
   const s = await settings();
   if (s.paused || !s.sites[msg.site]) return { skipped: "off" };
   if (msg.role === "assistant" && !s.saveReplies) return { skipped: "replies off" };
@@ -163,7 +169,7 @@ async function remember(msg) {
 async function updateBadge() {
   const s = await settings();
   const { queue: q = [] } = await chrome.storage.local.get("queue");
-  const text = s.paused ? "off" : q.length ? String(Math.min(q.length, 999)) : "";
+  const text = !(await agreed()) ? "!" : s.paused ? "off" : q.length ? String(Math.min(q.length, 999)) : "";
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color: s.paused ? "#6b7280" : "#c2410c" });
 }
@@ -174,7 +180,7 @@ const handlers = {
   remember,
   async recall(msg) {
     const s = await settings();
-    if (s.paused || !s.sites[msg.site]) return { facts: [], evidence: [], off: true };
+    if (!(await agreed()) || s.paused || !s.sites[msg.site]) return { facts: [], evidence: [], off: true };
     return call("recall", { query: msg.query, site: msg.site, limit: 6, max_tokens: 1200, draft: true });
   },
   async search(msg) {
@@ -209,13 +215,23 @@ const handlers = {
   async getSettings(msg) {
     const s = await settings();
     const chats = await ignoredChats();
-    return { settings: s, chatIgnored: !!(msg.chatKey && chats[msg.chatKey]) };
+    return { agreed: await agreed(), settings: s, chatIgnored: !!(msg.chatKey && chats[msg.chatKey]) };
   },
   async setSettings(msg) {
     const s = { ...(await settings()), ...msg.settings };
     await chrome.storage.local.set({ settings: s });
     await updateBadge();
     return s;
+  },
+  async agree(msg) {
+    await handlers.setSettings({ settings: msg.settings || {} });
+    await chrome.storage.local.set({ agreed: new Date().toISOString() });
+    await updateBadge();
+    return { agreed: true };
+  },
+  async openWelcome() {
+    await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
+    return { opened: true };
   },
   async ignoreChat(msg) {
     const chats = await ignoredChats();
@@ -239,5 +255,8 @@ chrome.alarms.create("flush", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "flush") flushQueue().catch(() => {});
 });
-chrome.runtime.onInstalled.addListener(() => updateBadge());
+chrome.runtime.onInstalled.addListener(async () => {
+  await updateBadge();
+  if (!(await agreed())) await handlers.openWelcome();
+});
 chrome.runtime.onStartup.addListener(() => updateBadge());

@@ -455,7 +455,7 @@ def memory_sync() -> dict[str, Any]:
     """Sync memory with the user's other devices now (it also syncs by itself every 30 seconds of use).
     Returns what was pulled and pushed and the list of devices. Needs MEMLAYER_SYNC_DIR to be set."""
     if not os.environ.get("MEMLAYER_SYNC_DIR"):
-        return {"enabled": False, "how": "Set MEMLAYER_SYNC_DIR to a folder synced between devices, and a passphrase. See README."}
+        return {"enabled": False, "how": "Set MEMLAYER_SYNC_DIR to a folder synced between devices, and a passphrase. See docs/GUIDE.md."}
     report = _sync(force=True) or {}
     report["status"] = sync.status(store())
     return report

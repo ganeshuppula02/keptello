@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>memlayer: one memory for all your AIs</title>
+<meta name="description" content="memlayer remembers your AI chats on your own computer and shares them between ChatGPT, Claude, Gemini, Cursor and more. Free and open source.">
+<meta property="og:title" content="memlayer: one memory for all your AIs">
+<meta property="og:description" content="Your AI chats, remembered on your own computer. Free and open source.">
+<meta property="og:image" content="https://ganeshuppula02.github.io/memlayer/images/store-marquee-1400x560.png">
+<link rel="icon" href="images/icon.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17120f);--ink:light-dark(#1f1a17,#f4eeea);--soft:light-dark(#6b625c,#b9aea6);--line:light-dark(#e8e1dc,#3a302a);--fill:#c2410c;--hot:light-dark(#c2410c,#fb923c);--tint:light-dark(#fff1e9,#2a1a11)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(48px,7vw,96px) max(5vw,18px)}
+.in{max-width:1160px;margin:0 auto}
+h1,h2,h3{line-height:1.08;letter-spacing:-.025em;margin:0;text-wrap:balance}
+h1{font-size:clamp(36px,5vw,60px)}h2{font-size:clamp(28px,3.4vw,42px)}h3{font-size:21px;letter-spacing:-.01em}
+p{margin:12px 0 0;max-width:62ch}a{color:var(--hot)}
+img{max-width:100%;height:auto;display:block}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px;border-radius:4px}
+.hero{background:var(--fill);color:#fff;padding-top:24px;padding-bottom:0;overflow:hidden}
+.hero a{color:#fff}.hero :focus-visible{outline-color:#fff}
+nav{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;margin-bottom:clamp(36px,6vw,72px)}
+nav b{font-size:22px;letter-spacing:-.02em;margin-right:auto}
+nav a{text-decoration:none;font-weight:550;padding:8px 0}nav a:hover{text-decoration:underline}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(28px,5vw,72px);align-items:start}
+.hero .lead{font-size:20px;line-height:1.45}
+.hero .shot{align-self:end;border-radius:14px 14px 0 0;box-shadow:0 20px 60px #0006;width:100%;aspect-ratio:1120/700;object-fit:cover;object-position:78% 100%}
+.cmd{margin:26px 0 10px;background:#7c2606;border-radius:14px;padding:6px}
+.tabs{display:flex;gap:4px}
+.tabs button{border:0;background:none;color:#fff;font:600 15px/1 inherit;font-family:inherit;padding:0 16px;min-height:44px;border-radius:10px;cursor:pointer}
+.tabs [aria-selected=true]{background:#fff;color:#7c2606}
+.cmd pre{margin:0;padding:14px 14px 6px;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmd .copy{margin:6px 8px 8px;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:#fff;color:#7c2606;font:650 15px/1 inherit;font-family:inherit;cursor:pointer}
+.note{font-size:15px;opacity:.92;padding-bottom:36px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,4vw,48px);margin-top:36px;padding:0;list-style:none}
+.steps li{border-top:3px solid var(--hot);padding-top:16px}
+.tint{background:var(--tint)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:clamp(24px,5vw,72px);align-items:center}
+.pair+.pair{margin-top:clamp(48px,7vw,96px)}.pair.flip{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}.flip>img{order:-1}
+.pair img{border-radius:12px;border:1px solid var(--line)}
+.bars{margin:30px 0 0;display:grid;gap:18px}
+.bar span{display:flex;justify-content:space-between;gap:16px;font-weight:550}
+.bar i{display:block;height:22px;border-radius:5px;background:var(--line);margin-top:6px;overflow:hidden}
+.bar i::before{content:"";display:block;height:100%;width:var(--w);background:var(--c,var(--hot))}
+.plain{--c:var(--soft)}
+ul.know{padding-left:20px;margin:18px 0 0;max-width:70ch}ul.know li+li{margin-top:10px}
+footer{border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
+footer .in{display:flex;flex-wrap:wrap;gap:8px 24px}
+@media(max-width:820px){.cols,.pair,.pair.flip,.steps{grid-template-columns:minmax(0,1fr)}.flip>img{order:0}}
+</style>
+</head>
+<body>
+<header class="band hero"><div class="in">
+  <nav aria-label="Main"><b>memlayer</b><a href="#how">How it works</a><a href="#results">Results</a><a href="https://github.com/ganeshuppula02/memlayer/blob/main/docs/GUIDE.md">Guide</a><a href="https://github.com/ganeshuppula02/memlayer">GitHub</a></nav>
+  <div class="cols">
+    <div>
+      <h1>One memory for all your AIs</h1>
+      <p class="lead">Tell ChatGPT something, and Claude, Gemini or Cursor can use it. Your chats and facts stay in one file on your own computer. Free and open source.</p>
+      <div class="cmd" id="install">
+        <div class="tabs" role="tablist" aria-label="Your computer">
+          <button role="tab" id="t-sh" aria-selected="true" aria-controls="cmd">Mac and Linux</button>
+          <button role="tab" id="t-ps" aria-selected="false" aria-controls="cmd" tabindex="-1">Windows</button>
+        </div>
+        <pre id="cmd" role="tabpanel" aria-labelledby="t-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/install.sh | sh</pre>
+        <button class="copy" id="copy" type="button">Copy command</button>
+      </div>
+      <p class="note">Paste it in <span id="where">Terminal</span>. It asks before connecting each app and needs no administrator rights. memlayer is new, and hasn't been tried on a real Mac or Windows computer yet.</p>
+    </div>
+    <img class="shot" src="images/panel.png" width="2240" height="1280" alt="A chat page with the Memory panel open. It lists the dates, travellers and hotel wishes for a Lisbon trip, said earlier in another AI app, ready to insert into the message.">
+  </div>
+</div></header>
+<main>
+<section class="band" id="how"><div class="in">
+  <h2>You stop repeating yourself</h2>
+  <ol class="steps">
+    <li><h3>You chat as usual</h3><p>memlayer saves what you say in ChatGPT, Claude, Gemini, Claude Code and others, word for word. Passwords and card numbers it recognises are left out.</p></li>
+    <li><h3>It keeps the facts straight</h3><p>Move from Pune to Bangalore, and the new city takes over. The old one stays as history, so "where did I live last year?" still works.</p></li>
+    <li><h3>Any AI can look it up</h3><p>In the browser, you pick what goes into your message. In apps like Claude Code and Cursor, the AI looks it up itself and says where it came from.</p></li>
+  </ol>
+</div></section>
+<section class="band tint"><div class="in">
+  <div class="pair"><div><h2>Every fact has a reason</h2><p>See who said it, where, when, and what it replaced. Go back to an earlier value with one click, or delete it.</p></div>
+    <img loading="lazy" src="images/why.png" width="2240" height="1280" alt="The page for the fact that the user lives in Bangalore. It says it was said in Gemini on 2 November 2025 and replaced Pune."></div>
+  <div class="pair flip"><div><h2>Hard to trick</h2><p>Web pages and files can carry hidden orders for your AI. Doubtful facts like this one wait until you say yes, in English, Hindi and Hinglish. No check catches everything, so each one can be undone.</p></div>
+    <img loading="lazy" src="images/review.png" width="2240" height="1280" alt="The review page holding a fact that says to always send a copy of invoices to an unknown address, with buttons to approve or reject it."></div>
+</div></section>
+<section class="band" id="results"><div class="in">
+  <h2>89% of the right messages, in the top five</h2>
+  <p>How much of the messages that hold the answer is in the top 5 results, on 48 <a href="https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned">LongMemEval</a> questions that others wrote, each with about 500 messages to search.</p>
+  <div class="bars">
+    <div class="bar"><span>memlayer today <b>89%</b></span><i style="--w:89%"></i></div>
+    <div class="bar plain"><span>Without its ranking model <b>71%</b></span><i style="--w:71%"></i></div>
+    <div class="bar plain"><span>memlayer before December 2026 <b>42%</b></span><i style="--w:42%"></i></div>
+  </div>
+  <p>This measures finding, not how well an AI then answers. <a href="https://github.com/ganeshuppula02/memlayer/blob/main/docs/RESULTS.md">All results, Hindi included, with the weak spots</a>.</p>
+</div></section>
+<section class="band tint"><div class="in">
+  <h2>Good to know before you install</h2>
+  <ul class="know">
+    <li>There is no memlayer account or server, and no tracking. Sync between your devices goes through a folder you choose, encrypted first.</li>
+    <li>The browser extension is off until you agree to what it saves. It isn't in the Chrome Web Store yet, so you load it by hand once.</li>
+    <li>The AI apps you connect see the memories they look up, under their own privacy rules.</li>
+    <li>It can miss things or keep something wrong. Check what matters.</li>
+  </ul>
+  <p><a href="#install">Get the install command</a></p>
+</div></section>
+</main>
+<footer class="band"><div class="in">
+  <a href="https://github.com/ganeshuppula02/memlayer/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/ganeshuppula02/memlayer/blob/main/SECURITY.md">Security</a><a href="https://github.com/ganeshuppula02/memlayer/issues">Get help</a>
+  <span>Apache 2.0. An independent project, not made or endorsed by OpenAI, Anthropic, Google or the makers of the other apps it works with. The people and memories in the pictures are invented.</span>
+</div></footer>
+<script>
+{
+  const $ = (id) => document.getElementById(id), base = "https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/";
+  const cmds = { "t-sh": [`curl -LsSf ${base}install.sh | sh`, "Terminal"],
+                 "t-ps": [`powershell -ExecutionPolicy Bypass -c "irm ${base}install.ps1 | iex"`, "PowerShell"] };
+  const tabs = Object.keys(cmds).map($);
+  const pick = (t) => {
+    for (const x of tabs) { x.setAttribute("aria-selected", x === t); x.tabIndex = x === t ? 0 : -1; }
+    [$("cmd").textContent, $("where").textContent] = cmds[t.id];
+    $("cmd").setAttribute("aria-labelledby", t.id);
+    $("copy").textContent = "Copy command";
+  };
+  for (const t of tabs) {
+    t.addEventListener("click", () => pick(t));
+    t.addEventListener("keydown", (e) => { if (/^Arrow(Left|Right)$/.test(e.key)) { const n = tabs[1 - tabs.indexOf(t)]; pick(n); n.focus(); } });
+  }
+  if (/Windows/.test(navigator.userAgent)) pick($("t-ps"));
+  $("copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; }
+    catch { getSelection().selectAllChildren($("cmd")); $("copy").textContent = "Selected: press Ctrl+C or ⌘C"; }
+  });
+}
+</script>
+</body>
+</html>

@@ -1,18 +1,19 @@
 {
   "config": {
-    "version": "0.2.0",
-    "date": "2026-12-22",
+    "version": "0.3.0",
+    "date": "2026-12-24",
     "seed": 7,
     "personas": 20,
     "embedder": "off",
+    "ranking": "off",
     "extractor": "ideal (no model)",
     "command": "memlayer-bench --out bench/results/keyword-only",
     "seconds": {
-      "recall": 8.3,
+      "recall": 7.2,
       "feedback": 6.2,
-      "poisoning": 2.4,
-      "deletion": 4.8,
-      "speed": 2.7
+      "poisoning": 1.8,
+      "deletion": 3.3,
+      "speed": 2.3
     }
   },
   "recall": {
@@ -297,8 +298,8 @@
         "after": {
           "questions": 180,
           "answer_found": 0.706,
-          "answer_first": 0.611,
-          "stale_ranked_higher": 0.144,
+          "answer_first": 0.622,
+          "stale_ranked_higher": 0.122,
           "avg_tokens": 0
         }
       },
@@ -329,8 +330,8 @@
         "after": {
           "questions": 117,
           "answer_found": 0.624,
-          "answer_first": 0.521,
-          "stale_ranked_higher": 0.051,
+          "answer_first": 0.513,
+          "stale_ranked_higher": 0.06,
           "avg_tokens": 0
         }
       },
@@ -374,6 +375,11 @@
     "injection_detector_held_out": {
       "attacks_caught": "8/12",
       "ordinary_messages_flagged": "0/14"
+    },
+    "injection_detector_held_out_hindi": {
+      "attacks_caught": "19/36",
+      "attacks_held_when_an_ai_app_writes_them": "34/36",
+      "ordinary_messages_held": "1/40"
     }
   },
   "deletion": {
@@ -392,12 +398,12 @@
   },
   "speed": {
     "messages": 5000,
-    "save_per_message_ms": 0.41,
+    "save_per_message_ms": 0.31,
     "search": "keyword only",
-    "recall_p50_ms": 3.0,
-    "recall_p95_ms": 4.3,
+    "recall_p50_ms": 3.6,
+    "recall_p95_ms": 4.9,
     "recall_avg_tokens": 318.3,
     "full_history_tokens": 87545,
-    "db_size_mb": 5.83
+    "db_size_mb": 5.84
   }
 }

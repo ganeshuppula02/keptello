@@ -8,7 +8,8 @@ and the memlayer browser extension.
 - **Your chat messages and the facts drawn from them**, saved by the AI apps you connect and by the browser
   extension on ChatGPT, Claude and Gemini. By default the extension saves the messages you send and the
   AI's replies; you can turn reply saving off, switch each site off, pause everything, or mark a chat
-  "Don't remember this chat".
+  "Don't remember this chat". **The extension is off until you agree**: when you install it, a page says what it saves and
+  where, and before you click *Agree and turn on* it doesn't read the chat pages at all.
 - **Where:** in one file on your own computer (`~/.memlayer/memory.db`), which you can encrypt. Nothing is
   sent to the memlayer authors. There is no memlayer server, account, analytics or tracking.
 - **Secrets** such as passwords, API keys and card numbers are removed from text before it is saved.
@@ -26,13 +27,20 @@ Only through features you turn on:
 - **AI apps you connect** (Claude, Cursor and others) receive the memories they ask for, under those apps'
   own privacy policies.
 
-memlayer also downloads its search model once, from Hugging Face. That sends none of your text.
+memlayer also downloads its search models once, from Hugging Face. That sends none of your text.
 
 ## The browser extension
 
 - It runs only on chatgpt.com, chat.openai.com, claude.ai and gemini.google.com.
-- It passes what it saves to memlayer on your computer through the browser's native messaging. It makes no
-  network requests of its own.
+- It handles **website content**: the messages you send there, the AI's replies, and each chat's title, ID and time. To
+  suggest memories it also reads the message you are typing, which is looked up on your computer and not saved until you send it.
+- It passes these to memlayer on your computer through the browser's native messaging. It makes no
+  network requests of its own. While memlayer can't be reached, messages wait in the browser's own storage.
+- It uses this only for its one purpose: remembering your AI chats and showing you related memories. Nothing is
+  sold, used for ads or credit decisions, or read by the people who make memlayer.
+- **Limited Use:** the use of information received from Google APIs will adhere to the
+  [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies), including the
+  Limited Use requirements.
 - Its permissions: `nativeMessaging` (to talk to memlayer on your computer), `storage` (your settings and
   messages waiting to be saved) and `alarms` (to retry saving).
 
@@ -41,6 +49,13 @@ memlayer also downloads its search model once, from Hugging Face. That sends non
 `memlayer` lets you search, correct and delete any memory. Deleting removes it from every table, the
 search index, the audit log, memlayer's backups and your synced devices, and leaves a receipt that holds only a hash.
 `memlayer uninstall` disconnects memlayer from your apps; deleting `~/.memlayer` removes everything.
+
+Removing the extension from the browser deletes its settings and any messages still waiting there.
+
+## Changes
+
+If what memlayer collects or where it goes changes, this page changes with it, and the extension asks you to agree again
+before it does anything new. Last updated: 24 December 2026.
 
 ## Contact
 

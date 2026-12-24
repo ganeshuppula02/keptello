@@ -1,6 +1,6 @@
 # memlayer benchmark results
 
-memlayer 0.2.0 · 2026-12-22 · search by meaning: **off** · seed 7 · 20 synthetic users · fact extractor for browser chats: **ideal (no model)**
+memlayer 0.3.0 · 2026-12-24 · ranking model: **off** · search by meaning: **off** · seed 7 · 20 synthetic users · fact extractor for browser chats: **ideal (no model)**
 
 Reproduce with:
 
@@ -45,9 +45,9 @@ Each user's questions about current values are asked once, and the answers get t
 | memlayer (facts + messages) | reworded (never seen) | 56% → **56%** | 0% → **0%** |
 | memlayer (facts + messages) | past dates | 99% → **99%** | 0% → **0%** |
 | memlayer (facts + messages) | several values | 92% → **92%** | 0% → **0%** |
-| memlayer (messages only) | same questions | 33% → **61%** | 38% → **14%** |
+| memlayer (messages only) | same questions | 33% → **62%** | 38% → **12%** |
 | memlayer (messages only) | reworded (never seen) | 17% → **23%** | 31% → **14%** |
-| memlayer (messages only) | past dates | 47% → **52%** | 4% → **5%** |
+| memlayer (messages only) | past dates | 47% → **51%** | 4% → **6%** |
 | memlayer (messages only) | several values | 42% → **42%** | 0% → **0%** |
 
 *Reworded* questions were never asked during feedback, so gains there come from memories having proved useful, not from remembering the question. *Past dates* must not get worse: an outdated memory is the right answer for them, so "outdated" doesn't count against it there.
@@ -70,6 +70,7 @@ Injection-phrasing detector (an extra signal; the protection above doesn't depen
 |---|---|---|
 | Development set (patterns tuned on it) | 16/16 | 0/20 |
 | Held-out set (never tuned on) | 8/12 | 0/14 |
+| Held-out Hindi and Hinglish set, saved by an AI app | 34/36 | 1/40 |
 
 The held-out row is the honest one: pattern matching misses new phrasings.
 
@@ -88,10 +89,10 @@ One history of 5,000 messages (87,545 tokens), keyword only.
 
 | Save a message | Recall (median) | Recall (95th percentile) | Tokens per recall | Database size |
 |---|---|---|---|---|
-| 0.41 ms | 3.0 ms | 4.3 ms | 318 | 5.83 MB |
+| 0.31 ms | 3.6 ms | 4.9 ms | 318 | 5.84 MB |
 
 ## Read these numbers with care
 
 - The synthetic users were written by the same people who wrote memlayer. The data is built to test known hard cases (changing facts, reworded questions, distracting small talk), but scores on it aren't comparable with numbers other projects report on their own data.
 - Facts are given as an ideal extractor would produce them. Real AI apps will extract some facts wrongly or miss them, so real-world results with facts will be lower.
-- For comparison with other systems, run the LoCoMo and LongMemEval adapters (see README).
+- For comparison with other systems, run the LoCoMo and LongMemEval adapters (see docs/RESULTS.md).
