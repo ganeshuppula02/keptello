@@ -148,7 +148,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.waitForSelector('dialog >> text=Restore this backup?');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'inbox-restore.png') });
   await page.locator('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
-  await page.waitForSelector('text=Your memory');
+  await page.waitForSelector('dialog', { state: 'hidden' }); // it closes once the restore is done
   const count = (text) => String(execFileSync(PY, ['-c', `import sqlite3,sys; print(sqlite3.connect(${JSON.stringify(db)}).execute("select count(*) from episodes where content=?", (sys.argv[1],)).fetchone()[0])`, text])).trim();
   assert.equal(count('Saved after the backup'), '0');
   assert.equal(count('I work remotely on Fridays'), '1');
