@@ -33,9 +33,12 @@ def home(tmp_path, monkeypatch):
     return h
 
 
+APPS = "Library/Application Support" if sys.platform == "darwin" else ".config"  # where apps keep their settings
+
+
 def pretend_installed(h, *apps):
-    dirs = {"cursor": ".cursor", "claude-desktop": ".config/Claude", "windsurf": ".codeium/windsurf",
-            "vscode": ".config/Code/User", "chromium": ".config/chromium"}
+    dirs = {"cursor": ".cursor", "claude-desktop": f"{APPS}/Claude", "windsurf": ".codeium/windsurf",
+            "vscode": f"{APPS}/Code/User", "chromium": f"{APPS}/{'Chromium' if sys.platform == 'darwin' else 'chromium'}"}
     for a in apps:
         (h / dirs[a]).mkdir(parents=True, exist_ok=True)
 
@@ -66,7 +69,7 @@ def test_connects_only_installed_apps_and_keeps_their_settings(home, monkeypatch
     assert cur["theme"] == "dark" and cur["mcpServers"]["other"] == {"command": "x"}
     assert cur["mcpServers"]["keptello"] == {"command": COMMAND[0], "args": COMMAND[1:], "env": {"KEPTELLO_APP": "cursor"}}
     assert (home / ".cursor" / "mcp.json.keptello-backup").exists()
-    vs = json.loads((home / ".config" / "Code" / "User" / "mcp.json").read_text())
+    vs = json.loads((home / APPS / "Code" / "User" / "mcp.json").read_text())
     assert vs["servers"]["keptello"]["type"] == "stdio"
     assert "mcp add keptello --scope user -e KEPTELLO_APP=claude-code" in (home / "claude-calls.log").read_text()
 
