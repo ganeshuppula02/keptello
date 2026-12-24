@@ -22,7 +22,7 @@ from typing import Literal, Protocol
 
 import numpy as np
 
-from . import config, model as local_model
+from . import config, hindi, model as local_model
 
 log = logging.getLogger("memlayer.embed")
 
@@ -82,9 +82,7 @@ class LocalEmbedder:
                 if not local_model.ready(self.model_name):
                     raise RuntimeError(local_model.describe(self.model_name))
                 try:
-                    from fastembed import TextEmbedding
-
-                    self._model = TextEmbedding(self.model_name, cache_dir=str(local_model.folder()), local_files_only=True)
+                    self._model = local_model.text_model(self.model_name, str(local_model.folder()), local_files_only=True)
                 except Exception as e:
                     local_model.forget_ready(self.model_name)  # damaged or deleted files: fetch them again
                     raise RuntimeError(f"could not load the search model {self.model_name}: {e}"[:200]) from e
@@ -94,6 +92,32 @@ class LocalEmbedder:
         m = self._load()
         vecs = list(m.query_embed(texts) if kind == "query" else m.passage_embed(texts))
         return _normalise(np.vstack(vecs))
+
+
+class IndianEmbedder(LocalEmbedder):
+    """Hindi, Hinglish and English in one space (indic-e5-small, MIT; also trained on 12 other Indian languages).
+
+    Two things make it work on short chat messages. Hinglish is turned into Hindi script first. And half of what
+    all texts of one language have in common is taken out of their vectors, because otherwise "is in Hindi" counts
+    as a likeness, and a Hindi question finds any Hindi message before the right one in another language."""
+
+    min_similarity = 0.40  # unrelated: 99% below 0.31; the right one: median 0.44, a quarter below 0.34
+    weak_similarity = 0.25
+    alias_similarity = 0.80  # relation names this close may mean the same (see conflicts.py)
+    keyword_weight = 0.5   # a question and its answer are often in different languages, and share few words
+
+    def __init__(self) -> None:
+        super().__init__(local_model.INDIAN)
+        self._centres: np.ndarray | None = None
+
+    def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
+        m = self._load()
+        if self._centres is None:
+            own = np.load(hindi.DATA / "language_centres.npy", allow_pickle=False).astype(np.float32)
+            self._centres = (own + own.mean(0)) / 2
+        lang = [2 if hindi.is_hinglish(t) else 1 if hindi.is_hindi(t) else 0 for t in texts]
+        said = [hindi.to_devanagari(t) if n == 2 else t for t, n in zip(texts, lang)]
+        return _normalise(_normalise(np.vstack(list(m.embed([f"query: {t}" for t in said])))) - self._centres[lang])
 
 
 class GeminiEmbedder:
@@ -193,5 +217,6 @@ def from_env() -> Embedder | None:
                 raise RuntimeError(f"Search by meaning on this computer needs a part that isn't installed. Add it with: {config.INSTALL}")
             log.info("fastembed not installed; using keyword search only")
             return None
-        return LocalEmbedder()
+        model = os.environ.get("MEMLAYER_EMBED_MODEL") or local_model.chosen()
+        return IndianEmbedder() if model == local_model.INDIAN else LocalEmbedder(model)
     raise RuntimeError(f"Unknown MEMLAYER_EMBEDDER '{choice}': use auto, local, gemini or none")

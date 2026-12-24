@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from .store import MemoryStore
 
 from .store import SUBJECT_ALIASES, _id, now_iso
+from .words import CHARS
 
 DEFAULTS = {
     "proposal_ttl_days": 30,
@@ -42,7 +43,7 @@ _FILLER = re.compile(r"\b(a|an|the|very|really|quite|just)\b")
 
 def _key(value: str) -> str:
     v = _FILLER.sub(" ", value.lower())
-    return re.sub(r"[^\w]+", " ", v).strip()
+    return re.sub(f"[^{CHARS}]+", " ", v).strip()
 
 
 def _days_since(ts: str | None, now: datetime) -> float:
@@ -116,7 +117,7 @@ def _unify_subjects(store: MemoryStore, at: str) -> int:
     ).fetchall()
     for r in rows:
         db.execute("UPDATE facts SET subject='user' WHERE id=?", (r["id"],))
-        db.execute("UPDATE facts_fts SET text=? WHERE id=?", (f"user {r['predicate']} {r['value']}", r["id"]))
+        db.execute("UPDATE facts_fts SET text=?2, sound=sounds(?2) WHERE id=?1", (r["id"], f"user {r['predicate']} {r['value']}"))
     if rows:
         _resolve_exclusive_clashes(store, at)
     return len(rows)

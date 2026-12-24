@@ -154,6 +154,7 @@ class Options:
     browser: bool | None = None
     plugin: bool | None = None           # the Claude Code plugin
     embedder: str | None = None          # local | gemini | none
+    language: str | None = None          # english | hindi
     encrypt: bool | None = None
     sync_dir: str | None = None          # "" to turn sync off
     sync_passphrase_file: str | None = None
@@ -179,7 +180,20 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
     if emb == "local" and not has("fastembed"):
         report["next"].append(f"Search by meaning needs a part that isn't installed. Add it with: {config.INSTALL}")
     cfg["embedder"] = emb
-    step("search by meaning", _get_model(ask, report) if emb == "local" and has("fastembed") else emb)
+    if emb == "local" and has("fastembed"):
+        from . import model
+
+        lang = opts.language or ask.choose(
+            "Which languages do you chat in? hindi covers Hindi, Hinglish and English; english is best for English only",
+            ["english", "hindi"], cfg.get("language") or ("hindi" if _writes_hindi(db) else "english"))
+        if lang != cfg.get("language", "english"):
+            report["next"].append("Restart your AI apps, so they all search in the new language setting. Your memories are "
+                                  "prepared for it in the background; a big memory takes a while.")
+        cfg["language"] = lang
+        step("search by meaning", _get_model(ask, report, os.environ.get("MEMLAYER_EMBED_MODEL") or model.chosen(lang))
+             + (", Hindi and English" if lang == "hindi" else ""))
+    else:
+        step("search by meaning", emb)
 
     # Encryption
     enc_available = has("sqlcipher3")
@@ -300,11 +314,27 @@ def _plugin(opts: Options, ask: Asker, report: dict[str, Any]) -> str | None:
     return "installed"
 
 
-def _get_model(ask: Asker, report: dict[str, Any]) -> str:
+def _writes_hindi(db: Path) -> bool:
+    """To suggest the right language to someone who already has memories."""
+    from . import hindi
+    from .store import MemoryStore
+
+    if not db.exists():
+        return False
+    try:
+        st = MemoryStore(db)
+        try:
+            return hindi.used_in(st.db)
+        finally:
+            st.close()
+    except Exception:  # e.g. the key isn't available: just don't suggest
+        return False
+
+
+def _get_model(ask: Asker, report: dict[str, Any], name: str) -> str:
     """Download the search model now, while the user is watching, rather than at their first save."""
     from . import model
 
-    name = os.environ.get("MEMLAYER_EMBED_MODEL", model.DEFAULT_MODEL)
     problem = model.fetch_with_progress(name, ask.say, ask.out)
     if not problem:
         if model.fetch_ranking(ask.say, ask.out):
@@ -403,6 +433,8 @@ def main(argv: list[str] | None = None) -> None:
                       help="also save your Claude Code conversations, through the memlayer plugin")
     plug.add_argument("--no-plugin", dest="plugin", action="store_false")
     ap.add_argument("--search", choices=["local", "gemini", "none"], help="search by meaning")
+    ap.add_argument("--language", choices=["english", "hindi"],
+                    help="what you chat in; hindi covers Hindi, Hinglish and English")
     enc = ap.add_mutually_exclusive_group()
     enc.add_argument("--encrypt", action="store_true", default=None)
     enc.add_argument("--no-encrypt", dest="encrypt", action="store_false")
@@ -416,6 +448,7 @@ def main(argv: list[str] | None = None) -> None:
         if x not in clients.BY_KEY:
             ap.error(f"unknown app {x!r}")
     opts = Options(yes=a.yes, clients=apps, browser=False if a.no_browser else None, plugin=a.plugin, embedder=a.search,
+                   language=a.language,
                    encrypt=a.encrypt, sync_dir=a.sync_dir, sync_passphrase_file=a.sync_passphrase_file,
                    extractor=a.extractor)
     ask = Asker(assume_yes=a.yes)

@@ -13,14 +13,14 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
-import re
 import threading
 import time
 from typing import Protocol
 
 import numpy as np
 
-from . import model as local_model
+from . import hindi, model as local_model
+from .words import words
 
 log = logging.getLogger("memlayer.rerank")
 
@@ -52,9 +52,9 @@ def cross_encoder(**kw):
 
 
 def readable(text: str) -> bool:
-    """Mostly Latin letters, which is all this model was taught."""
+    """Mostly Latin letters and not Hinglish: this model knows English."""
     letters = [c for c in text if c.isalpha()]
-    return bool(letters) and sum(c < "\u0250" for c in letters) >= 0.7 * len(letters)
+    return bool(letters) and sum(c < "\u0250" for c in letters) >= 0.7 * len(letters) and not hindi.is_hinglish(text)
 
 
 class LocalReranker:
@@ -107,7 +107,7 @@ def passage(text: str, query: str, found: str | None = None, size: int = 1200) -
         return text
     if found:
         return found[:size]
-    words = {w[:5] for w in re.findall(r"\w+", query.lower()) if len(w) > 2}
+    asked = {w[:5] for w in words(query) if len(w) > 2}
     starts = range(0, max(1, len(text) - size // 2), size // 2)
-    best = max(starts, key=lambda s: len(words & {w[:5] for w in re.findall(r"\w+", text[s:s + size].lower())}))
+    best = max(starts, key=lambda s: len(asked & {w[:5] for w in words(text[s:s + size])}))
     return text[best:best + size]

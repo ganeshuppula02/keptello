@@ -24,6 +24,9 @@ from typing import Any, Callable
 from . import config
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
+INDIAN = "memlayer/indic-e5-small"  # Hindi, Hinglish and English
+_INDIAN_SOURCE = ("cidcodes/indic-e5-small", "ffd733c5a6bf7176ac423d683da51a1fae3462a8")  # always this version
+INDIAN_MB = 58
 STALL_SECONDS = 45       # no new data for this long: give up on this way of downloading
 RETRY_SECONDS = 3600     # after a failure, the background download waits this long
 LOCK_STALE_SECONDS = 120
@@ -31,6 +34,29 @@ LOCK_STALE_SECONDS = 120
 
 class ModelError(RuntimeError):
     pass
+
+
+def chosen(language: str | None = None) -> str:
+    """The search model for the languages picked at setup."""
+    return INDIAN if (language or os.environ.get("MEMLAYER_LANGUAGE", "")).strip().lower() in ("hindi", "hinglish", "hi") else DEFAULT_MODEL
+
+
+def text_model(name: str, cache_dir: str, local_files_only: bool = False, **kw):
+    """The library's search model class, which has to be told about models it doesn't list."""
+    from fastembed import TextEmbedding
+
+    if name != INDIAN:
+        return TextEmbedding(name, cache_dir=cache_dir, local_files_only=local_files_only, **kw)
+    from fastembed.common.model_description import ModelSource, PoolingType
+    from huggingface_hub import snapshot_download
+
+    if not any(m["model"] == INDIAN for m in TextEmbedding.list_supported_models()):
+        TextEmbedding.add_custom_model(INDIAN, pooling=PoolingType.MEAN, normalization=True, dim=384,
+                                       sources=ModelSource(hf=_INDIAN_SOURCE[0]), model_file="onnx/model_quantized.onnx",
+                                       license="mit", size_in_gb=INDIAN_MB / 1000)
+    path = snapshot_download(_INDIAN_SOURCE[0], revision=_INDIAN_SOURCE[1], cache_dir=cache_dir, local_files_only=local_files_only,
+                             allow_patterns=["config.json", "tokenizer*.json", "onnx/model_quantized.onnx"])
+    return TextEmbedding(INDIAN, specific_model_path=path, **kw)
 
 
 def folder() -> Path:
@@ -107,6 +133,8 @@ def _total_mb(model: str) -> int:
 
     if model == rerank.MODEL:
         return rerank.SIZE_MB
+    if model == INDIAN:
+        return INDIAN_MB
     try:
         from fastembed import TextEmbedding
     except ImportError as e:
@@ -264,15 +292,13 @@ def _follow(model: str, out) -> str | None:
 
 
 def _child(model: str, target: str) -> None:
-    from fastembed import TextEmbedding
-
     from . import rerank
 
     try:
         if model == rerank.MODEL:
             n = len(list(rerank.cross_encoder(cache_dir=target).rerank("memlayer", ["memlayer"])))
         else:
-            n = len(next(iter(TextEmbedding(model, cache_dir=target).query_embed("memlayer"))))
+            n = len(next(iter(text_model(model, target).query_embed("memlayer"))))
     except Exception as e:
         # The library reports only "could not load"; its last known reason is more use.
         sys.exit(f"{type(e).__name__}: {e}".splitlines()[0])
@@ -291,7 +317,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--again", action="store_true", help="check the files again, and download what is missing")
     a = ap.parse_args(argv)
     config.load()
-    model = a.name or os.environ.get("MEMLAYER_EMBED_MODEL", DEFAULT_MODEL)
+    model = a.name or os.environ.get("MEMLAYER_EMBED_MODEL") or chosen()
     if a.quiet:
         try:
             fetch(model)

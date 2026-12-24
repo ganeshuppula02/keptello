@@ -12,6 +12,7 @@ import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -20,7 +21,8 @@ import numpy as np
 
 from . import dbcrypt, oplog
 from .embed import Embedder, hurry
-from . import rerank
+from . import hindi, rerank
+from .words import CHARS, FTS, words as all_words
 from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact, risk
 
 SCHEMA = """
@@ -38,7 +40,7 @@ CREATE TABLE IF NOT EXISTS episodes(
   flagged INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ep_scope ON episodes(scope, occurred_at);
-CREATE VIRTUAL TABLE IF NOT EXISTS episodes_fts USING fts5(id UNINDEXED, content, tokenize='porter unicode61');
+CREATE VIRTUAL TABLE IF NOT EXISTS episodes_fts USING fts5(id UNINDEXED, content, sound, tokenize="__FTS__");
 
 CREATE TABLE IF NOT EXISTS facts(
   id TEXT PRIMARY KEY,
@@ -60,7 +62,7 @@ CREATE TABLE IF NOT EXISTS facts(
 );
 CREATE INDEX IF NOT EXISTS fa_key ON facts(scope, subject, predicate, status);
 CREATE INDEX IF NOT EXISTS fa_src ON facts(source_episode_id);
-CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(id UNINDEXED, text, tokenize='porter unicode61');
+CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(id UNINDEXED, text, sound, tokenize="__FTS__");
 
 CREATE TABLE IF NOT EXISTS recall_log(
   id TEXT PRIMARY KEY,
@@ -92,7 +94,7 @@ CREATE TABLE IF NOT EXISTS chunks(
   text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chunks_ep ON chunks(episode_id);
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(id UNINDEXED, episode_id UNINDEXED, text, tokenize='porter unicode61');
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(id UNINDEXED, episode_id UNINDEXED, text, sound, tokenize="__FTS__");
 -- Whether a recalled memory helped. Synced; deleted along with its memory.
 CREATE TABLE IF NOT EXISTS feedback(
   id TEXT PRIMARY KEY,
@@ -144,7 +146,7 @@ CREATE TABLE IF NOT EXISTS deletion_receipts(
   reason TEXT,
   deleted TEXT NOT NULL
 );
-"""
+""".replace("__FTS__", FTS)
 
 STOPWORDS = set(
     "a an the and or but if of to in on at for with by from as is are was were be been being do does did "
@@ -182,10 +184,10 @@ def _norm(s: str) -> str:
 
 
 def _fts_query(text: str) -> str | None:
-    words = [w for w in re.findall(r"[\w']+", text.lower()) if w not in STOPWORDS and len(w) > 1]
+    words = [w for w in all_words(text) if w not in STOPWORDS and len(w) > 1]
     if not words:
         return None
-    return " OR ".join(f'"{w.replace(chr(34), "")}"' for w in dict.fromkeys(words))
+    return "- sound : (" + " OR ".join(f'"{w.replace(chr(34), "")}"' for w in dict.fromkeys(words)) + ")"
 
 
 # Words that match many memories without saying what a question is about ("which bank do I *use*").
@@ -219,25 +221,37 @@ def _limit_weak(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _or_sounds(q: str | None, keys: list[str]) -> str | None:
+    """Also find Hindi and Hinglish words however they are spelled (see hindi.py)."""
+    if not keys:
+        return q
+    by_sound = "sound : (" + " OR ".join(f'"{k}"' for k in keys) + ")"
+    return f"{q} OR {by_sound}" if q else by_sound
+
+
 def _recall_query(text: str) -> tuple[str | None, str | None]:
     """(the question's own words, words that mean the same) as two full-text queries."""
     from .conflicts import SYNONYMS
 
-    words = [w for w in re.findall(r"[\w']+", text.lower()) if w not in STOPWORDS and len(w) > 1]
-    core = [w for w in words if w not in FILLER_TERMS]
-    own = _fts_query(" ".join(core or words))
-    plain = " " + " ".join(w.removesuffix("'s") for w in re.findall(r"[\w']+", text.lower())) + " "
+    keys = hindi.question_sounds(text)
+    said = [w for w in all_words(text) if w not in STOPWORDS and len(w) > 1]
+    if keys:  # Hindi or Hinglish: also search by sound, and leave out its small words
+        said = [w for w in said if unicodedata.normalize("NFC", hindi.to_devanagari(w)) not in hindi.STOPWORDS]
+    core = [w for w in said if w not in FILLER_TERMS]
+    own = _fts_query(" ".join(core or said))
+    own = _or_sounds(own, keys)
+    plain = " " + " ".join(w.removesuffix("'s") for w in all_words(text)) + " "
     more: list[str] = []
     for group in [*SYNONYMS, *RELATED]:
         if any(f" {name} " in plain for name in group):
             more += [n for n in group if f" {n} " not in plain and n not in more]
-    return own, " OR ".join(f'"{n}"' for n in more) or None
+    return own, ("- sound : (" + " OR ".join(f'"{n}"' for n in more) + ")" if more else None)
 
 
 def query_terms(text: str) -> list[str]:
     """A question's content words as short hashes of their first five letters: enough to tell whether two
     questions are about the same thing, without keeping the question's text."""
-    words = {w[:5] for w in re.findall(r"[\w']+", text.lower())
+    words = {w[:5] for w in all_words(text)
              if w not in STOPWORDS and w not in GENERIC_TERMS and len(w) > 2}
     return sorted(hashlib.sha256(w.encode()).hexdigest()[:8] for w in words)
 
@@ -272,7 +286,7 @@ def _unquote_note(note: str) -> str:
     return re.sub(r"user kept '.*' instead", "user kept the other fact", note, flags=re.S)
 
 
-DATA_VERSION = 1  # raise it when _upgrade gains a step; a backup is made before older files are changed
+DATA_VERSION = 2  # raise it when _upgrade gains a step; a backup is made before older files are changed
 RRF_K = 60  # reciprocal rank fusion constant
 RERANK_SECONDS = 1.5  # on a slow computer it reads fewer
 RERANK_TOP = 30  # how many matches the reranker reads
@@ -336,6 +350,7 @@ class MemoryStore:
         self.db.execute("PRAGMA secure_delete=ON")
         if self._backups:
             self._backup_before_upgrade()
+        self.db.create_function("sounds", 1, hindi.sounds, deterministic=True)  # see SCHEMA
         self.db.executescript(SCHEMA)
         self._migrate()
         oplog.install(self.db)
@@ -388,7 +403,27 @@ class MemoryStore:
                         self.db.execute(f"UPDATE {table} SET note=? WHERE id=?", (clean, r["id"]))
             self._rewrite_logged_notes(_unquote_note)
             self.db.execute("UPDATE maintenance_runs SET report=json_remove(report, '$.merged')")
+        if version < 2:
+            self._rebuild_word_index()
+        if version < DATA_VERSION:
             self.db.execute(f"PRAGMA user_version={DATA_VERSION}")
+
+    def _rebuild_word_index(self) -> None:
+        """Older versions cut words of Hindi and many other scripts into pieces, and had no spelling keys."""
+        if "sound" in {r[1] for r in self.db.execute("PRAGMA table_info(episodes_fts)")}:
+            return  # a new file
+        if not self.db.in_transaction:
+            self.db.execute("BEGIN IMMEDIATE")
+            if "sound" in {r[1] for r in self.db.execute("PRAGMA table_info(episodes_fts)")}:
+                return  # another app did it while this one waited
+        for table, fill in (("episodes_fts", "(id, content, sound) SELECT id, content, sounds(content) FROM episodes"),
+                            ("facts_fts", "(id, text, sound) SELECT id, t, sounds(t) FROM "
+                                          "(SELECT id, subject||' '||predicate||' '||value AS t FROM facts)"),
+                            ("chunks_fts", "(id, episode_id, text, sound) SELECT id, episode_id, text, sounds(text) FROM chunks")):
+            create = next(s for s in SCHEMA.split(";") if f"EXISTS {table} " in s)
+            self.db.execute(f"DROP TABLE {table}")
+            self.db.execute(create)
+            self.db.execute(f"INSERT INTO {table}{fill}")
 
     def _rewrite_logged_notes(self, change) -> None:
         """Apply change(note) to notes inside the change log that sync uploads."""
@@ -482,7 +517,7 @@ class MemoryStore:
                 (ep, at, occurred, source_app, role, origin, scope, clean, json.dumps(kinds), int(flagged),
                  int(extract_later and not flagged), conversation_id, turn, external_id),
             )
-            self.db.execute("INSERT INTO episodes_fts(id, content) VALUES(?,?)", (ep, clean))
+            self.db.execute("INSERT INTO episodes_fts(id, content, sound) VALUES(?1,?2,sounds(?2))", (ep, clean))
             if conversation_id:
                 title = redact(conversation_title.strip())[0][:300] if conversation_title and conversation_title.strip() else None
                 self.db.execute("INSERT OR IGNORE INTO conversations VALUES(?,?,?,?)",
@@ -564,7 +599,7 @@ class MemoryStore:
             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (fid, subject, predicate, value, int(exclusive), scope, origin, status, vf, at, supersedes, ep, note),
         )
-        self.db.execute("INSERT INTO facts_fts(id, text) VALUES(?,?)", (fid, f"{subject} {predicate} {value}"))
+        self.db.execute("INSERT INTO facts_fts(id, text, sound) VALUES(?1,?2,sounds(?2))", (fid, f"{subject} {predicate} {value}"))
         replaced = []
         if status == "ended":
             self.db.execute("UPDATE facts SET valid_to=? WHERE id=?", (until, fid))
@@ -750,7 +785,7 @@ class MemoryStore:
             order = {e: i for i, e in enumerate(src_hits)}
             seen = set(vec)
             vec += sorted((f for f in via if f not in seen), key=lambda f: order[via[f]])
-        fused = self._fuse([kw], [vec], rel, short=True)
+        fused = self._fuse([kw], [vec], rel, short=True, keyword_weight=self._keyword_weight(qvec))
         scored = []
         for fid, (base, how) in fused.items():
             r = self.db.execute("SELECT * FROM facts WHERE id=?", (fid,)).fetchone()
@@ -811,6 +846,7 @@ class MemoryStore:
                                    [*args, limit]).fetchall()
             return [self._episode_item(r, None) for r in rows]
         kw, part_kw, snips, part_of = [], [], {}, {}
+        keys = re.findall(r'"([^"]+)"', q.partition(" OR sound : ")[2] or (q if q.startswith("sound") else "")) if q else []
         if q:
             for r in self.db.execute(
                 "SELECT e.id, snippet(episodes_fts, 1, '', '', ' … ', 48) FROM episodes_fts JOIN episodes e "
@@ -843,7 +879,7 @@ class MemoryStore:
         rel = [r[0] for r in self.db.execute(
             f"SELECT e.id FROM episodes_fts JOIN episodes e ON e.id=episodes_fts.id WHERE episodes_fts MATCH ? AND {where} "
             "ORDER BY bm25(episodes_fts) LIMIT ?", [related, *args, n])] if related else []
-        fused = self._fuse([kw, part_kw], [vec, part_vec], rel)
+        fused = self._fuse([kw, part_kw], [vec, part_vec], rel, keyword_weight=self._keyword_weight(qvec))
         rows = []
         for eid, (base, how) in fused.items():
             r = self.db.execute("SELECT * FROM episodes WHERE id=?", (eid,)).fetchone()
@@ -862,6 +898,8 @@ class MemoryStore:
             item = self._episode_item(r, snips.get(eid))
             if eid not in snips and eid in part_text:  # show the right stretch of a long message matched by meaning
                 item["excerpt"] = self._best_window(part_text[eid], q, qvec)
+            elif keys and eid in snips and len(r["content"]) > len(snips[eid]):
+                item["excerpt"] = self._better_snippet(snips[eid], part_of.get(eid) or r["content"], keys)
             item["matched_by"] = how
             if how == "meaning" and eid in self._weak:
                 item["match"] = "weak"
@@ -869,6 +907,12 @@ class MemoryStore:
                 item["flagged"] = flag
             out.append(item)
         return out
+
+    @staticmethod
+    def _better_snippet(snippet: str, text: str, keys: list[str]) -> str:
+        """SQLite's snippet shows the start of a message that matched only by sound."""
+        have = set((hindi.sounds(snippet) or "").split())
+        return snippet if have & set(keys) else hindi.around(text, keys) or snippet
 
     def _second_look(self, query: str, rows: list[tuple], parts: dict[str, str]) -> list[tuple]:
         """Let the reranker reorder the best matches (search score, factor, message, ...). How well a message answers
@@ -897,7 +941,7 @@ class MemoryStore:
         starts = list(range(0, max(1, len(text) - size // 2), size // 2))
         wins = [text[s:s + size] for s in starts]
         words = {w[:5] for w in re.findall(r'"([^"]+)"', q or "")}
-        scores = [sum(w[:5] in words for w in re.findall(r"[\w']+", x.lower())) for x in wins]
+        scores = [sum(w[:5] in words for w in all_words(x)) for x in wins]
         best = max(range(len(wins)), key=lambda i: scores[i])
         if not scores[best] and qvec is not None and self.embedder and len(wins) > 1:
             try:
@@ -908,9 +952,12 @@ class MemoryStore:
         x = wins[best]
         return ("… " if starts[best] else "") + x.strip() + (" …" if starts[best] + size < len(text) else "")
 
+    def _keyword_weight(self, qvec) -> float:
+        return getattr(self.embedder, "keyword_weight", 1.0) if qvec is not None else 1.0
+
     @staticmethod
     def _fuse(keyword: list[list[str]], meaning: list[list[str]], related: list[str],
-              short: bool = False) -> dict[str, tuple[float, str]]:
+              short: bool = False, keyword_weight: float = 1.0) -> dict[str, tuple[float, str]]:
         """Reciprocal rank fusion: items ranked high by keywords or by meaning, or found by both, come first.
 
         A long message is searched as a whole and in parts. Its better place counts, not the sum: otherwise long
@@ -928,7 +975,7 @@ class MemoryStore:
         for i in [*kw, *(i for i in vec if i not in kw), *(i for i in rel if i not in kw and i not in vec)]:
             how = "+".join(label for label, found in (("keyword", kw), ("meaning", vec)) if i in found)
             words = kw.get(i, 0.0) + rel.get(i, 0.0) if short else kw.get(i, rel.get(i, 0.0) / 2)
-            fused[i] = (words + vec.get(i, 0.0), how or "related words")
+            fused[i] = (words * keyword_weight + vec.get(i, 0.0), how or "related words")
         return fused
 
     # ------------------------------------------------------------ browsing
@@ -958,7 +1005,7 @@ class MemoryStore:
         if conversation_id:
             where.append("e.conversation_id=?")
             args.append(conversation_id)
-        q = _fts_query(query) if query else None
+        q = _or_sounds(_fts_query(query), hindi.question_sounds(query)) if query else None
         qvec = self._query_vector(query) if query else None
         limit = max(1, min(limit, 50))
         hits = self._search_episodes(q, qvec, _norm(scope) if scope else None, None, include_untrusted, limit,
@@ -1057,7 +1104,7 @@ class MemoryStore:
                 for i, (start, text) in enumerate(split_text(content)):
                     cid = f"ch_{ep[3:]}_{i}"
                     self.db.execute("INSERT OR IGNORE INTO chunks VALUES(?,?,?,?,?)", (cid, ep, i, start, text))
-                    self.db.execute("INSERT INTO chunks_fts(id, episode_id, text) VALUES(?,?,?)", (cid, ep, text))
+                    self.db.execute("INSERT INTO chunks_fts(id, episode_id, text, sound) VALUES(?1,?2,?3,sounds(?3))", (cid, ep, text))
         return len(rows)
 
     # ------------------------------------------------------------- vectors
@@ -1307,7 +1354,7 @@ class MemoryStore:
         if subject:
             where.append("f.subject=?")
             args.append(_norm(subject))
-        q = _fts_query(query) if query else None
+        q = _or_sounds(_fts_query(query), hindi.question_sounds(query)) if query else None
         if q:
             where.append("f.id IN (SELECT id FROM facts_fts WHERE facts_fts MATCH ?)")
             args.append(q)
@@ -1559,10 +1606,10 @@ class MemoryStore:
     def grounded(value: str, text: str) -> bool:
         """Does the value come from the message? At least half of its words (by their first five letters)
         must appear in it. Catches facts an extractor invented or inferred too freely."""
-        words = [w for w in re.findall(r"[\w']+", value.lower()) if len(w) > 2 or w.isdigit()]
+        words = [w for w in all_words(value) if len(w) > 2 or w.isdigit()]
         if not words:
             return value.strip().lower() in text.lower()
-        msg = {w[:5] for w in re.findall(r"[\w']+", text.lower())}
+        msg = {w[:5] for w in all_words(text)}
         return sum(w[:5] in msg for w in words) * 2 >= len(words)
 
     def save_extraction(self, episode_id: str, facts: Iterable[dict[str, Any]], extractor: str = "unknown") -> dict[str, Any]:
@@ -1761,7 +1808,7 @@ class MemoryStore:
         texts = [t.strip() for t in texts if t and len(t.strip()) >= 3]
         if not texts:
             return
-        pat = re.compile("|".join(rf"(?<!\w){re.escape(t)}(?!\w)" for t in texts), re.I)
+        pat = re.compile("|".join(rf"(?<![{CHARS}]){re.escape(t)}(?![{CHARS}])" for t in texts), re.I)
         for table, key, col in (("facts", "id", "note"), ("feedback", "id", "note"), ("deletion_receipts", "id", "reason")):
             for r in self.db.execute(f"SELECT {key}, {col} FROM {table} WHERE {col} IS NOT NULL").fetchall():
                 if pat.search(r[1]):
@@ -1784,7 +1831,7 @@ class MemoryStore:
             "conversation_titles": self.db.execute("SELECT count(*) FROM conversations WHERE title LIKE ?", (like,)).fetchone()[0],
         }
         # An exact-phrase search: "any of these words" would match unrelated messages sharing a word.
-        words = re.findall(r"[\w']+", text.lower())
+        words = all_words(text)
         q = '"' + " ".join(w.replace('"', "") for w in words) + '"' if words else None
         if q:
             hits["episode_index"] = self.db.execute("SELECT count(*) FROM episodes_fts WHERE episodes_fts MATCH ?", (q,)).fetchone()[0]

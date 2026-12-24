@@ -27,6 +27,8 @@ Claude and Gemini in your browser through the memlayer extension.
   Keyword and meaning results are combined, and it runs on your device by default.
 - **The best answer comes first.** A small model on your computer reads your question together with the best 30
   matches and puts the ones that answer it on top.
+- **Hindi and Hinglish.** Ask "when is my sister's wedding?" and it finds "meri behen ki shaadi february me hai".
+  Pick it at setup.
 - **Cleans itself up daily, without losing history.** Duplicates merge, unused facts fade in ranking,
   stale review items expire, and each project gets a short summary. Nothing is deleted.
 - **Syncs across your devices, end-to-end encrypted.** Through a folder you already sync (Dropbox,
@@ -75,6 +77,8 @@ Don't install memlayer from PyPI: it isn't published there, and the package name
   download fails or you skip it with Ctrl+C, setup goes on, and memlayer fetches the model in the background
   while you use it. Until then it searches by keywords and says so. `memlayer model` tries again by hand.
 - Downloads the **ranking model** (24 MB, once), which puts the best results first. Search works without it.
+- Asks **which languages** you chat in, and picks the search model for them (see
+  [Hindi and Hinglish](#hindi-and-hinglish)).
 - Asks about **search by meaning**, **encrypting** the memory file (key in your OS keychain), **sync**
   through a folder you already sync, and **fact extraction** for browser chats.
 - Writes everything to `~/.memlayer/config.json`, which every memlayer program reads.
@@ -235,6 +239,7 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `MEMLAYER_SCOPE` | `personal` | Default memory space |
 | `MEMLAYER_TOOLS` | six tools | `all` shows your AI apps all 20 tools (more tokens in every chat) |
 | `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
+| `MEMLAYER_LANGUAGE` | `english` | What you chat in: `hindi` picks a local search model for Hindi, Hinglish and English |
 | `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
 | `MEMLAYER_RERANK` | `auto` | Let the ranking model order the results (`none` turns it off; it is off with `MEMLAYER_EMBEDDER=none`) |
 | `MEMLAYER_MODEL_DIR` | `models` beside the settings file | Where the local models are kept |
@@ -252,7 +257,7 @@ connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP
 | `MEMLAYER_SYNC_PASSPHRASE_FILE` | not set | File holding the sync passphrase (recommended; `chmod 600`) |
 | `MEMLAYER_SYNC_PASSPHRASE` | not set | The passphrase itself, if you prefer an environment variable |
 | `MEMLAYER_SYNC_SECONDS` | `30` | Sync at most this often while you use it (and always on exit) |
-| `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.64 Gemini | Meaning-only matches below this are treated as unrelated, except that up to 3 slightly weaker ones are returned, marked `"match": "weak"`, when there are too few good ones |
+| `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.40 with `hindi`, 0.64 Gemini | Meaning-only matches below this are treated as unrelated, except that up to 3 slightly weaker ones are returned, marked `"match": "weak"`, when there are too few good ones |
 
 ## Tools
 
@@ -304,6 +309,38 @@ app ◀─ recall ─ budget + cite ◀─ ranking model ◀─ fuse (RRF) × re
 - Trust ranks: user 3, assistant 2, tool and web 1. A lower-ranked source can only *propose* a change.
 - The calling model does the fact extraction (the server tells it how), so the server needs no API key
   and no network.
+
+## Hindi and Hinglish
+
+```bash
+memlayer setup --language hindi
+```
+
+This picks a search model that knows Hindi, Hinglish (Hindi in English letters) and English
+([indic-e5-small](https://huggingface.co/cidcodes/indic-e5-small), MIT, about 58 MB). `memlayer doctor` suggests it if you
+write Hindi. What it does, all on your computer:
+
+- Turns Hinglish into Hindi script with a word list before the model reads it, because the model knows Hindi script far
+  better. What you see and what is stored stays as you wrote it.
+- Keeps questions in one language from finding only messages in that language.
+- With any language setting, keyword search matches a Hindi word however it is spelled: चाय, chai or chaay. It also
+  no longer cuts words at vowel signs, which affected Hindi, Tamil, Telugu, Bengali, Arabic, Thai and others.
+
+How often the right memory is in the top 5 results, before and now:
+
+| Question → memory | Before | `--language hindi` |
+|---|---|---|
+| Hindi → Hindi | 17% | **63%** |
+| Hinglish → Hinglish | 33% | **67%** |
+| Across English, Hindi and Hinglish | 2% | **52%** |
+| Hindi questions about Hindi paragraphs ([IndicQA](https://huggingface.co/datasets/ai4bharat/IndicQA), 150 questions) | 30% | **79%** |
+| English line → the same line in Hinglish ([CMU Hinglish DoG](https://huggingface.co/datasets/festvox/cmu_hinglish_dog), 200 lines) | 87% | **97%** |
+
+The first three rows are a hard test we wrote ourselves: 30 everyday memories hidden among 1,730 chat lines, with
+questions that share few words with the answer. 30 others were used for tuning. It is small, so read those numbers as
+rough. In English, the setting finds a little less than the English one (86% against 89% on 48 LongMemEval questions), so
+keep `english` if that is all you write. The ranking model, the checks for planted instructions and the first-look
+suggestions still know mostly English. Other Indian languages should gain from the model too, but we haven't measured them.
 
 ## Browsing the full history
 
@@ -715,4 +752,5 @@ memlayer-bench --suites none --ranking --locomo locomo10.json --longmemeval long
   can and can't protect.
 - What is stored, and when data leaves your computer: [PRIVACY.md](PRIVACY.md).
 - Copyright 2026 memlayer contributors. Licensed under the [Apache License 2.0](LICENSE): you may use, change and
-  share it, also commercially, if you keep the licence and notices. It comes without warranty.
+  share it, also commercially, if you keep the licence and notices. It comes without warranty. The Hindi and English
+  word lists in [memlayer/data](memlayer/data/README.md) come from wordfreq and are under CC BY-SA 4.0.

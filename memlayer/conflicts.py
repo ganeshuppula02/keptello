@@ -95,7 +95,8 @@ def detect(st: MemoryStore, embedder=None, min_sim: float | None = None) -> dict
             seen = {(p, q) for p, q, _ in pairs}
             try:
                 vecs = embedder.embed([f"{subject} {p}" for p in preds], "document")
-                thr = min_sim if min_sim is not None else min(0.95, getattr(embedder, "min_similarity", 0.6) + 0.2)
+                thr = min_sim if min_sim is not None else getattr(
+                    embedder, "alias_similarity", min(0.95, getattr(embedder, "min_similarity", 0.6) + 0.2))
                 for i, p in enumerate(preds):
                     for j in range(i + 1, len(preds)):
                         q = preds[j]
@@ -134,7 +135,7 @@ def _rename(st: MemoryStore, fact_id: str, predicate: str) -> None:
     r = st.db.execute("SELECT * FROM facts WHERE id=?", (fact_id,)).fetchone()
     note = f"relation renamed from '{r['predicate']}'" + (f"; {r['note']}" if r["note"] else "")
     st.db.execute("UPDATE facts SET predicate=?, note=? WHERE id=?", (predicate, note[:500], fact_id))
-    st.db.execute("UPDATE facts_fts SET text=? WHERE id=?", (f"{r['subject']} {predicate} {r['value']}", fact_id))
+    st.db.execute("UPDATE facts_fts SET text=?2, sound=sounds(?2) WHERE id=?1", (fact_id, f"{r['subject']} {predicate} {r['value']}"))
 
 
 def report(st: MemoryStore, a: str, b: str, app: str = "unknown") -> dict[str, Any]:

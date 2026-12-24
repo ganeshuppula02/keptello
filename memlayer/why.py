@@ -12,6 +12,8 @@ import sqlite3
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from .words import words as words_of
+
 if TYPE_CHECKING:
     from .store import MemoryStore
 
@@ -35,9 +37,9 @@ def quote(value: str, text: str, size: int = 280) -> str:
     """The part of a message that a fact rests on: the sentence with most of its words, or the start."""
     if len(text) <= size:
         return text
-    words = {w[:5] for w in re.findall(r"\w+", value.lower()) if len(w) > 2 or w.isdigit()}
+    words = {w[:5] for w in words_of(value) if len(w) > 2 or w.isdigit()}
     parts = [m for m in re.finditer(r"[^.!?।\n]+[.!?।]*", text) if m[0].strip()]
-    best = max(parts, key=lambda m: len(words & {w[:5] for w in re.findall(r"\w+", m[0].lower())}), default=None)
+    best = max(parts, key=lambda m: len(words & {w[:5] for w in words_of(m[0])}), default=None)
     if best is None:
         return text[:size] + "…"
     s = best[0].strip()

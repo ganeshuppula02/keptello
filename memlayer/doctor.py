@@ -112,6 +112,27 @@ def _search_check(full: bool) -> Check:
                      "Run memlayer model --again" if emb.name.startswith("local") else "Check your connection and API key")
 
 
+def _language_check() -> list[Check]:
+    """Someone who writes Hindi but has the English search model misses most of what they wrote."""
+    from . import embed, hindi
+    from .store import MemoryStore
+
+    db = Path(os.environ.get("MEMLAYER_DB", os.path.expanduser("~/.memlayer/memory.db")))
+    try:
+        emb = embed.from_env()
+        if type(emb) is not embed.LocalEmbedder or not db.exists():
+            return []
+        st = MemoryStore(db)
+        try:
+            hint = hindi.used_in(st.db)
+        finally:
+            st.close()
+    except Exception:
+        return []  # reported by the other checks
+    return [Check("language", None, "you write Hindi or Hinglish, but search is set up for English",
+                  "Run memlayer setup --language hindi")] if hint else []
+
+
 def _ranking(full: bool) -> str:
     """About the model that orders results. It is an extra, so its absence is said but is not a failure."""
     from . import model, rerank
@@ -259,7 +280,7 @@ def run_checks(full: bool = False, command: list[str] | None = None) -> list[Che
     checks.append(Check("settings file", cfg.exists() or None, str(cfg) if cfg.exists() else "none yet",
                         "" if cfg.exists() else "Run memlayer setup"))
     checks += _db_checks()
-    checks += [_backup_check(), _search_check(full), _sync_check(), _extract_check(), _server_check(command)]
+    checks += [_backup_check(), _search_check(full), *_language_check(), _sync_check(), _extract_check(), _server_check(command)]
     checks += _client_checks(command)
     checks += _browser_checks()
     return checks

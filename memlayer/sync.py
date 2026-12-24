@@ -270,12 +270,12 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]], log: bool 
             if kind == "ep_add":
                 vals = [p.get(c) for c in oplog.EP_COLS]
                 if db.execute(f"INSERT OR IGNORE INTO episodes({','.join(oplog.EP_COLS)}) VALUES({','.join('?' * len(vals))})", vals).rowcount:
-                    db.execute("INSERT INTO episodes_fts(id, content) VALUES(?,?)", (rid, p["content"]))
+                    db.execute("INSERT INTO episodes_fts(id, content, sound) VALUES(?1,?2,sounds(?2))", (rid, p["content"]))
                     counts["added"] += 1
             elif kind == "fa_add":
                 vals = [p.get(c) for c in oplog.FA_COLS]
                 if db.execute(f"INSERT OR IGNORE INTO facts({','.join(oplog.FA_COLS)}) VALUES({','.join('?' * len(vals))})", vals).rowcount:
-                    db.execute("INSERT INTO facts_fts(id, text) VALUES(?,?)", (rid, f"{p['subject']} {p['predicate']} {p['value']}"))
+                    db.execute("INSERT INTO facts_fts(id, text, sound) VALUES(?1,?2,sounds(?2))", (rid, f"{p['subject']} {p['predicate']} {p['value']}"))
                     scopes.add(p["scope"])
                     keys.add((p["scope"], p["subject"], p["predicate"]))
                     counts["added"] += 1
@@ -314,8 +314,8 @@ def _apply(store: MemoryStore, ops: list[tuple[str, dict[str, Any]]], log: bool 
                 if field in ("subject", "predicate"):
                     new = dict(row)
                     new[field] = p["v"]
-                    db.execute("UPDATE facts_fts SET text=? WHERE id=?",
-                               (f"{new['subject']} {new['predicate']} {row['value']}", rid))
+                    db.execute("UPDATE facts_fts SET text=?2, sound=sounds(?2) WHERE id=?1",
+                               (rid, f"{new['subject']} {new['predicate']} {row['value']}"))
                 scopes.add(row["scope"])
                 keys.add((row["scope"], row["subject"], row["predicate"]))
                 if field == "subject":

@@ -13,7 +13,8 @@ Install memlayer on this computer, only with the user's agreement.
    - memory is kept in `~/.memlayer` on this computer, encrypted when the computer has a keychain for the key;
    - it downloads two small search models, about 90 MB in all;
    - this plugin then saves their Claude Code conversations to that memory.
-   To connect fewer apps, add `--apps claude-code` (or a comma-separated list) and `--no-browser` to the options.
+   If the user writes Hindi or Hinglish, add `--language hindi` to the options: it picks a search model that knows
+   Hindi, Hinglish and English. To connect fewer apps, add `--apps claude-code` (or a comma-separated list) and `--no-browser` to the options.
 2. After a yes, run the command for their system with a timeout of 10 minutes.
    macOS and Linux:
    ```bash

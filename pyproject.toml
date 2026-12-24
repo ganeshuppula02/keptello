@@ -5,8 +5,8 @@ name = "memlayer-mcp"
 version = "0.3.0"
 description = "Your own memory for every AI app: one encrypted, portable memory shared by Claude, ChatGPT, Gemini, Cursor and more, over MCP"
 readme = "README.md"
-license = "Apache-2.0"
-license-files = ["LICENSE"]
+license = "Apache-2.0 AND CC-BY-SA-4.0"  # the second is for the word lists only: memlayer/data/README.md
+license-files = ["LICENSE", "memlayer/data/README.md"]
 requires-python = ">=3.11"
 authors = [{ name = "memlayer contributors" }]
 keywords = ["mcp", "memory", "llm", "ai", "claude", "chatgpt", "cursor", "long-term memory"]
