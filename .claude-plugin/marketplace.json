@@ -1,10 +1,10 @@
 {
-  "name": "memlayer",
-  "owner": { "name": "memlayer contributors" },
-  "description": "memlayer: your own long-term memory for every AI app.",
+  "name": "keptello",
+  "owner": { "name": "Keptello contributors" },
+  "description": "Keptello: your own long-term memory for every AI app.",
   "plugins": [
     {
-      "name": "memlayer",
+      "name": "keptello",
       "source": "./plugin",
       "description": "Long-term memory shared by Claude Code and your other AI apps, stored on your computer.",
       "version": "0.3.0",

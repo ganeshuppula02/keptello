@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from memlayer import maintenance, sync, why
-from memlayer.inbox import Api
-from memlayer.native_host import Handler
-from memlayer.store import MemoryStore
+from keptello import maintenance, sync, why
+from keptello.inbox import Api
+from keptello.native_host import Handler
+from keptello.store import MemoryStore
 
 
 @pytest.fixture

@@ -1,5 +1,5 @@
 // A new user's first minutes in Chromium: empty memory, past Claude Code sessions, an export file, guesses, a question.
-// Run: node tests/browser/start.e2e.js   (PYTHON may point at memlayer's python; SHOTS_DIR saves screenshots)
+// Run: node tests/browser/start.e2e.js   (PYTHON may point at Keptello's python; SHOTS_DIR saves screenshots)
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -10,8 +10,8 @@ const assert = require('assert/strict');
 const ROOT = path.resolve(__dirname, '../..');
 const PY = process.env.PYTHON || 'python3';
 const SHOTS = process.env.SHOTS_DIR;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memlayer-start-'));
-const env = { ...process.env, MEMLAYER_DB: path.join(tmp, 'memory.db'), MEMLAYER_EMBEDDER: 'none', MEMLAYER_CONFIG: path.join(tmp, 'none.json'), CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') };
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'keptello-start-'));
+const env = { ...process.env, KEPTELLO_DB: path.join(tmp, 'memory.db'), KEPTELLO_EMBEDDER: 'none', KEPTELLO_CONFIG: path.join(tmp, 'none.json'), CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') };
 
 // Two past sessions of Claude Code, and a Claude export.
 const line = (uuid, role, content, cwd, at) => JSON.stringify({ type: role, uuid, cwd, timestamp: at, message: { role, content } });
@@ -28,7 +28,7 @@ fs.writeFileSync(exportFile, JSON.stringify([chat(0, 'Lisbon flat hunt', "I move
   chat(3, 'Old job', 'I drive a Kia Rio.')]));
 
 (async () => {
-  const proc = spawn(PY, ['-m', 'memlayer', 'start', '--no-open'], { env, cwd: ROOT });
+  const proc = spawn(PY, ['-m', 'keptello', 'start', '--no-open'], { env, cwd: ROOT });
   const url = await new Promise((res, rej) => { proc.stdout.on('data', (d) => res(String(d).trim().split('\n')[0])); proc.on('exit', () => rej(new Error('server exited'))); });
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
@@ -67,7 +67,7 @@ fs.writeFileSync(exportFile, JSON.stringify([chat(0, 'Lisbon flat hunt', "I move
   await page.waitForFunction(() => document.querySelectorAll('.guess .chip.ok').length === 2);
   await card('Your car: Kia Rio').getByRole('button', { name: 'No', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('main').textContent.includes('Kia Rio'));
-  const facts = execFileSync(PY, ['-c', `import sqlite3; print(sorted(r[0] for r in sqlite3.connect(${JSON.stringify(env.MEMLAYER_DB)}).execute("select value from facts where status='active'")))`]);
+  const facts = execFileSync(PY, ['-c', `import sqlite3; print(sorted(r[0] for r in sqlite3.connect(${JSON.stringify(env.KEPTELLO_DB)}).execute("select value from facts where status='active'")))`]);
   assert.equal(String(facts).trim(), "['Lisbon', 'maths teacher']");
   ok('yes saves, change corrects, and no saves nothing');
 

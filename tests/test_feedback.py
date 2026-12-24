@@ -7,9 +7,9 @@ import sys
 import anyio
 import pytest
 
-from memlayer import sync
-from memlayer.native_host import Handler
-from memlayer.store import MemoryStore
+from keptello import sync
+from keptello.native_host import Handler
+from keptello.store import MemoryStore
 
 
 def fact(subject, predicate, value, **kw):
@@ -152,9 +152,9 @@ def test_mcp_tool(tmp_path):
     s = MemoryStore(db)
     s.remember("I use pnpm", facts=[fact("user", "package manager", "pnpm")])
     s.close()
-    params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"],
-                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all",
-                                        "MEMLAYER_APP": "cursor"})
+    params = StdioServerParameters(command=sys.executable, args=["-m", "keptello.server"],
+                                   env={**os.environ, "KEPTELLO_DB": str(db), "KEPTELLO_EMBEDDER": "none", "KEPTELLO_TOOLS": "all",
+                                        "KEPTELLO_APP": "cursor"})
 
     async def run():
         async with Client(params) as c:
@@ -168,11 +168,11 @@ def test_mcp_tool(tmp_path):
 
 
 def test_benchmark_suite_small():
-    from memlayer.bench import data, suites
+    from keptello.bench import data, suites
 
     r = suites.feedback_suite(data.generate(3, seed=2))
-    mo = r["memlayer (messages only)"]["same questions"]
+    mo = r["Keptello (messages only)"]["same questions"]
     assert mo["after"]["answer_first"] >= mo["before"]["answer_first"]
-    fx = r["memlayer (facts + messages)"]
+    fx = r["Keptello (facts + messages)"]
     for k in ("same questions", "past dates", "several values"):
         assert fx[k]["after"]["answer_first"] >= fx[k]["before"]["answer_first"] - 0.02, k

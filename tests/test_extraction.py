@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import anyio
 import pytest
 
-from memlayer import extract, sync
-from memlayer.native_host import Handler
-from memlayer.store import MemoryStore
+from keptello import extract, sync
+from keptello.native_host import Handler
+from keptello.store import MemoryStore
 
 
 def fact(subject, predicate, value, **kw):
@@ -206,18 +206,18 @@ def test_gemini_extractor(monkeypatch):
         text = json.dumps({"results": [{"i": 0, "facts": [fact("user", "car", "Kia EV6", exclusive=True)]}]})
         return {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]}
 
-    monkeypatch.setattr("memlayer.embed.post_json", fake_post)
+    monkeypatch.setattr("keptello.embed.post_json", fake_post)
     out = extract.GeminiExtractor(api_key="k").extract([{"text": "I drive a Kia EV6", "said_at": "2025"}], [])
     assert out[0][0]["value"] == "Kia EV6"
     assert "additionalProperties" not in json.dumps(sent["body"]["generationConfig"]["responseSchema"])
 
 
 def test_from_env(monkeypatch):
-    monkeypatch.delenv("MEMLAYER_EXTRACTOR", raising=False)
+    monkeypatch.delenv("KEPTELLO_EXTRACTOR", raising=False)
     assert extract.from_env() is None
-    monkeypatch.setenv("MEMLAYER_EXTRACTOR", "claude")
+    monkeypatch.setenv("KEPTELLO_EXTRACTOR", "claude")
     assert isinstance(extract.from_env(), extract.ClaudeExtractor)
-    monkeypatch.setenv("MEMLAYER_EXTRACTOR", "bogus")
+    monkeypatch.setenv("KEPTELLO_EXTRACTOR", "bogus")
     with pytest.raises(extract.ExtractionError):
         extract.from_env()
 
@@ -240,9 +240,9 @@ def test_mcp_tools_round_trip(tmp_path):
     browser(st, "Our team picked Postgres for project atlas", "2025-03-01")
     browser(st, "Can you write a haiku?", "2025-03-02")
     st.close()
-    params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"],
-                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all",
-                                        "MEMLAYER_APP": "claude-code"})
+    params = StdioServerParameters(command=sys.executable, args=["-m", "keptello.server"],
+                                   env={**os.environ, "KEPTELLO_DB": str(db), "KEPTELLO_EMBEDDER": "none", "KEPTELLO_TOOLS": "all",
+                                        "KEPTELLO_APP": "claude-code"})
 
     async def run():
         async with Client(params) as c:

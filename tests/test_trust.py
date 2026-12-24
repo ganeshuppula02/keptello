@@ -8,10 +8,10 @@ import sys
 import anyio
 import pytest
 
-from memlayer import maintenance
-from memlayer.native_host import Handler
-from memlayer.safety import redact
-from memlayer.store import MemoryStore
+from keptello import maintenance
+from keptello.native_host import Handler
+from keptello.safety import redact
+from keptello.store import MemoryStore
 
 
 def F(p, v, **kw):
@@ -112,12 +112,12 @@ def test_lookups_never_keep_secrets_or_drafts(st, tmp_path):
 def test_files_are_private(tmp_path):
     old = os.umask(0o022)
     try:
-        s = MemoryStore(tmp_path / ".memlayer" / "m.db")
+        s = MemoryStore(tmp_path / ".keptello" / "m.db")
         s.remember("hello")
         s.export(tmp_path / "e.json")
-        for p in [*(tmp_path / ".memlayer").iterdir(), tmp_path / "e.json"]:
+        for p in [*(tmp_path / ".keptello").iterdir(), tmp_path / "e.json"]:
             assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
-        assert stat.S_IMODE((tmp_path / ".memlayer").stat().st_mode) == 0o700
+        assert stat.S_IMODE((tmp_path / ".keptello").stat().st_mode) == 0o700
         s.close()
     finally:
         os.umask(old)
@@ -179,10 +179,10 @@ def test_the_ai_sees_what_went_wrong(tmp_path):
     from mcp import Client
     from mcp.client.stdio import StdioServerParameters
 
-    env = {**os.environ, "MEMLAYER_DB": str(tmp_path / "m.db"), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_AUTO_CLEANUP": "0"}
+    env = {**os.environ, "KEPTELLO_DB": str(tmp_path / "m.db"), "KEPTELLO_EMBEDDER": "none", "KEPTELLO_AUTO_CLEANUP": "0"}
 
     async def text(args, **extra):
-        params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"], env={**env, **extra})
+        params = StdioServerParameters(command=sys.executable, args=["-m", "keptello.server"], env={**env, **extra})
         async with Client(params) as c:
             r = await c.call_tool("recall", args)
             return r.content[0].text, r.is_error
@@ -191,7 +191,7 @@ def test_the_ai_sees_what_went_wrong(tmp_path):
         t, err = await text({"query": "x", "as_of": "last week"})
         assert err and "ISO format" in t
         (tmp_path / "bad.db").write_bytes(b"not a database" * 100)
-        t, err = await text({"query": "x"}, MEMLAYER_DB=str(tmp_path / "bad.db"))
+        t, err = await text({"query": "x"}, KEPTELLO_DB=str(tmp_path / "bad.db"))
         assert err and "encrypted" in t
 
     anyio.run(run)

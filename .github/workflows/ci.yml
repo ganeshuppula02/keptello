@@ -68,7 +68,7 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           mkdir -p "$HOME/.cursor" "$HOME/.codex"
           ./install.sh --yes --no-browser --no-encrypt --search none --extractor none --sync-dir ""
-          memlayer doctor
+          keptello doctor
       - name: Install for the browser tests
         run: |
           uv pip install -e ".[dev]"
@@ -107,8 +107,8 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force "$HOME/.cursor", "$HOME/.codex" | Out-Null
-          $env:MEMLAYER_SETUP_ARGS = '--yes --no-browser --search none --extractor none'
+          $env:KEPTELLO_SETUP_ARGS = '--yes --no-browser --search none --extractor none'
           ./install.ps1
           if ($LASTEXITCODE) { exit 1 }
-          & "$(uv tool dir --bin)/memlayer.exe" doctor
+          & "$(uv tool dir --bin)/keptello.exe" doctor
           exit $LASTEXITCODE

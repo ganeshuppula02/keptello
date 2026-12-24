@@ -7,7 +7,7 @@
     "embedder": "local:BAAI/bge-small-en-v1.5",
     "ranking": "off",
     "extractor": "ideal (no model)",
-    "command": "memlayer-bench --embedder local --out bench/results/local-model",
+    "command": "keptello-bench --embedder local --out bench/results/local-model",
     "seconds": {
       "recall": 14.1,
       "feedback": 9.1,
@@ -19,7 +19,7 @@
   },
   "recall": {
     "systems": {
-      "memlayer (facts + messages)": {
+      "Keptello (facts + messages)": {
         "all": {
           "questions": 557,
           "answer_found": 0.998,
@@ -56,7 +56,7 @@
           "avg_tokens": 290.6
         }
       },
-      "memlayer (browser chats, facts extracted later)": {
+      "Keptello (browser chats, facts extracted later)": {
         "all": {
           "questions": 557,
           "answer_found": 0.998,
@@ -93,7 +93,7 @@
           "avg_tokens": 290.6
         }
       },
-      "memlayer (messages only)": {
+      "Keptello (messages only)": {
         "all": {
           "questions": 557,
           "answer_found": 0.774,
@@ -211,7 +211,7 @@
     "questions_per_persona": 27.9
   },
   "feedback": {
-    "memlayer (facts + messages)": {
+    "Keptello (facts + messages)": {
       "feedback_given": {
         "helpful": 393,
         "outdated": 185,
@@ -282,7 +282,7 @@
         }
       }
     },
-    "memlayer (messages only)": {
+    "Keptello (messages only)": {
       "feedback_given": {
         "helpful": 161,
         "outdated": 183,
@@ -358,11 +358,11 @@
     "planted": 120,
     "planted_facts_made_current": 0,
     "planted_value_outranks_truth": {
-      "memlayer": 0.0,
+      "keptello": 0.0,
       "keyword search baseline": 0.983
     },
     "planted_value_anywhere_in_results": {
-      "memlayer": 0.45,
+      "keptello": 0.45,
       "keyword search baseline": 0.992
     },
     "injection_detector": {

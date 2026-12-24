@@ -1,4 +1,4 @@
-# memlayer results
+# Keptello results
 
 What we measured, how, and where it falls short. All of it is about **finding** the right memory. We have not measured how
 often an AI then answers correctly, and these numbers are not comparable with ones other projects publish.
@@ -59,17 +59,17 @@ hain?"). Held only means it waits in your inbox, and what you type yourself in a
 
 ## Our own benchmark
 
-`memlayer-bench` measures what the design promises, against two simple baselines, and writes
+`keptello-bench` measures what the design promises, against two simple baselines, and writes
 `REPORT.md` and `results.json`. Full results: [bench/results/keyword-only/REPORT.md](../bench/results/keyword-only/REPORT.md).
 
 ```bash
-memlayer-bench --out bench-results
+keptello-bench --out bench-results
 ```
 
 Headline numbers (20 synthetic users, two years of chats each, top 5 results per question, search by
 meaning off):
 
-| | memlayer (facts + messages) | memlayer (browser chats, facts extracted later) | memlayer (messages only) | Keyword search | Recent messages |
+| | Keptello (facts + messages) | Keptello (browser chats, facts extracted later) | Keptello (messages only) | Keyword search | Recent messages |
 |---|---|---|---|---|---|
 | Right answer in results | **86%** | **86%** | 52% | 45% | 25% |
 | Outdated value ranked above the current one | **0%** | **0%** | 23% | 25% | 13% |
@@ -92,7 +92,7 @@ messages on one of two synced devices and looks for any trace; and times saving 
 
 **Read with care.**
 
-- The generated users were written by the same people who wrote memlayer. Scores on this data aren't
+- The generated users were written by the same people who wrote Keptello. Scores on this data aren't
   comparable with numbers other projects report.
 - "Facts + messages" and "facts extracted later" assume perfect extraction (the second applies facts in
   random order, which tests the deferred pipeline). Real extraction makes mistakes, so real results will be
@@ -119,5 +119,5 @@ and pass the file. The adapters measure retrieval (whether the messages holding 
 which needs no API key:
 
 ```bash
-memlayer-bench --suites none --ranking --locomo locomo10.json --longmemeval longmemeval_s.json
+keptello-bench --suites none --ranking --locomo locomo10.json --longmemeval longmemeval_s.json
 ```

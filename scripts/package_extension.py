@@ -1,8 +1,8 @@
-"""Build the zip to upload to the Chrome Web Store: dist/memlayer-extension-<version>.zip
+"""Build the zip to upload to the Chrome Web Store: dist/keptello-extension-<version>.zip
 
 The store assigns its own extension ID, so the fixed public key used for the unpacked extension is removed.
-After the store approves the listing, put its ID in memlayer/browser.py (STORE_EXTENSION_ID) so
-`memlayer setup` lets the store version connect too.
+After the store approves the listing, put its ID in keptello/browser.py (STORE_EXTENSION_ID) so
+`keptello setup` lets the store version connect too.
 """
 
 import json
@@ -14,7 +14,7 @@ root = Path(__file__).resolve().parent.parent
 src = root / "extension"
 manifest = json.loads((src / "manifest.json").read_text())
 manifest.pop("key", None)
-out = root / "dist" / f"memlayer-extension-{manifest['version']}.zip"
+out = root / "dist" / f"keptello-extension-{manifest['version']}.zip"
 out.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for f in sorted(src.rglob("*")):

@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from memlayer import inbox
-from memlayer.store import MemoryStore
+from keptello import inbox
+from keptello.store import MemoryStore
 
 
 def fact(subject, predicate, value, **kw):
@@ -36,7 +36,7 @@ def call(srv, method, path, body=None, key="test-key", host=None):
     c = http.client.HTTPConnection("127.0.0.1", srv["port"], timeout=10)
     headers = {"Host": host or f"127.0.0.1:{srv['port']}"}
     if key:
-        headers["X-Memlayer-Key"] = key
+        headers["X-Keptello-Key"] = key
     data = None
     if body is not None:
         data = json.dumps(body)
@@ -122,7 +122,7 @@ def test_add_a_memory(srv):
 
 def test_rejects_non_json_and_unknown(srv):
     c = http.client.HTTPConnection("127.0.0.1", srv["port"], timeout=10)
-    c.request("POST", "/api/remember", body="text=hi", headers={"X-Memlayer-Key": "test-key",
+    c.request("POST", "/api/remember", body="text=hi", headers={"X-Keptello-Key": "test-key",
               "Host": f"127.0.0.1:{srv['port']}", "Content-Type": "application/x-www-form-urlencoded"})
     assert c.getresponse().status == 415
     assert call(srv, "GET", "/api/everything")[0] == 404
@@ -141,11 +141,11 @@ def test_stops_when_idle(tmp_path):
 
 
 def test_browser_helper_starts_an_inbox(tmp_path, monkeypatch):
-    from memlayer.native_host import Handler
+    from keptello.native_host import Handler
 
-    monkeypatch.setenv("MEMLAYER_DB", str(tmp_path / "m.db"))
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
-    monkeypatch.setenv("MEMLAYER_INBOX_IDLE_MINUTES", "0.05")  # the test's inbox stops itself after 3 seconds
+    monkeypatch.setenv("KEPTELLO_DB", str(tmp_path / "m.db"))
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
+    monkeypatch.setenv("KEPTELLO_INBOX_IDLE_MINUTES", "0.05")  # the test's inbox stops itself after 3 seconds
     st = MemoryStore(tmp_path / "m.db")
     st.remember("I prefer tea")
     out = Handler(lambda: st).handle({"id": 1, "method": "inbox", "params": {}})
@@ -153,6 +153,6 @@ def test_browser_helper_starts_an_inbox(tmp_path, monkeypatch):
     url = out["result"]["url"]
     port, key = int(url.split(":")[2].split("/")[0]), url.split("key=")[1]
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    c.request("GET", "/api/overview", headers={"X-Memlayer-Key": key, "Host": f"127.0.0.1:{port}"})
+    c.request("GET", "/api/overview", headers={"X-Keptello-Key": key, "Host": f"127.0.0.1:{port}"})
     assert json.loads(c.getresponse().read())["stats"]["episodes"] == 1
     st.close()

@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from memlayer import maintenance
-from memlayer.store import MemoryStore
+from keptello import maintenance
+from keptello.store import MemoryStore
 from tests.test_meaning import FakeEmbedder
 
 
@@ -150,7 +150,7 @@ def test_forget_removes_merged_duplicates_and_summaries(s):
 
 
 def test_cli(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
     path = tmp_path / "m.db"
     st = MemoryStore(path)
     st.remember("a", facts=[fact("user", "likes", "Go", exclusive=False)])

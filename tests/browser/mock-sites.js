@@ -3,7 +3,7 @@
 const common = (composer, sendBtn, replyHtml, finish) => `<!doctype html><html><head><meta charset="utf-8">
 <style>body{font:15px sans-serif;margin:0;padding:20px 20px 160px} form{position:fixed;left:20px;right:20px;bottom:20px;display:flex;gap:8px;border:1px solid #ccc;border-radius:12px;padding:10px;background:#fff}
 rich-textarea{display:block;flex:1} [contenteditable]{flex:1;min-height:24px;outline:none} textarea{flex:1}</style></head><body>
-<div id="thread"><div class="old">${replyHtml('An old reply from before memlayer was installed.', false)}</div></div>
+<div id="thread"><div class="old">${replyHtml('An old reply from before Keptello was installed.', false)}</div></div>
 <form onsubmit="return false">${composer}${sendBtn}</form>
 <script>
 const replyHtml = ${replyHtml.toString()};

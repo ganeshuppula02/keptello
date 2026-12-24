@@ -147,7 +147,7 @@ $("welcome").addEventListener("click", async () => {
 });
 $("copy").addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText("memlayer setup");
+    await navigator.clipboard.writeText("keptello setup");
     $("copy").textContent = "Copied";
   } catch {
     $("copy").textContent = "Select the text above to copy";

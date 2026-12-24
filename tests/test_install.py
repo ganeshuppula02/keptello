@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from memlayer import clients, config
+from keptello import clients, config
 
 ROOT = Path(__file__).resolve().parent.parent
 PWSH = os.environ.get("PWSH") or shutil.which("pwsh")
 
-# Records its arguments. "tool install" puts a pretend memlayer in ~/.local/bin, unless told to fail.
+# Records its arguments. "tool install" puts a pretend Keptello in ~/.local/bin, unless told to fail.
 UV = r"""#!/bin/sh
 printf '%s\n' "$*" >> "$HOME/uv.log"
 case "$1 $2 $3" in
@@ -23,7 +23,7 @@ case "$1 $2 $3" in
   "tool install "*)
     for f in $UV_FAILS; do case "$*" in *"$f"*) echo "error: $f does not work here" >&2; exit 2 ;; esac; done
     mkdir -p "$HOME/.local/bin"
-    printf '#!/bin/sh\necho "memlayer $*"\n' > "$HOME/.local/bin/memlayer"; chmod +x "$HOME/.local/bin/memlayer" ;;
+    printf '#!/bin/sh\necho "keptello $*"\n' > "$HOME/.local/bin/keptello"; chmod +x "$HOME/.local/bin/keptello" ;;
 esac
 """
 
@@ -60,7 +60,7 @@ def ps(box, piped=False, **env):
     return subprocess.run([PWSH, "-NoProfile", *cmd], capture_output=True, text=True, env={**box.env, **env}, timeout=60, cwd=box.home)
 
 
-RUN = {"sh": lambda box, **kw: sh(box, "--yes", **kw), "ps1": lambda box, **kw: ps(box, MEMLAYER_SETUP_ARGS="--yes", **kw)}
+RUN = {"sh": lambda box, **kw: sh(box, "--yes", **kw), "ps1": lambda box, **kw: ps(box, KEPTELLO_SETUP_ARGS="--yes", **kw)}
 
 
 @pytest.mark.parametrize("kind", RUN)
@@ -68,9 +68,9 @@ def test_installs_from_the_copy_beside_the_script(box, kind):
     box.program("uv", UV)
     r = RUN[kind](box)
     assert r.returncode == 0, r.stderr
-    assert "memlayer setup --yes" in r.stdout and "Open a new terminal" in r.stdout + r.stderr
+    assert "keptello setup --yes" in r.stdout and "Open a new terminal" in r.stdout + r.stderr
     (line,) = box.log()
-    assert f"memlayer-mcp[all] @ file://{ROOT}" in line and "--python 3.13" in line
+    assert f"keptello[all] @ file://{ROOT}" in line and "--python 3.13" in line
 
 
 @pytest.mark.parametrize("kind", RUN)
@@ -78,7 +78,7 @@ def test_a_downloaded_script_uses_our_repository_never_pypi(box, kind):
     box.program("uv", UV)
     box.program("git", "#!/bin/sh\n")
     r = RUN[kind](box, piped=True, UV_FAILS="archive")
-    assert r.returncode == 0 and "memlayer setup --yes" in r.stdout
+    assert r.returncode == 0 and "keptello setup --yes" in r.stdout
     assert [l.split(" @ ")[1] for l in box.log()] == [f"{config.REPO}/archive/refs/heads/main.tar.gz", f"git+{config.REPO}"]
 
 
@@ -93,9 +93,9 @@ def test_leaves_out_parts_this_computer_cannot_have(box, kind):
 @pytest.mark.parametrize("kind", RUN)
 def test_says_why_when_it_fails(box, kind):
     box.program("uv", UV)
-    r = RUN[kind](box, UV_FAILS="memlayer-mcp")
+    r = RUN[kind](box, UV_FAILS="keptello")
     out = r.stdout + r.stderr
-    assert "does not work here" in out and "could not be installed" in out and "memlayer setup" not in out
+    assert "does not work here" in out and "could not be installed" in out and "keptello setup" not in out
     assert kind != "sh" or r.returncode == 1
 
 
@@ -103,7 +103,7 @@ def test_gets_uv_when_it_is_missing(box):
     box.program("curl", f"#!/bin/sh\necho \"$*\" >> \"$HOME/curl.log\"\ncat <<'EOS'\nmkdir -p \"$HOME/.local/bin\"\n"
                         f"cat > \"$HOME/.local/bin/uv\" <<'EOU'\n{UV}EOU\nchmod +x \"$HOME/.local/bin/uv\"\nEOS\n")
     r = sh(box, "--yes")
-    assert r.returncode == 0 and "memlayer setup --yes" in r.stdout, r.stderr
+    assert r.returncode == 0 and "keptello setup --yes" in r.stdout, r.stderr
     assert "https://astral.sh/uv/install.sh" in (box.home / "curl.log").read_text()
     box.program("curl", "#!/bin/sh\nexit 22\n")
     shutil.rmtree(box.home / ".local")
@@ -127,7 +127,7 @@ def test_nothing_sends_people_to_the_unclaimed_package_name():
         if f.endswith((".md", ".py", ".sh", ".ps1", ".json")) or f.startswith("plugin/"):
             if f != "tests/test_install.py" and (ROOT / f).exists():
                 t = (ROOT / f).read_text(encoding="utf-8", errors="replace")
-                assert not re.search(r"(uvx|pipx? install|pipx inject|tool install)[^\n]*memlayer(?!-mcp\[\$)", t.replace("--reinstall-package memlayer-mcp", "")), f
+                assert not re.search(r"(uvx|pipx? install|pipx inject|tool install)[^\n]*keptello(?!\[\$)", t.replace("--reinstall-package keptello", "")), f
 
 
 # ---------------------------------------------------------------- Codex
@@ -147,30 +147,30 @@ C = clients.BY_KEY["codex"]
 def test_codex_keeps_everything_else(codex):
     before = '# my notes\nmodel = "x"  # fast\n\n[mcp_servers.other]\ncommand = "y"\n\n[projects."/a b"]\ntrust_level = "trusted"\n'
     codex.write_text(before)
-    clients.add(C, ["/opt/my apps/memlayer"])
+    clients.add(C, ["/opt/my apps/keptello"])
     data = tomllib.loads(codex.read_text())
-    assert data["mcp_servers"]["memlayer"] == {"command": "/opt/my apps/memlayer", "args": [], "env": {"MEMLAYER_APP": "codex"}}
+    assert data["mcp_servers"]["keptello"] == {"command": "/opt/my apps/keptello", "args": [], "env": {"KEPTELLO_APP": "codex"}}
     assert codex.read_text().startswith(before)
     first = codex.read_text()
-    clients.add(C, ["/opt/my apps/memlayer"])
+    clients.add(C, ["/opt/my apps/keptello"])
     assert codex.read_text() == first
     assert clients.status(C)["configured"] and clients.status(C)["command_exists"] is False
     assert clients.remove(C) and codex.read_text() == before and clients.remove(C) is None
 
 
 def test_codex_updates_in_the_middle_and_keeps_your_choices(codex):
-    codex.write_text('[mcp_servers."memlayer"]\ncommand = "/old"\nstartup_timeout_sec = 30\nenabled = true\n'
-                     '[mcp_servers.memlayer.env]\nA = "1"\n\n[tui]\ntheme = "dark"\n[[hooks]]\nx = 1\n')
-    clients.add(C, ["C:\\Users\\José\\memlayer.exe", "-m"])
+    codex.write_text('[mcp_servers."keptello"]\ncommand = "/old"\nstartup_timeout_sec = 30\nenabled = true\n'
+                     '[mcp_servers.keptello.env]\nA = "1"\n\n[tui]\ntheme = "dark"\n[[hooks]]\nx = 1\n')
+    clients.add(C, ["C:\\Users\\José\\keptello.exe", "-m"])
     data = tomllib.loads(codex.read_text(encoding="utf-8"))
-    assert data["mcp_servers"]["memlayer"] == {"command": "C:\\Users\\José\\memlayer.exe", "args": ["-m"], "startup_timeout_sec": 30,
-                                               "enabled": True, "env": {"MEMLAYER_APP": "codex"}}
+    assert data["mcp_servers"]["keptello"] == {"command": "C:\\Users\\José\\keptello.exe", "args": ["-m"], "startup_timeout_sec": 30,
+                                               "enabled": True, "env": {"KEPTELLO_APP": "codex"}}
     assert data["tui"] == {"theme": "dark"} and data["hooks"] == [{"x": 1}]
 
 
 @pytest.mark.parametrize("text,why", [
-    ('mcp_servers = { memlayer = { command = "x" } }\n', "can't change safely"),
-    ('note = """\n[mcp_servers.memlayer]\n"""\n', "can't change safely"),
+    ('mcp_servers = { keptello = { command = "x" } }\n', "can't change safely"),
+    ('note = """\n[mcp_servers.keptello]\n"""\n', "can't change safely"),
     ("model = \n", "isn't valid TOML"),
 ])
 def test_codex_leaves_alone_what_it_cannot_change(codex, text, why):
@@ -188,5 +188,5 @@ def test_codex_from_nothing_and_through_a_link(codex, tmp_path):
     codex.unlink()
     codex.symlink_to(real)
     clients.add(C, ["/m"])
-    assert codex.is_symlink() and "memlayer" in real.read_text()
+    assert codex.is_symlink() and "keptello" in real.read_text()
     assert json.dumps(tomllib.loads(real.read_text()))

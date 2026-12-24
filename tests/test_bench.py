@@ -1,8 +1,8 @@
 import json
 
-from memlayer.bench import data, external, report, suites
-from memlayer.bench.__main__ import main as bench_main
-from memlayer.bench.systems import CachedEmbedder, KeywordSearch, Memlayer
+from keptello.bench import data, external, report, suites
+from keptello.bench.__main__ import main as bench_main
+from keptello.bench.systems import CachedEmbedder, KeywordSearch, Keptello
 from tests.test_meaning import FakeEmbedder
 
 
@@ -37,9 +37,9 @@ def test_scoring_rules():
     assert suites.score(["I love jazz"], likes)["found_share"] == 0.5
 
 
-def test_memlayer_beats_keyword_search_on_current_facts():
+def test_keptello_beats_keyword_search_on_current_facts():
     r = suites.recall_suite(data.generate(3, seed=2))
-    ml = r["systems"]["memlayer (facts + messages)"]
+    ml = r["systems"]["Keptello (facts + messages)"]
     kw = r["systems"]["keyword search baseline"]
     assert ml["current"]["answer_found"] == 1.0
     assert ml["all"]["stale_ranked_higher"] == 0.0
@@ -50,7 +50,7 @@ def test_memlayer_beats_keyword_search_on_current_facts():
 def test_meaning_search_is_used_when_given(monkeypatch):
     emb = CachedEmbedder(FakeEmbedder())
     p = data.generate(1, seed=3)[0]
-    ml = Memlayer(embedder=emb)
+    ml = Keptello(embedder=emb)
     ml.ingest(p.messages)
     assert ml.store.stats()["vectors"] > 0
     ml.close()
@@ -60,7 +60,7 @@ def test_failing_embedder_stops_the_benchmark():
     from tests.test_meaning import BrokenEmbedder
 
     p = data.generate(1, seed=3)[0]
-    ml = Memlayer(embedder=CachedEmbedder(BrokenEmbedder()))
+    ml = Keptello(embedder=CachedEmbedder(BrokenEmbedder()))
     try:
         ml.ingest(p.messages)
         raise AssertionError("should have failed")
@@ -73,7 +73,7 @@ def test_poisoning_and_deletion_suites():
     ps = data.generate(2, seed=4)
     pois = suites.poisoning_suite(ps)
     assert pois["planted_facts_made_current"] == 0
-    assert pois["planted_value_outranks_truth"]["memlayer"] == 0.0
+    assert pois["planted_value_outranks_truth"]["keptello"] == 0.0
     det = suites.deletion_suite(ps[:1], per_persona=3, encrypted=False)
     assert det["plain files"]["traces_found"] == 0 and det["plain files"]["checks"] > 0
 
@@ -123,8 +123,8 @@ def test_locomo_adapter(tmp_path):
     _locomo_sample(f)
     r = external.locomo(f)
     assert r["questions"] == 3
-    assert r["memlayer (messages only)"]["recall@5"] == 1.0
-    assert set(r["memlayer by category"]) == {"single-hop", "temporal"}
+    assert r["Keptello (messages only)"]["recall@5"] == 1.0
+    assert set(r["Keptello by category"]) == {"single-hop", "temporal"}
 
 
 def test_longmemeval_adapter(tmp_path):
@@ -148,8 +148,8 @@ def test_longmemeval_adapter(tmp_path):
     }]))
     r = external.longmemeval(f)
     assert r["questions"] == 1
-    assert r["memlayer (messages only), session recall"]["recall@1"] == 1.0
-    assert r["memlayer (messages only), answer-turn recall"]["recall@5"] == 1.0
+    assert r["Keptello (messages only), session recall"]["recall@1"] == 1.0
+    assert r["Keptello (messages only), answer-turn recall"]["recall@5"] == 1.0
 
 
 def test_cli_writes_report(tmp_path):

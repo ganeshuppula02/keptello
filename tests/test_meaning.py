@@ -6,7 +6,7 @@ import re
 import numpy as np
 import pytest
 
-from memlayer.store import MemoryStore
+from keptello.store import MemoryStore
 
 CONCEPTS = [
     {"car", "tesla", "vehicle", "drive", "automobile"},
@@ -142,9 +142,9 @@ def test_model_change_drops_old_vectors(tmp_path):
     assert st.recall("automobile")["evidence"]  # re-embedded on demand
 
 
-@pytest.mark.skipif(not os.environ.get("MEMLAYER_LIVE_GEMINI"), reason="set MEMLAYER_LIVE_GEMINI=1 to call the real API")
+@pytest.mark.skipif(not os.environ.get("KEPTELLO_LIVE_GEMINI"), reason="set KEPTELLO_LIVE_GEMINI=1 to call the real API")
 def test_live_gemini(tmp_path):
-    from memlayer.embed import GeminiEmbedder
+    from keptello.embed import GeminiEmbedder
 
     st = MemoryStore(tmp_path / "m.db", embedder=GeminiEmbedder())
     st.remember("I drive a Tesla Model 3", facts=[fact("user", "owns car", "Tesla Model 3")])

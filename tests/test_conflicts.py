@@ -6,8 +6,8 @@ import sys
 import anyio
 import pytest
 
-from memlayer import conflicts, maintenance, sync
-from memlayer.store import MemoryStore
+from keptello import conflicts, maintenance, sync
+from keptello.store import MemoryStore
 from tests.test_meaning import FakeEmbedder
 
 
@@ -164,9 +164,9 @@ def test_mcp_tools(tmp_path):
     s = MemoryStore(db)
     ids = [add(s, "I use a Mac", "user", "computer", "Mac"), add(s, "I use Linux", "user", "operating system", "Linux")]
     s.close()
-    params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"],
-                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all",
-                                        "MEMLAYER_APP": "cursor", "MEMLAYER_AUTO_CLEANUP": "0"})
+    params = StdioServerParameters(command=sys.executable, args=["-m", "keptello.server"],
+                                   env={**os.environ, "KEPTELLO_DB": str(db), "KEPTELLO_EMBEDDER": "none", "KEPTELLO_TOOLS": "all",
+                                        "KEPTELLO_APP": "cursor", "KEPTELLO_AUTO_CLEANUP": "0"})
 
     async def run():
         async with Client(params) as c:

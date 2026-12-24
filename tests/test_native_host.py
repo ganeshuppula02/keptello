@@ -5,9 +5,9 @@ import struct
 import subprocess
 import sys
 
-from memlayer import browser, config
-from memlayer.native_host import Handler, read_message, serve, write_message
-from memlayer.store import MemoryStore
+from keptello import browser, config
+from keptello.native_host import Handler, read_message, serve, write_message
+from keptello.store import MemoryStore
 
 
 def frame(obj):
@@ -75,11 +75,11 @@ def test_real_process_with_config_file(tmp_path):
     and nothing but framed messages may appear on stdout."""
     cfg = tmp_path / "config.json"
     cfg.write_text(json.dumps({"db": str(tmp_path / "m.db"), "embedder": "none"}))
-    env = {k: v for k, v in os.environ.items() if not k.startswith("MEMLAYER_")}
-    env["MEMLAYER_CONFIG"] = str(cfg)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KEPTELLO_")}
+    env["KEPTELLO_CONFIG"] = str(cfg)
     reqs = frame({"id": 1, "method": "remember", "params": {"site": "chatgpt", "content": "I prefer tea"}})
     reqs += frame({"id": 2, "method": "recall", "params": {"query": "tea"}})
-    p = subprocess.run([sys.executable, "-m", "memlayer.native_host"], input=reqs, capture_output=True, env=env, timeout=60)
+    p = subprocess.run([sys.executable, "-m", "keptello.native_host"], input=reqs, capture_output=True, env=env, timeout=60)
     res = unframe(p.stdout)
     assert [r["ok"] for r in res] == [True, True]
     assert res[1]["result"]["evidence"][0]["excerpt"] == "I prefer tea"
@@ -89,9 +89,9 @@ def test_setup_error_is_reported_to_extension(tmp_path):
     cfg = tmp_path / "config.json"
     cfg.write_text(json.dumps({"db": str(tmp_path / "m.db"), "embedder": "none", "db_key": "a" * 64}))
     (tmp_path / "m.db").write_bytes(b"SQLite format 3\x00" + b"\x00" * 100)  # plain file, but a key is set
-    env = {k: v for k, v in os.environ.items() if not k.startswith("MEMLAYER_")}
-    env["MEMLAYER_CONFIG"] = str(cfg)
-    p = subprocess.run([sys.executable, "-m", "memlayer.native_host"], input=frame({"id": 9, "method": "status"}),
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KEPTELLO_")}
+    env["KEPTELLO_CONFIG"] = str(cfg)
+    p = subprocess.run([sys.executable, "-m", "keptello.native_host"], input=frame({"id": 9, "method": "status"}),
                        capture_output=True, env=env, timeout=60)
     (r,) = unframe(p.stdout)
     assert not r["ok"] and "not encrypted yet" in r["error"]
@@ -99,28 +99,28 @@ def test_setup_error_is_reported_to_extension(tmp_path):
 
 def test_config_file_maps_to_env(tmp_path, monkeypatch):
     cfg = tmp_path / "c.json"
-    cfg.write_text(json.dumps({"db": "~/x.db", "sync_dir": "~/Dropbox/m", "embedder": "none", "MEMLAYER_SCOPE": "work"}))
-    monkeypatch.setenv("MEMLAYER_CONFIG", str(cfg))
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "local")  # environment wins
-    for k in ("MEMLAYER_DB", "MEMLAYER_SYNC_DIR", "MEMLAYER_SCOPE"):
+    cfg.write_text(json.dumps({"db": "~/x.db", "sync_dir": "~/Dropbox/m", "embedder": "none", "KEPTELLO_SCOPE": "work"}))
+    monkeypatch.setenv("KEPTELLO_CONFIG", str(cfg))
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "local")  # environment wins
+    for k in ("KEPTELLO_DB", "KEPTELLO_SYNC_DIR", "KEPTELLO_SCOPE"):
         monkeypatch.delenv(k, raising=False)
     applied = config.load()
-    assert os.environ["MEMLAYER_DB"] == os.path.expanduser("~/x.db")
-    assert os.environ["MEMLAYER_SYNC_DIR"] == os.path.expanduser("~/Dropbox/m")
-    assert os.environ["MEMLAYER_SCOPE"] == "work"
-    assert os.environ["MEMLAYER_EMBEDDER"] == "local" and "MEMLAYER_EMBEDDER" not in applied
+    assert os.environ["KEPTELLO_DB"] == os.path.expanduser("~/x.db")
+    assert os.environ["KEPTELLO_SYNC_DIR"] == os.path.expanduser("~/Dropbox/m")
+    assert os.environ["KEPTELLO_SCOPE"] == "work"
+    assert os.environ["KEPTELLO_EMBEDDER"] == "local" and "KEPTELLO_EMBEDDER" not in applied
 
 
 def test_browser_install_writes_manifest_and_launcher(tmp_path, monkeypatch):
-    monkeypatch.setenv("MEMLAYER_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("KEPTELLO_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HOME", str(tmp_path))
     out = browser.install(browsers=["chrome", "brave"], extra_dirs=[str(tmp_path / "custom")])
     assert set(out["installed"]) == {"chrome", "brave", str(tmp_path / "custom")}
     m = json.loads(open(out["installed"]["chrome"]).read())
-    assert m["name"] == "com.memlayer.host" and m["type"] == "stdio"
+    assert m["name"] == "com.keptello.host" and m["type"] == "stdio"
     assert m["allowed_origins"] == [f"chrome-extension://{browser.EXTENSION_ID}/"]
     launcher = m["path"]
-    assert os.access(launcher, os.X_OK) and "memlayer.native_host" in open(launcher).read()
+    assert os.access(launcher, os.X_OK) and "keptello.native_host" in open(launcher).read()
     assert browser.status()["browsers"]["chrome"]["launcher_exists"]
     assert set(browser.uninstall()["removed"]) == {"chrome", "brave"}
 

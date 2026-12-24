@@ -1,12 +1,12 @@
 ---
 name: forget
-description: Permanently delete something from the user's memlayer memory. Only when the user asks to forget or delete something.
+description: Permanently delete something from the user's Keptello memory. Only when the user asks to forget or delete something.
 argument-hint: [what to forget]
 disable-model-invocation: true
-allowed-tools: mcp__memlayer__forget mcp__memlayer__recall mcp__memlayer__memory_search
+allowed-tools: mcp__keptello__forget mcp__keptello__recall mcp__keptello__memory_search
 ---
 
-Forget from memlayer: $ARGUMENTS
+Forget from keptello: $ARGUMENTS
 
 1. Call `forget` with a query (or the ids of the matching memories) and `confirm: false` to preview.
 2. Show the user exactly what would be deleted, and ask them to confirm.

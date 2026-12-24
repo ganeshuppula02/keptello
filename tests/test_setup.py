@@ -1,4 +1,4 @@
-"""memlayer setup / doctor / uninstall, in a throwaway home folder with pretend apps installed."""
+"""keptello setup / doctor / uninstall, in a throwaway home folder with pretend apps installed."""
 
 import json
 import os
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from memlayer import cli, clients, doctor, installer
+from keptello import cli, clients, doctor, installer
 
 
 @pytest.fixture
@@ -17,17 +17,17 @@ def home(tmp_path, monkeypatch):
     h.mkdir()
     monkeypatch.setenv("HOME", str(h))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(h / ".config"))
-    monkeypatch.setenv("MEMLAYER_CONFIG", str(h / ".memlayer" / "config.json"))
-    monkeypatch.delenv("MEMLAYER_HOME", raising=False)
+    monkeypatch.setenv("KEPTELLO_CONFIG", str(h / ".keptello" / "config.json"))
+    monkeypatch.delenv("KEPTELLO_HOME", raising=False)
     for k in list(os.environ):
-        if k.startswith("MEMLAYER_") and k not in ("MEMLAYER_CONFIG",):
+        if k.startswith("KEPTELLO_") and k not in ("KEPTELLO_CONFIG",):
             monkeypatch.delenv(k, raising=False)
     # A stand-in `claude` command that records what it was asked to do.
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "claude"
     fake.write_text('#!/bin/sh\necho "$@" >> "$HOME/claude-calls.log"\n'
-                    'case "$1 $2" in "mcp get") grep -q "mcp add memlayer" "$HOME/claude-calls.log" && exit 0; exit 1;; esac\n')
+                    'case "$1 $2" in "mcp get") grep -q "mcp add keptello" "$HOME/claude-calls.log" && exit 0; exit 1;; esac\n')
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     return h
@@ -40,7 +40,7 @@ def pretend_installed(h, *apps):
         (h / dirs[a]).mkdir(parents=True, exist_ok=True)
 
 
-COMMAND = [sys.executable, "-m", "memlayer"]
+COMMAND = [sys.executable, "-m", "keptello"]
 
 
 def run_setup(**kw):
@@ -64,11 +64,11 @@ def test_connects_only_installed_apps_and_keeps_their_settings(home, monkeypatch
     assert "Windsurf" not in r and "Claude Desktop" not in r
     cur = json.loads((home / ".cursor" / "mcp.json").read_text())
     assert cur["theme"] == "dark" and cur["mcpServers"]["other"] == {"command": "x"}
-    assert cur["mcpServers"]["memlayer"] == {"command": COMMAND[0], "args": COMMAND[1:], "env": {"MEMLAYER_APP": "cursor"}}
-    assert (home / ".cursor" / "mcp.json.memlayer-backup").exists()
+    assert cur["mcpServers"]["keptello"] == {"command": COMMAND[0], "args": COMMAND[1:], "env": {"KEPTELLO_APP": "cursor"}}
+    assert (home / ".cursor" / "mcp.json.keptello-backup").exists()
     vs = json.loads((home / ".config" / "Code" / "User" / "mcp.json").read_text())
-    assert vs["servers"]["memlayer"]["type"] == "stdio"
-    assert "mcp add memlayer --scope user -e MEMLAYER_APP=claude-code" in (home / "claude-calls.log").read_text()
+    assert vs["servers"]["keptello"]["type"] == "stdio"
+    assert "mcp add keptello --scope user -e KEPTELLO_APP=claude-code" in (home / "claude-calls.log").read_text()
 
 
 def test_running_twice_changes_nothing_twice(home, monkeypatch):
@@ -100,9 +100,9 @@ def test_settings_encryption_sync_and_browser(home, tmp_path, monkeypatch):
     r = steps(rep)
     assert r["encryption"].startswith("on") and "created a new" in r["sync"] and r["browsers"] == "chromium"
     assert "encrypted" in r["memory file"]
-    cfg = json.loads((home / ".memlayer" / "config.json").read_text())
+    cfg = json.loads((home / ".keptello" / "config.json").read_text())
     assert cfg["sync_dir"] == str(tmp_path / "share") and cfg["embedder"] == "none"
-    assert (home / ".memlayer" / "extension" / "manifest.json").exists()
+    assert (home / ".keptello" / "extension" / "manifest.json").exists()
     assert any("Load unpacked" in n for n in rep["next"])
     if "db_key_file" in cfg:
         assert oct(os.stat(cfg["db_key_file"]).st_mode & 0o777) == "0o600"
@@ -112,7 +112,7 @@ def test_settings_encryption_sync_and_browser(home, tmp_path, monkeypatch):
 
 def test_wrong_sync_passphrase_stops_setup(home, tmp_path):
     pytest.importorskip("cryptography")
-    from memlayer import sync
+    from keptello import sync
 
     sync.SyncFolder(tmp_path / "share", "the right passphrase", create=True)
     pw = tmp_path / "pw"
@@ -127,8 +127,8 @@ def test_uninstall_keeps_memory(home, monkeypatch):
     run_setup()
     out = installer.uninstall()
     assert "Cursor" in out["removed"] and out["removed"]["browsers"] == ["chromium"]
-    assert "memlayer" not in json.loads((home / ".cursor" / "mcp.json").read_text())["mcpServers"]
-    assert (home / ".memlayer" / "memory.db").exists()
+    assert "keptello" not in json.loads((home / ".cursor" / "mcp.json").read_text())["mcpServers"]
+    assert (home / ".keptello" / "memory.db").exists()
 
 
 def test_doctor_runs_the_real_server_and_browser_helper(home, monkeypatch):
@@ -145,22 +145,22 @@ def test_doctor_runs_the_real_server_and_browser_helper(home, monkeypatch):
 
 def test_doctor_spots_a_moved_command(home, monkeypatch):
     pretend_installed(home, "cursor")
-    clients.add(clients.BY_KEY["cursor"], ["/nowhere/memlayer"])
-    checks = {c.name: c for c in doctor._client_checks(["/nowhere/memlayer"])}
+    clients.add(clients.BY_KEY["cursor"], ["/nowhere/keptello"])
+    checks = {c.name: c for c in doctor._client_checks(["/nowhere/keptello"])}
     assert checks["Cursor"].ok is False and "missing command" in checks["Cursor"].detail
 
 
 def test_cli_dispatch(capsys):
     cli.main(["--version"])
-    assert capsys.readouterr().out.strip() == __import__("memlayer").__version__
+    assert capsys.readouterr().out.strip() == __import__("keptello").__version__
     with pytest.raises(SystemExit):
         cli.main(["nonsense"])
     cli.main(["help"])
-    assert "memlayer setup" in capsys.readouterr().out
+    assert "keptello setup" in capsys.readouterr().out
 
 
 def test_server_command_prefers_installed_script(monkeypatch, tmp_path):
-    script = tmp_path / "memlayer"
+    script = tmp_path / "keptello"
     script.write_text("")
     monkeypatch.setattr(sys, "argv", [str(script), "setup"])
     assert installer.server_command() == [str(script.absolute())]
@@ -178,8 +178,8 @@ def with_plugin(home, plugin, on_update=None):
     return lambda: (home / "claude-calls.log").read_text()
 
 
-NEW = [{"id": "memlayer@memlayer", "enabled": True}]
-OLD = [{"id": "memlayer@memlayer", "enabled": True, "mcpServers": {"memlayer": {}}}]
+NEW = [{"id": "keptello@keptello", "enabled": True}]
+OLD = [{"id": "keptello@keptello", "enabled": True, "mcpServers": {"keptello": {}}}]
 
 
 def test_plugin_is_only_added_when_asked_for(home, monkeypatch):
@@ -193,18 +193,18 @@ def test_plugin_is_only_added_when_asked_for(home, monkeypatch):
     monkeypatch.delenv("PLUGIN_FAILS")
     r = steps(run_setup(browser=False, clients=["claude-code"], plugin=True))
     assert r["Claude Code plugin"] == "installed" and "added" in r["Claude Code"]
-    assert "plugin marketplace add ganeshuppula02/memlayer" in log()
+    assert "plugin marketplace add ganeshuppula02/keptello" in log()
 
 
 def test_an_old_plugin_is_updated_or_else_not_doubled(home, monkeypatch):
-    """Before 0.3 the plugin had its own connection to memlayer."""
+    """Before 0.3 the plugin had its own connection to Keptello."""
     monkeypatch.setattr(installer, "server_command", lambda: COMMAND)
     log = with_plugin(home, OLD, NEW)
     r = steps(run_setup(browser=False, clients=["claude-code"]))
-    assert r["Claude Code plugin"] == "installed" and "mcp add memlayer" in log()
+    assert r["Claude Code plugin"] == "installed" and "mcp add keptello" in log()
     (home / "claude-calls.log").unlink()
     (home / "plugins.json").write_text(json.dumps(OLD))
     (home / "updated.json").write_text(json.dumps(OLD))
     r = steps(run_setup(browser=False, clients=["claude-code"]))
-    assert r["Claude Code"] == "connected through the memlayer plugin" and "mcp add" not in log()
+    assert r["Claude Code"] == "connected through the Keptello plugin" and "mcp add" not in log()
     assert clients.status(clients.BY_KEY["claude-code"]) == {"configured": True, "via": "plugin"}

@@ -1,6 +1,6 @@
-# memlayer guide
+# Keptello guide
 
-Everything memlayer does, how to set it up and how it works inside. New here? Start with the [front page](../README.md).
+Everything Keptello does, how to set it up and how it works inside. New here? Start with the [front page](../README.md).
 
 On this page: [setup](#setup) · [settings](#settings) · [tools](#tools) · [how it works](#how-it-works) ·
 [Hindi and Hinglish](#hindi-and-hinglish) · [browsing history](#browsing-the-full-history) · [feedback](#learning-which-memories-help) ·
@@ -9,31 +9,31 @@ On this page: [setup](#setup) · [settings](#settings) · [tools](#tools) · [ho
 
 ## Setup
 
-**What `memlayer setup` does**
+**What `keptello setup` does**
 
 - Connects **Claude Code, Codex, Claude Desktop, Cursor, Windsurf and VS Code**: whichever it finds. It backs up
   each app's settings file before editing it and leaves every other setting alone.
 - Offers the **Claude Code plugin** (below), which saves your Claude Code conversations.
 - Connects **Chrome, Edge, Brave, Arc and Chromium** to the browser extension, and copies the extension to
-  `~/.memlayer/extension` for you to load once.
+  `~/.keptello/extension` for you to load once.
 - Downloads the **search model** (about 65 MB, once), so search by meaning works from your first save. If the
-  download fails or you skip it with Ctrl+C, setup goes on, and memlayer fetches the model in the background
-  while you use it. Until then it searches by keywords and says so. `memlayer model` tries again by hand.
+  download fails or you skip it with Ctrl+C, setup goes on, and Keptello fetches the model in the background
+  while you use it. Until then it searches by keywords and says so. `keptello model` tries again by hand.
 - Downloads the **ranking model** (24 MB, once), which puts the best results first. Search works without it.
 - Asks **which languages** you chat in, and picks the search model for them (see
   [Hindi and Hinglish](#hindi-and-hinglish)).
 - Asks about **search by meaning**, **encrypting** the memory file (key in your OS keychain), **sync**
   through a folder you already sync, and **fact extraction** for browser chats.
-- Writes everything to `~/.memlayer/config.json`, which every memlayer program reads.
+- Writes everything to `~/.keptello/config.json`, which every Keptello program reads.
 - Offers to open the **Start here** page, which brings in your chats (below).
 
-Run it again any time to change a choice; it only changes what you pick. `memlayer setup --yes` takes the
-defaults without asking, and `memlayer setup --help` lists the options.
+Run it again any time to change a choice; it only changes what you pick. `keptello setup --yes` takes the
+defaults without asking, and `keptello setup --help` lists the options.
 
 **Check it works**
 
 ```bash
-memlayer doctor
+keptello doctor
 ```
 
 It opens the memory file, starts the MCP server the way your apps do, asks the browser helper for its
@@ -41,34 +41,34 @@ status, and checks each app's settings, then says how to fix anything that fails
 
 **Claude Code plugin**
 
-`memlayer setup` offers it. You can also start here instead: install the plugin in Claude Code, and if memlayer
+`keptello setup` offers it. You can also start here instead: install the plugin in Claude Code, and if Keptello
 isn't on your computer yet, Claude offers to install it and asks first.
 
 ```text
-/plugin install memlayer --marketplace ganeshuppula02/memlayer
+/plugin install keptello --marketplace ganeshuppula02/keptello
 ```
 
-Or in two steps: `/plugin marketplace add ganeshuppula02/memlayer`, then `/plugin install memlayer@memlayer`.
+Or in two steps: `/plugin marketplace add ganeshuppula02/keptello`, then `/plugin install keptello@keptello`.
 
 The plugin:
 
 - **Loads your memory at the start of each session**: a short summary of what's known about you and about
   the project you're in (matched by the repository's folder name), and how many saved messages are waiting
   for fact extraction.
-- **Saves your Claude Code conversations** to memlayer after each reply, like the browser extension does for
+- **Saves your Claude Code conversations** to Keptello after each reply, like the browser extension does for
   ChatGPT, Claude and Gemini on the web: what you typed and Claude's written answers, not tool calls, tool
-  output or Claude's reasoning. Turn this off with `"claude_code_capture": false` in `~/.memlayer/config.json`.
-- **Adds commands:** `/memlayer:setup` (installs memlayer), `/memlayer:remember`, `/memlayer:recall`, `/memlayer:forget` (always previews first),
-  `/memlayer:extract` (works through the extraction queue), and `/memlayer:status` (runs `memlayer doctor`).
+  output or Claude's reasoning. Turn this off with `"claude_code_capture": false` in `~/.keptello/config.json`.
+- **Adds commands:** `/keptello:setup` (installs Keptello), `/keptello:remember`, `/keptello:recall`, `/keptello:forget` (always previews first),
+  `/keptello:extract` (works through the extraction queue), and `/keptello:status` (runs `keptello doctor`).
 
-The connection between Claude Code and memlayer is made by `memlayer setup`, the same way on every system. On
+The connection between Claude Code and Keptello is made by `keptello setup`, the same way on every system. On
 Windows the plugin also needs [Git for Windows](https://git-scm.com/downloads/win), which Claude Code uses to
 fetch it.
 
 **Your first five minutes**
 
 ```bash
-memlayer start
+keptello start
 ```
 
 Opens a page where you can:
@@ -86,11 +86,11 @@ Opens a page where you can:
 **Bring in your past chats from the command line**
 
 ```bash
-memlayer import claude-code
+keptello import claude-code
 ```
 
 ```bash
-memlayer import ~/Downloads/chatgpt-export.zip
+keptello import ~/Downloads/chatgpt-export.zip
 ```
 
 The second works with a ChatGPT data export (*Settings → Data controls → Export data*), a Claude export
@@ -102,24 +102,24 @@ first, `--since 2025-01-01` for recent chats only, or `--no-replies` to skip the
 - For ChatGPT, only the version of each conversation you kept is imported, not messages you edited away.
   Saved memories and custom instructions come in too when the export includes them. Saved memories count
   as ChatGPT's notes about you, so your own words outrank them.
-- Your own messages are queued for fact extraction; the popup and `memlayer doctor` show how many wait.
+- Your own messages are queued for fact extraction; the popup and `keptello doctor` show how many wait.
 - Importing the same export again adds nothing, even on two synced devices, and a message you deleted
   isn't brought back.
-- The export formats aren't officially documented. memlayer recognises them by their structure and
+- The export formats aren't officially documented. Keptello recognises them by their structure and
   reports any file it doesn't recognise rather than guessing.
 
 **See and fix your memory**
 
 ```bash
-memlayer inbox
+keptello inbox
 ```
 
 Opens a page in your browser (also from the extension's popup: *Open memory inbox*):
 
-- **Start here**: bring in chats and see what memlayer learned.
+- **Start here**: bring in chats and see what Keptello learned.
 - **Review**: facts held because they came from a web page, a tool or an AI's guess (approve or reject),
   and facts flagged as wrong or out of date (still true, correct, or no longer true).
-- **Facts**: search everything memlayer knows. Open a fact to see **why memlayer thinks so**: who said it, where
+- **Facts**: search everything Keptello knows. Open a fact to see **why Keptello thinks so**: who said it, where
   and when, what it replaced, and how often your AI apps used it. It says so when a fact came from an AI or a
   web page, or isn't in the message word for word. One click goes back to the earlier value or brings back a fact
   you marked as no longer true, and an undo can itself be undone. Synced devices follow.
@@ -136,14 +136,14 @@ memory through it. It stops after 30 minutes without use.
 **Remove it**
 
 ```bash
-memlayer uninstall
+keptello uninstall
 ```
 
-This disconnects memlayer from your apps and browsers. Your memory stays in `~/.memlayer` until you delete it. To
+This disconnects Keptello from your apps and browsers. Your memory stays in `~/.keptello` until you delete it. To
 remove the program too:
 
 ```bash
-uv tool uninstall memlayer-mcp
+uv tool uninstall keptello
 ```
 
 **Extras.** The installer adds every part. In your own Python setup, `[all]` does the same, or pick parts with `local` (search by meaning on your
@@ -151,43 +151,43 @@ computer, about 90 MB of models downloaded once), `sync`, `encrypt`, and `extrac
 
 ## Settings
 
-Set these in `~/.memlayer/config.json` without the `MEMLAYER_` prefix (`"sync_dir": "..."`), or as
-environment variables, which take priority. `memlayer setup` writes the common ones for you. If you
-connect an app by hand, start `memlayer` with no arguments and set `MEMLAYER_APP` to the app's name.
+Set these in `~/.keptello/config.json` without the `KEPTELLO_` prefix (`"sync_dir": "..."`), or as
+environment variables, which take priority. `keptello setup` writes the common ones for you. If you
+connect an app by hand, start `keptello` with no arguments and set `KEPTELLO_APP` to the app's name.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MEMLAYER_CONFIG` | `~/.memlayer/config.json` | Settings file read by every memlayer program |
-| `MEMLAYER_DB` | `~/.memlayer/memory.db` | Where memory is stored |
-| `MEMLAYER_APP` | `unknown` | Name of the app, shown in citations and the audit log |
-| `MEMLAYER_SCOPE` | `personal` | Default memory space |
-| `MEMLAYER_TOOLS` | six tools | `all` shows your AI apps all 20 tools (more tokens in every chat) |
-| `MEMLAYER_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
-| `MEMLAYER_LANGUAGE` | `english` | What you chat in: `hindi` picks a local search model for Hindi, Hinglish and English |
-| `MEMLAYER_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
-| `MEMLAYER_RERANK` | `auto` | Let the ranking model order the results (`none` turns it off; it is off with `MEMLAYER_EMBEDDER=none`) |
-| `MEMLAYER_MODEL_DIR` | `models` beside the settings file | Where the local models are kept |
-| `MEMLAYER_MODEL_DOWNLOAD` | `1` | Fetch a missing search model in the background (`0`: only setup, `memlayer model`, `import` and `doctor --full` download it) |
-| `MEMLAYER_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
-| `MEMLAYER_AUTO_BACKUP` | `1` | Back up every day (`0` turns it off) |
-| `MEMLAYER_BACKUP_DIR` | `backups` beside the memory file | Where backups go, for example a folder on another drive |
-| `MEMLAYER_CLEANUP_HOURS` | `24` | How often the automatic cleanup runs |
-| `MEMLAYER_DB_KEY_FILE` | not set | File holding the memory file's key, if not using the OS keychain |
-| `MEMLAYER_DB_KEY` | not set | The key itself (less safe: visible in app settings) |
-| `MEMLAYER_EXTRACTOR` | `none` | Extract facts from browser chats on its own: `claude` or `gemini` (sends message text to that provider) |
-| `MEMLAYER_EXTRACT_MODEL` | `claude-opus-5-5` / `gemini-flash-latest` | Model for the extractor |
-| `MEMLAYER_ANTHROPIC_KEY_FILE` | not set | File holding a Claude API key, if not using `ant auth login` or `ANTHROPIC_API_KEY` |
-| `MEMLAYER_SYNC_DIR` | not set | A folder synced between your devices; turns sync on |
-| `MEMLAYER_SYNC_PASSPHRASE_FILE` | not set | File holding the sync passphrase (recommended; `chmod 600`) |
-| `MEMLAYER_SYNC_PASSPHRASE` | not set | The passphrase itself, if you prefer an environment variable |
-| `MEMLAYER_SYNC_SECONDS` | `30` | Sync at most this often while you use it (and always on exit) |
-| `MEMLAYER_MIN_SIMILARITY` | 0.62 local, 0.40 with `hindi`, 0.64 Gemini | Meaning-only matches below this are treated as unrelated, except that up to 3 slightly weaker ones are returned, marked `"match": "weak"`, when there are too few good ones |
+| `KEPTELLO_CONFIG` | `~/.keptello/config.json` | Settings file read by every Keptello program |
+| `KEPTELLO_DB` | `~/.keptello/memory.db` | Where memory is stored |
+| `KEPTELLO_APP` | `unknown` | Name of the app, shown in citations and the audit log |
+| `KEPTELLO_SCOPE` | `personal` | Default memory space |
+| `KEPTELLO_TOOLS` | six tools | `all` shows your AI apps all 20 tools (more tokens in every chat) |
+| `KEPTELLO_EMBEDDER` | `auto` | `auto` (local model if installed), `local`, `gemini` (opt-in, sends memory text to Google; needs `GEMINI_API_KEY`) or `none` |
+| `KEPTELLO_LANGUAGE` | `english` | What you chat in: `hindi` picks a local search model for Hindi, Hinglish and English |
+| `KEPTELLO_EMBED_MODEL` | `BAAI/bge-small-en-v1.5` / `gemini-embedding-001` | Embedding model |
+| `KEPTELLO_RERANK` | `auto` | Let the ranking model order the results (`none` turns it off; it is off with `KEPTELLO_EMBEDDER=none`) |
+| `KEPTELLO_MODEL_DIR` | `models` beside the settings file | Where the local models are kept |
+| `KEPTELLO_MODEL_DOWNLOAD` | `1` | Fetch a missing search model in the background (`0`: only setup, `keptello model`, `import` and `doctor --full` download it) |
+| `KEPTELLO_AUTO_CLEANUP` | `1` | Run the cleanup automatically when due (`0` turns it off) |
+| `KEPTELLO_AUTO_BACKUP` | `1` | Back up every day (`0` turns it off) |
+| `KEPTELLO_BACKUP_DIR` | `backups` beside the memory file | Where backups go, for example a folder on another drive |
+| `KEPTELLO_CLEANUP_HOURS` | `24` | How often the automatic cleanup runs |
+| `KEPTELLO_DB_KEY_FILE` | not set | File holding the memory file's key, if not using the OS keychain |
+| `KEPTELLO_DB_KEY` | not set | The key itself (less safe: visible in app settings) |
+| `KEPTELLO_EXTRACTOR` | `none` | Extract facts from browser chats on its own: `claude` or `gemini` (sends message text to that provider) |
+| `KEPTELLO_EXTRACT_MODEL` | `claude-opus-5-5` / `gemini-flash-latest` | Model for the extractor |
+| `KEPTELLO_ANTHROPIC_KEY_FILE` | not set | File holding a Claude API key, if not using `ant auth login` or `ANTHROPIC_API_KEY` |
+| `KEPTELLO_SYNC_DIR` | not set | A folder synced between your devices; turns sync on |
+| `KEPTELLO_SYNC_PASSPHRASE_FILE` | not set | File holding the sync passphrase (recommended; `chmod 600`) |
+| `KEPTELLO_SYNC_PASSPHRASE` | not set | The passphrase itself, if you prefer an environment variable |
+| `KEPTELLO_SYNC_SECONDS` | `30` | Sync at most this often while you use it (and always on exit) |
+| `KEPTELLO_MIN_SIMILARITY` | 0.62 local, 0.40 with `hindi`, 0.64 Gemini | Meaning-only matches below this are treated as unrelated, except that up to 3 slightly weaker ones are returned, marked `"match": "weak"`, when there are too few good ones |
 
 ## Tools
 
-An AI app sends every tool's description to its AI in every chat, and you pay for that text. So memlayer shows
+An AI app sends every tool's description to its AI in every chat, and you pay for that text. So Keptello shows
 six tools and keeps them short: about 1,400 tokens in each chat, down from about 5,100 for the earlier 20
-(estimates, at 4 characters a token). `memlayer doctor` shows the number for your setup, and the inbox's
+(estimates, at 4 characters a token). `keptello doctor` shows the number for your setup, and the inbox's
 **Activity** page shows about how much your lookups added.
 
 | Tool | What it does |
@@ -195,15 +195,15 @@ six tools and keeps them short: about 1,400 tokens in each chat, down from about
 | `recall` | Current facts with sources, and the original messages, within a token budget. Supports `as_of` and `scope`. With no question: a short summary, for the start of a session |
 | `remember` | Save the original text plus the facts in it (subject / predicate / value). Also saves the facts found in waiting messages |
 | `memory_search` | Search past messages, filtered by app, who said it, dates or conversation. `waiting` lists messages not yet read for facts |
-| `memory_open` | Read a conversation around a message, or why memlayer believes a fact, with its full history and the message behind each value |
+| `memory_open` | Read a conversation around a message, or why Keptello believes a fact, with its full history and the message behind each value |
 | `correct` | Fix a wrong fact, or mark it no longer true; history is kept. If the AI only suspects a mistake or a conflict, it flags it for you instead |
 | `forget` | Preview, then permanently delete by id or query; returns a receipt |
 
 Everything else is yours to do, not the AI's: review held facts, settle conflicts and see who looked up what in
-`memlayer inbox`; `memlayer sync`, `memlayer cleanup` and `memlayer export` in a terminal (sync and cleanup also
+`keptello inbox`; `keptello sync`, `keptello cleanup` and `keptello export` in a terminal (sync and cleanup also
 run on their own).
 
-To give your AI apps all 20 tools again, put `"tools": "all"` in `~/.memlayer/config.json` and restart them. That
+To give your AI apps all 20 tools again, put `"tools": "all"` in `~/.keptello/config.json` and restart them. That
 adds `memory_feedback`, `memory_conflicts`, `memory_resolve_conflict`, `memory_report_conflict`, `explain`,
 `memory_inbox`, `review`, `memory_audit`, `memory_profile`, `memory_cleanup`, `memory_sync`,
 `memory_pending_extraction`, `memory_save_extraction` and `export_memory`.
@@ -237,11 +237,11 @@ app ◀─ recall ─ budget + cite ◀─ ranking model ◀─ fuse (RRF) × re
 ## Hindi and Hinglish
 
 ```bash
-memlayer setup --language hindi
+keptello setup --language hindi
 ```
 
 This picks a search model that knows Hindi, Hinglish (Hindi in English letters) and English
-([indic-e5-small](https://huggingface.co/cidcodes/indic-e5-small), MIT, about 58 MB). `memlayer doctor` suggests it if you
+([indic-e5-small](https://huggingface.co/cidcodes/indic-e5-small), MIT, about 58 MB). `keptello doctor` suggests it if you
 write Hindi. What it does, all on your computer:
 
 - Turns Hinglish into Hindi script with a word list before the model reads it, because the model knows Hindi script far
@@ -279,7 +279,7 @@ as well as, or better than, building ever richer memory structures.
 
 ## Learning which memories help
 
-memlayer learns from how its memories are used:
+Keptello learns from how its memories are used:
 
 - **Feedback from AI apps.** After answering, an app marks the memories it actually used as *helpful*, and
   any that proved *wrong* or *outdated*. It names only those memories, so no credit or blame goes to
@@ -336,10 +336,10 @@ Each step changes a fact's status, never deletes it, so its full history can sti
 To run it on a schedule outside the server instead, for example from cron at 3:17 every night:
 
 ```bash
-17 3 * * * /ABSOLUTE/PATH/memlayer/.venv/bin/memlayer-cleanup --if-due
+17 3 * * * /ABSOLUTE/PATH/keptello/.venv/bin/keptello-cleanup --if-due
 ```
 
-`memlayer-cleanup --dry-run` prints what would change without changing anything.
+`keptello-cleanup --dry-run` prints what would change without changing anything.
 
 ## Browser extension (ChatGPT, Claude, Gemini)
 
@@ -347,15 +347,15 @@ The extension in [`extension/`](../extension) works in Chrome, Edge, Brave, Arc 
 
 **Set it up**
 
-1. Run `memlayer setup` and say yes to connecting the browser extension.
+1. Run `keptello setup` and say yes to connecting the browser extension.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose
-   `~/.memlayer/extension` (setup prints the exact path).
+   `~/.keptello/extension` (setup prints the exact path).
 3. A page opens that says what the extension saves and where. **It is off until you click *Agree and turn on***: before
    that it doesn't read the chat pages at all.
 4. Open ChatGPT, Claude or Gemini. A **Memory** button appears above the message box.
 
-The browser starts memlayer by itself when needed, without your app settings, so put any settings in
-`~/.memlayer/config.json` (see below) rather than in environment variables.
+The browser starts Keptello by itself when needed, without your app settings, so put any settings in
+`~/.keptello/config.json` (see below) rather than in environment variables.
 
 **What it does**
 
@@ -369,13 +369,13 @@ The browser starts memlayer by itself when needed, without your app settings, so
 - **Controls:** pause everything, switch each site on or off, turn off reply saving, turn off
   suggestions, and mark a single chat as "Don't remember this chat". Search your memory from the
   toolbar popup.
-- **Keeps messages when memlayer can't be reached.** They wait in a queue in the browser (the badge shows how
+- **Keeps messages when Keptello can't be reached.** They wait in a queue in the browser (the badge shows how
   many) and are saved once, with their original time, when it is back. The queue holds about 5,000 messages;
   if it ever fills up, the oldest are dropped and the popup says how many.
 
 **How it connects.** The extension uses the browser's native messaging: the browser starts
-`memlayer.native_host` and talks to it over a pipe. There is no network port, and the browser only lets
-the extension ID listed by `memlayer-browser install` connect. The unpacked extension always has the ID
+`keptello.native_host` and talks to it over a pipe. There is no network port, and the browser only lets
+the extension ID listed by `keptello-browser install` connect. The unpacked extension always has the ID
 `emnmimdcgdggdjfeneibcmdkkpfkkcap`, because its manifest carries a fixed public key.
 
 **Limits**
@@ -396,7 +396,7 @@ messages only, never the AI's replies). Facts get extracted in one of two ways:
    session, `recall` tells it how many messages are waiting. It reads them with `memory_search`
    (`waiting`), finds the facts, and saves them with `remember`.
 2. **By an extractor that runs on its own.** Off by default, because it sends your messages to the model's
-   provider. Set it in `~/.memlayer/config.json`:
+   provider. Set it in `~/.keptello/config.json`:
 
    ```json
    { "extractor": "claude" }
@@ -405,7 +405,7 @@ messages only, never the AI's replies). Facts get extracted in one of two ways:
    `claude` uses the Claude API (`pip install -e ".[extract]"`; sign in with `ant auth login`, set
    `ANTHROPIC_API_KEY`, or point `anthropic_key_file` at a file holding the key). `gemini` uses
    Google's API with `GEMINI_API_KEY`. Choose the model with `extract_model`. Extraction then runs in the
-   background after messages are saved, and `memlayer-extract` runs it by hand.
+   background after messages are saved, and `keptello-extract` runs it by hand.
 
 Either way, each fact is dated to when its message was written, so working through older messages later
 still leaves the right value current and the history in order. A fact whose value doesn't appear in its
@@ -414,131 +414,131 @@ names already in use ("lives in", "works at") so the same kind of fact keeps the
 extraction done on one device isn't repeated on your other synced devices. The popup shows how many
 messages are waiting.
 
-**Config file** (`~/.memlayer/config.json`), read by every memlayer program; environment variables win:
+**Config file** (`~/.keptello/config.json`), read by every Keptello program; environment variables win:
 
 ```json
 {
-  "db": "~/.memlayer/memory.db",
+  "db": "~/.keptello/memory.db",
   "embedder": "local",
-  "sync_dir": "~/Dropbox/memlayer",
-  "sync_passphrase_file": "~/.memlayer/sync-pass"
+  "sync_dir": "~/Dropbox/keptello",
+  "sync_passphrase_file": "~/.keptello/sync-pass"
 }
 ```
 
-Each key is a setting from the table above without its `MEMLAYER_` prefix.
+Each key is a setting from the table above without its `KEPTELLO_` prefix.
 
 ## Encrypt the memory file
 
-`memlayer setup` offers this. To do it by hand, close your AI apps first, so nothing is writing to the
+`keptello setup` offers this. To do it by hand, close your AI apps first, so nothing is writing to the
 file, then:
 
 ```bash
-memlayer-encrypt encrypt
+keptello-encrypt encrypt
 ```
 
 This creates a random 256-bit key, saves it in your OS keychain (macOS Keychain, Windows Credential
 Manager, or Linux Secret Service), copies everything into an encrypted file, checks that every row
 arrived, overwrites the old unencrypted file with zeros, and swaps in the encrypted one. Apps need no
-new settings: memlayer sees from the file that it is encrypted and fetches the key from the keychain.
+new settings: Keptello sees from the file that it is encrypted and fetches the key from the keychain.
 
 No keychain, or running on a server? Save the key to a file instead, and point your apps at it:
 
 ```bash
-memlayer-encrypt encrypt --key-file ~/.memlayer/db.key
+keptello-encrypt encrypt --key-file ~/.keptello/db.key
 ```
 
 ```json
-"env": { "MEMLAYER_DB_KEY_FILE": "/Users/you/.memlayer/db.key" }
+"env": { "KEPTELLO_DB_KEY_FILE": "/Users/you/.keptello/db.key" }
 ```
 
-Other commands: `memlayer-encrypt status` (is it encrypted, where is the key, does it work),
-`memlayer-encrypt rekey` (new key, same data) and `memlayer-encrypt decrypt`.
+Other commands: `keptello-encrypt status` (is it encrypted, where is the key, does it work),
+`keptello-encrypt rekey` (new key, same data) and `keptello-encrypt decrypt`.
 
-To start encrypted from day one, set `MEMLAYER_DB_KEY_FILE` to a file holding 64 random hex characters
+To start encrypted from day one, set `KEPTELLO_DB_KEY_FILE` to a file holding 64 random hex characters
 (`openssl rand -hex 32`) before the first run.
 
 **What is covered:** tables, search indexes, vectors, the change log and the write-ahead log, all
 encrypted. Temporary data stays in memory. Wrong or missing keys give a clear error, never a silent
 empty memory.
 
-**What isn't:** `memlayer export` writes plain JSON (it warns you). Overwriting the old file can't
+**What isn't:** `keptello export` writes plain JSON (it warns you). Overwriting the old file can't
 guarantee the old blocks are gone on SSDs or copy-on-write file systems; turn on full-disk encryption
 (FileVault, BitLocker, LUKS) for that. Anyone who can unlock your keychain can read the key. If you lose
 a key file, the memory file can't be opened, but synced devices still hold their own copies.
 
 ## Back up and restore
 
-memlayer backs up your memory once a day while you use it. Nothing to set up. It keeps the newest backup of
-the last 7 days you used it and of the 4 weeks before those, in `~/.memlayer/backups`. It also makes one
+Keptello backs up your memory once a day while you use it. Nothing to set up. It keeps the newest backup of
+the last 7 days you used it and of the 4 weeks before those, in `~/.keptello/backups`. It also makes one
 before an upgrade, a restore or an import.
 
 ```bash
-memlayer restore
+keptello restore
 ```
 
 This lists your backups and asks which one to go back to. You can also use the **Backups** page of
-`memlayer inbox`. Your apps can stay open, and your current memory is backed up first, so you can undo a
+`keptello inbox`. Your apps can stay open, and your current memory is backed up first, so you can undo a
 restore. Every backup is checked when it is made, and a damaged memory file never replaces good backups.
 
 - **Forgetting reaches backups.** What you delete is deleted from every backup too, and restoring an old
-  backup never brings it back. If a backup can't be reached, such as one on an unplugged drive, memlayer says
+  backup never brings it back. If a backup can't be reached, such as one on an unplugged drive, Keptello says
   so and cleans it when the drive is back.
 - **Encrypted memory has encrypted backups**, with the same key. Turning encryption on, changing the key or
   turning it off converts them too. Keep a copy of the key somewhere else: without it, backups can't be opened.
 - **With sync on,** a restore brings back that day's memory, and then sync adds back later changes, on any
   device. To go back for good, turn sync off first.
-- If the memory file is damaged or gone, `memlayer doctor` says so and `memlayer restore` still works. A
+- If the memory file is damaged or gone, `keptello doctor` says so and `keptello restore` still works. A
   damaged file is set aside, not deleted.
 
 **These backups are on the same disk.** They help with a mistake or a damaged file, not with a lost laptop.
-For that, use sync, set `MEMLAYER_BACKUP_DIR` to a folder on another drive, or copy one now and then:
+For that, use sync, set `KEPTELLO_BACKUP_DIR` to a folder on another drive, or copy one now and then:
 
 ```bash
-memlayer backup --to /Volumes/USB
+keptello backup --to /Volumes/USB
 ```
 
-memlayer doesn't manage that copy, so it keeps memories you delete later.
+Keptello doesn't manage that copy, so it keeps memories you delete later.
 
-**Moving to another computer.** Copy a backup over and run `memlayer restore FILE` there (add `--key-file`
+**Moving to another computer.** Copy a backup over and run `keptello restore FILE` there (add `--key-file`
 if it is encrypted). To add to a memory you already have there, ask your AI app to export your memory, then
-run `memlayer import FILE`: it adds what is missing, keeps the history, and skips what you deleted there. An
+run `keptello import FILE`: it adds what is missing, keeps the history, and skips what you deleted there. An
 export file isn't encrypted.
 
 ## Sync across devices
 
-Sync uses a folder that your devices already keep in sync. memlayer never talks to a server.
+Sync uses a folder that your devices already keep in sync. Keptello never talks to a server.
 
-The easy way: run `memlayer setup` on each device and give it the same folder and passphrase. It creates
+The easy way: run `keptello setup` on each device and give it the same folder and passphrase. It creates
 the sync folder on the first device and joins it on the others. The manual steps:
 
 **1. On the first device**, pick a folder and a passphrase:
 
 ```bash
-mkdir -p ~/.memlayer && printf '%s' 'your long passphrase' > ~/.memlayer/sync-pass && chmod 600 ~/.memlayer/sync-pass
+mkdir -p ~/.keptello && printf '%s' 'your long passphrase' > ~/.keptello/sync-pass && chmod 600 ~/.keptello/sync-pass
 ```
 
 ```bash
-memlayer-sync init --dir ~/Dropbox/memlayer --passphrase-file ~/.memlayer/sync-pass --name laptop
+keptello-sync init --dir ~/Dropbox/keptello --passphrase-file ~/.keptello/sync-pass --name laptop
 ```
 
-**2. On each other device**, install memlayer, save the same passphrase, then:
+**2. On each other device**, install Keptello, save the same passphrase, then:
 
 ```bash
-memlayer-sync --dir ~/Dropbox/memlayer --passphrase-file ~/.memlayer/sync-pass --name desktop
+keptello-sync --dir ~/Dropbox/keptello --passphrase-file ~/.keptello/sync-pass --name desktop
 ```
 
 **3. Turn on automatic sync** by adding the folder and passphrase file to each app's MCP config:
 
 ```json
 "env": {
-  "MEMLAYER_APP": "cursor",
-  "MEMLAYER_SYNC_DIR": "/Users/you/Dropbox/memlayer",
-  "MEMLAYER_SYNC_PASSPHRASE_FILE": "/Users/you/.memlayer/sync-pass"
+  "KEPTELLO_APP": "cursor",
+  "KEPTELLO_SYNC_DIR": "/Users/you/Dropbox/keptello",
+  "KEPTELLO_SYNC_PASSPHRASE_FILE": "/Users/you/.keptello/sync-pass"
 }
 ```
 
 The server then syncs at most every 30 seconds while you use it, and when it exits.
-`memlayer-sync status` lists your devices and when each last synced.
+`keptello-sync status` lists your devices and when each last synced.
 
 **How it works**
 
@@ -555,7 +555,7 @@ The server then syncs at most every 30 seconds while you use it, and when it exi
   Each device removes the deleted content from its own log file when it next syncs, so once every device
   has synced, the content is gone from the folder too.
 - **Copied databases.** If you copy `memory.db` to a new computer, both copies start with the same
-  identity. memlayer notices when another computer writes its file, gives itself a new identity and
+  identity. Keptello notices when another computer writes its file, gives itself a new identity and
   re-logs its memories, so nothing is lost. Better still, install fresh on the new computer and sync.
 - **Not synced:** meaning-search vectors (each device computes its own), usage counts and fading scores,
   the recall audit log, and deletion receipts.

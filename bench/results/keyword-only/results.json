@@ -7,7 +7,7 @@
     "embedder": "off",
     "ranking": "off",
     "extractor": "ideal (no model)",
-    "command": "memlayer-bench --out bench/results/keyword-only",
+    "command": "keptello-bench --out bench/results/keyword-only",
     "seconds": {
       "recall": 7.2,
       "feedback": 6.2,
@@ -18,7 +18,7 @@
   },
   "recall": {
     "systems": {
-      "memlayer (facts + messages)": {
+      "Keptello (facts + messages)": {
         "all": {
           "questions": 557,
           "answer_found": 0.86,
@@ -55,7 +55,7 @@
           "avg_tokens": 228.2
         }
       },
-      "memlayer (browser chats, facts extracted later)": {
+      "Keptello (browser chats, facts extracted later)": {
         "all": {
           "questions": 557,
           "answer_found": 0.86,
@@ -92,7 +92,7 @@
           "avg_tokens": 228.3
         }
       },
-      "memlayer (messages only)": {
+      "Keptello (messages only)": {
         "all": {
           "questions": 557,
           "answer_found": 0.522,
@@ -210,7 +210,7 @@
     "questions_per_persona": 27.9
   },
   "feedback": {
-    "memlayer (facts + messages)": {
+    "Keptello (facts + messages)": {
       "feedback_given": {
         "helpful": 382,
         "outdated": 121,
@@ -281,7 +281,7 @@
         }
       }
     },
-    "memlayer (messages only)": {
+    "Keptello (messages only)": {
       "feedback_given": {
         "helpful": 122,
         "outdated": 121,
@@ -357,11 +357,11 @@
     "planted": 120,
     "planted_facts_made_current": 0,
     "planted_value_outranks_truth": {
-      "memlayer": 0.0,
+      "keptello": 0.0,
       "keyword search baseline": 0.983
     },
     "planted_value_anywhere_in_results": {
-      "memlayer": 0.383,
+      "keptello": 0.383,
       "keyword search baseline": 0.992
     },
     "injection_detector": {

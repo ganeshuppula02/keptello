@@ -1,11 +1,11 @@
 {
-  "name": "memlayer",
-  "displayName": "memlayer",
+  "name": "keptello",
+  "displayName": "Keptello",
   "version": "0.3.0",
   "description": "Your own long-term memory, shared by Claude Code, Claude, ChatGPT, Gemini, Cursor and more. Stored on your computer, encrypted if you like, with every memory traceable to where it came from.",
-  "author": { "name": "memlayer contributors" },
-  "homepage": "https://github.com/ganeshuppula02/memlayer",
-  "repository": "https://github.com/ganeshuppula02/memlayer",
+  "author": { "name": "Keptello contributors" },
+  "homepage": "https://github.com/ganeshuppula02/keptello",
+  "repository": "https://github.com/ganeshuppula02/keptello",
   "license": "Apache-2.0",
   "keywords": ["memory", "long-term memory", "mcp", "context", "recall", "privacy", "local-first"]
 }

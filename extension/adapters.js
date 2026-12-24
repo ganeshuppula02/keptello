@@ -3,7 +3,7 @@
 // If capture stops working on a site, this is the file to update.
 "use strict";
 
-globalThis.MEMLAYER_ADAPTERS = [
+globalThis.KEPTELLO_ADAPTERS = [
   {
     site: "chatgpt",
     label: "ChatGPT",
@@ -36,5 +36,5 @@ globalThis.MEMLAYER_ADAPTERS = [
   },
 ];
 
-globalThis.memlayerAdapterFor = (host) =>
-  globalThis.MEMLAYER_ADAPTERS.find((a) => a.hosts.some((h) => host === h || host.endsWith("." + h))) || null;
+globalThis.keptelloAdapterFor = (host) =>
+  globalThis.KEPTELLO_ADAPTERS.find((a) => a.hosts.some((h) => host === h || host.endsWith("." + h))) || null;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Turn on memlayer</title>
+<title>Turn on Keptello</title>
 <link rel="stylesheet" href="popup.css">
 <link rel="stylesheet" href="welcome.css">
 </head>
@@ -11,12 +11,12 @@
 <main>
   <header>
     <img src="icons/48.png" alt="" width="32" height="32">
-    <h1>memlayer</h1>
+    <h1>Keptello</h1>
   </header>
 
   <section id="ask">
     <h2>Your AI chats, remembered on your computer</h2>
-    <p>memlayer saves what you talk about with ChatGPT, Claude and Gemini, so any of them can use it later.
+    <p>Keptello saves what you talk about with ChatGPT, Claude and Gemini, so any of them can use it later.
       It is off until you agree. Here is exactly what it does.</p>
     <dl>
       <dt>What it saves</dt>
@@ -25,7 +25,7 @@
       <dt>What it reads</dt>
       <dd>The message you are typing, to look for related memories. It is looked up on your computer and not saved until you send it.</dd>
       <dt>Where it goes</dt>
-      <dd>To the memlayer program on this computer. This extension sends nothing over the internet: there is no memlayer
+      <dd>To the Keptello program on this computer. This extension sends nothing over the internet: there is no Keptello
         server, account or tracking. In that program you can turn on features that do send text out, such as sync; they
         are off unless you choose them.</dd>
       <dt>Your control</dt>
@@ -42,32 +42,32 @@
       <button id="yes" type="button" class="primary">Agree and turn on</button>
       <button id="no" type="button" class="ghost">Not now</button>
     </p>
-    <p class="small"><a href="https://github.com/ganeshuppula02/memlayer/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy policy</a>.
-      memlayer is an independent project, not made or endorsed by OpenAI, Anthropic or Google.</p>
+    <p class="small"><a href="https://github.com/ganeshuppula02/keptello/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy policy</a>.
+      Keptello is an independent project, not made or endorsed by OpenAI, Anthropic or Google.</p>
   </section>
 
   <section id="off" hidden>
-    <h2>memlayer stays off</h2>
-    <p>Nothing is read or saved. To turn it on later, click the memlayer icon in your browser's toolbar.</p>
+    <h2>Keptello stays off</h2>
+    <p>Nothing is read or saved. To turn it on later, click the Keptello icon in your browser's toolbar.</p>
   </section>
 
   <section id="done" hidden>
-    <h2 id="done-title" tabindex="-1">memlayer is on</h2>
+    <h2 id="done-title" tabindex="-1">Keptello is on</h2>
     <div id="ok" hidden>
-      <p>It is connected to memlayer on this computer. Open one of your AI chats and send a message, then look for the
+      <p>It is connected to Keptello on this computer. Open one of your AI chats and send a message, then look for the
         <b>Memory</b> button by the message box.</p>
     </div>
     <div id="install" hidden>
-      <p><b>One step left: install the free memlayer program.</b> It keeps your memory on this computer. Until then,
+      <p><b>One step left: install the free Keptello program.</b> It keeps your memory on this computer. Until then,
         messages you send wait inside your browser and are moved over once it is there.</p>
       <h3>macOS and Linux: paste this in Terminal</h3>
-      <pre><code id="cmd-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/install.sh | sh</code></pre>
+      <pre><code id="cmd-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh</code></pre>
       <button type="button" class="ghost" data-copy="cmd-sh">Copy</button>
       <h3>Windows: paste this in PowerShell</h3>
-      <pre><code id="cmd-ps">powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/install.ps1 | iex"</code></pre>
+      <pre><code id="cmd-ps">powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1 | iex"</code></pre>
       <button type="button" class="ghost" data-copy="cmd-ps">Copy</button>
-      <p>Say yes when it asks about the browser extension. This page notices when memlayer is ready.
-        <a href="https://github.com/ganeshuppula02/memlayer#install" target="_blank" rel="noopener">Read about the installer first</a></p>
+      <p>Say yes when it asks about the browser extension. This page notices when Keptello is ready.
+        <a href="https://github.com/ganeshuppula02/keptello#install" target="_blank" rel="noopener">Read about the installer first</a></p>
     </div>
   </section>
 </main>

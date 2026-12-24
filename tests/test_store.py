@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from memlayer.safety import looks_like_injection, redact
-from memlayer.store import MemoryStore
+from keptello.safety import looks_like_injection, redact
+from keptello.store import MemoryStore
 
 
 @pytest.fixture

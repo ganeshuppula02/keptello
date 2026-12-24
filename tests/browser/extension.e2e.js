@@ -1,5 +1,5 @@
-// End-to-end: real Chromium + the extension + the real memlayer helper, on stand-in chat pages.
-// Run: node tests/browser/extension.e2e.js   (needs Playwright; PYTHON may point at memlayer's python)
+// End-to-end: real Chromium + the extension + the real Keptello helper, on stand-in chat pages.
+// Run: node tests/browser/extension.e2e.js   (needs Playwright; PYTHON may point at Keptello's python)
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -14,20 +14,20 @@ const EXT_ID = 'emnmimdcgdggdjfeneibcmdkkpfkkcap';
 const SHOTS = process.env.SHOTS_DIR;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memlayer-ext-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'keptello-ext-'));
 const db = path.join(tmp, 'memory.db');
 const udd = path.join(tmp, 'profile');
 const hostDir = path.join(udd, 'NativeMessagingHosts');
-const env = { ...process.env, MEMLAYER_HOME: path.join(tmp, 'home'), MEMLAYER_CONFIG: path.join(tmp, 'config.json') };
-fs.writeFileSync(env.MEMLAYER_CONFIG, JSON.stringify({ db, embedder: 'none', auto_cleanup: '0' }));
+const env = { ...process.env, KEPTELLO_HOME: path.join(tmp, 'home'), KEPTELLO_CONFIG: path.join(tmp, 'config.json') };
+fs.writeFileSync(env.KEPTELLO_CONFIG, JSON.stringify({ db, embedder: 'none', auto_cleanup: '0' }));
 
 // A test copy of the extension whose panel uses an open shadow root, so the test can see inside it.
 const ext = path.join(tmp, 'extension');
 fs.cpSync(path.join(ROOT, 'extension'), ext, { recursive: true });
-fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__MEMLAYER_TEST__ = true;\n');
+fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__KEPTELLO_TEST__ = true;\n');
 
 function installHost() {
-  execFileSync(PY, ['-m', 'memlayer.browser', 'install', '--browser', 'chromium', '--manifest-dir', hostDir], { env, cwd: ROOT });
+  execFileSync(PY, ['-m', 'keptello.browser', 'install', '--browser', 'chromium', '--manifest-dir', hostDir], { env, cwd: ROOT });
 }
 function rows(sql) {
   if (!fs.existsSync(db)) return [];
@@ -77,7 +77,7 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     await page.keyboard.type('Typed before agreeing.');
     await page.keyboard.press('Enter');
     await sleep(2500);
-    assert.equal(await page.locator('memlayer-ui').count(), 0);
+    assert.equal(await page.locator('keptello-ui').count(), 0);
     const kept = await sw.evaluate(async () => JSON.stringify([await chrome.storage.local.get(null), await remember({ site: 'chatgpt', role: 'user', content: 'Typed before agreeing.' })]));
     assert.match(kept, /not agreed/);
     assert.ok(!kept.includes('Typed'), kept);
@@ -88,7 +88,7 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     if (SHOTS) await welcome.screenshot({ path: path.join(SHOTS, 'welcome.png'), fullPage: true });
     await welcome.locator('#yes').click();
     await welcome.locator('#ok').waitFor();
-    await page.locator('memlayer-ui .chip').waitFor(); // starts in the open chat, without a reload
+    await page.locator('keptello-ui .chip').waitFor(); // starts in the open chat, without a reload
     await sleep(2500);
     assert.equal(rows('SELECT count(*) FROM episodes')[0]?.[0] || 0, 0); // what came before stays out
     await welcome.close();
@@ -113,10 +113,10 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     await box.click();
     await page.keyboard.type('How do we deploy acme again?');
     await page.waitForTimeout(1200); // suggestion while typing
-    const chip = page.locator('memlayer-ui .chip');
+    const chip = page.locator('keptello-ui .chip');
     await waitFor(async () => (await chip.locator('.count').textContent()) !== '', 'suggestion count');
     await chip.click();
-    const item = page.locator('memlayer-ui label.item').first();
+    const item = page.locator('keptello-ui label.item').first();
     await item.waitFor();
     assert.match(await item.textContent(), /fly\.io/);
     if (SHOTS) {
@@ -124,9 +124,9 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
       await page.screenshot({ path: path.join(SHOTS, 'panel.png') });
     }
     await item.locator('input').check();
-    await page.locator('memlayer-ui .insert').click();
+    await page.locator('keptello-ui .insert').click();
     const text = await box.innerText();
-    assert.match(text, /^\[memory context, from memlayer\]/);
+    assert.match(text, /^\[memory context, from keptello\]/);
     assert.match(text, /fly\.io/);
     assert.match(text, /How do we deploy acme again\?$/);
     await waitFor(() => rows("SELECT count(*) FROM feedback WHERE verdict='helpful' AND app='claude-web'")[0]?.[0] === 1,
@@ -139,9 +139,9 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
   });
 
   await step("Claude: 'Don't remember this chat' stops saving that chat", async () => {
-    await page.locator('memlayer-ui .chip').click();
-    await page.locator('memlayer-ui .ignore').check();
-    await page.locator('memlayer-ui .close').click();
+    await page.locator('keptello-ui .chip').click();
+    await page.locator('keptello-ui .ignore').check();
+    await page.locator('keptello-ui .close').click();
     await page.locator('div.ProseMirror').click();
     await page.keyboard.type('This is private and should not be kept.');
     await page.keyboard.press('Enter');
@@ -167,10 +167,10 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     await popup.locator('#q').fill('pnpm');
     await waitFor(async () => (await popup.locator('.res').count()) > 0, 'popup search results');
     // "Why?" under a fact says where it came from.
-    execFileSync(PY, ['-c', `from memlayer.store import MemoryStore
+    execFileSync(PY, ['-c', `from keptello.store import MemoryStore
 s = MemoryStore(${JSON.stringify(db)})
 s.remember("I moved to Lisbon", source_app="cursor", facts=[{"subject": "user", "predicate": "lives in", "value": "Lisbon"}])
-s.close()`], { env: { ...env, MEMLAYER_EMBEDDER: 'none' }, cwd: ROOT });
+s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     await popup.locator('#q').fill('lisbon');
     await popup.locator('.res .why').first().click();
     await waitFor(async () => /You said it in Cursor on/.test(await popup.locator('.whybox').first().textContent()), 'the reason');
@@ -206,17 +206,17 @@ s.close()`], { env: { ...env, MEMLAYER_EMBEDDER: 'none' }, cwd: ROOT });
   });
 
   await step('Helper unavailable: messages wait in a queue and are saved once it is back', async () => {
-    fs.renameSync(path.join(hostDir, 'com.memlayer.host.json'), path.join(tmp, 'hidden.json'));
+    fs.renameSync(path.join(hostDir, 'com.keptello.host.json'), path.join(tmp, 'hidden.json'));
     // A new browser-side connection is needed for the missing helper to matter.
     sw = ctx.serviceWorkers()[0];
     await sw.evaluate(() => { try { port && port.disconnect(); } catch {} port = null; });
     await page.goto('https://chatgpt.com/');
     await page.locator('#prompt-textarea').click();
-    await page.keyboard.type('Saved later, when memlayer is reachable again.');
+    await page.keyboard.type('Saved later, when Keptello is reachable again.');
     await page.keyboard.press('Enter');
     await waitFor(async () => (await sw.evaluate(async () => (await chrome.storage.local.get('queue')).queue?.length || 0)) >= 1, 'message queued');
     assert.ok(!rows("SELECT content FROM episodes").flat().some((c) => c.includes('Saved later')));
-    fs.renameSync(path.join(tmp, 'hidden.json'), path.join(hostDir, 'com.memlayer.host.json'));
+    fs.renameSync(path.join(tmp, 'hidden.json'), path.join(hostDir, 'com.keptello.host.json'));
     await popup.reload(); // the popup's status check flushes the queue
     await waitFor(() => rows("SELECT content FROM episodes").flat().some((c) => c.includes('Saved later')), 'queued message saved');
   });

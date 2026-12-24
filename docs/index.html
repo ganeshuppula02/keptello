@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>memlayer: one memory for all your AIs</title>
-<meta name="claude:search" content="The memlayer website: a dark, violet space-themed landing page with a glowing planet and floating crystals. It has the install command for Mac, Linux and Windows, pictures of the memory panel and inbox, search results as bars, and notes to read before installing.">
-<meta name="description" content="memlayer remembers your AI chats on your own computer and shares them between ChatGPT, Claude, Gemini, Cursor and more. Free and open source.">
-<meta property="og:title" content="memlayer: one memory for all your AIs">
+<title>Keptello: one memory for all your AIs</title>
+<meta name="claude:search" content="The Keptello website: a dark, violet space-themed landing page with a glowing planet and floating crystals. It has the install command for Mac, Linux and Windows, pictures of the memory panel and inbox, search results as bars, and notes to read before installing.">
+<meta name="description" content="Keptello remembers your AI chats on your own computer and shares them between ChatGPT, Claude, Gemini, Cursor and more. Free and open source.">
+<meta property="og:title" content="Keptello: one memory for all your AIs">
 <meta property="og:description" content="Your AI chats, remembered on your own computer. Free and open source.">
-<meta property="og:image" content="https://ganeshuppula02.github.io/memlayer/images/site/share.jpg">
+<meta property="og:image" content="https://ganeshuppula02.github.io/keptello/images/site/share.jpg">
 <link rel="icon" href="images/icon.png">
 <link rel="preload" href="fonts/michroma.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -77,13 +77,13 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
   <div class="win" id="win">
     <nav aria-label="Main">
       <div><a href="#how">How it works</a><a href="#results">Results</a><a href="#know">Good to know</a></div>
-      <span class="notch"><span class="ring"></span>memlayer</span>
-      <div><a href="https://github.com/ganeshuppula02/memlayer/blob/main/docs/GUIDE.md">Guide</a><a href="https://github.com/ganeshuppula02/memlayer">GitHub</a></div>
+      <span class="notch"><span class="ring"></span>Keptello</span>
+      <div><a href="https://github.com/ganeshuppula02/keptello/blob/main/docs/GUIDE.md">Guide</a><a href="https://github.com/ganeshuppula02/keptello">GitHub</a></div>
     </nav>
     <div class="hero">
-      <h1>memlayer</h1>
-      <p class="tag">One memory for all your AIs</p>
-      <p>Tell ChatGPT something, and Claude, Gemini or Cursor can use it. Your chats and facts stay in one file on your own computer.</p>
+      <h1>Keptello</h1>
+      <p class="tag">Tell it once. It's kept.</p>
+      <p>One memory for all your AIs. Tell ChatGPT something, and Claude, Gemini or Cursor can use it. Your chats and facts stay in one file on your own computer.</p>
       <a class="btn" href="#install">Install it free <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15 15 3M6 3h9v9"/></svg></a>
     </div>
     <span class="rock a"><img src="images/site/rock-1.webp" width="560" height="560" alt=""></span>
@@ -94,13 +94,13 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
   <section class="in setup" id="install">
     <div><h2>Install it with one command</h2>
       <p>Paste it in <span id="where">Terminal</span>. It asks before connecting each app and needs no administrator rights.</p>
-      <p>memlayer is new, and hasn't been tried on a real Mac or Windows computer yet.</p></div>
+      <p>Keptello is new, and hasn't been tried on a real Mac or Windows computer yet.</p></div>
     <div class="cmd">
       <div class="tabs" role="tablist" aria-label="Your computer">
         <button role="tab" id="t-sh" aria-selected="true" aria-controls="cmd">Mac and Linux</button>
         <button role="tab" id="t-ps" aria-selected="false" aria-controls="cmd" tabindex="-1">Windows</button>
       </div>
-      <pre id="cmd" role="tabpanel" aria-labelledby="t-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/install.sh | sh</pre>
+      <pre id="cmd" role="tabpanel" aria-labelledby="t-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh</pre>
       <button class="btn" id="copy" type="button">Copy command</button>
     </div>
   </section>
@@ -109,7 +109,7 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
 <section class="band" id="how"><div class="in">
   <h2>You stop repeating yourself</h2>
   <ol class="steps">
-    <li><h3>You chat as usual</h3><p>memlayer saves what you say in ChatGPT, Claude, Gemini, Claude Code and others, word for word. Passwords and card numbers it recognises are left out.</p></li>
+    <li><h3>You chat as usual</h3><p>Keptello saves what you say in ChatGPT, Claude, Gemini, Claude Code and others, word for word. Passwords and card numbers it recognises are left out.</p></li>
     <li><h3>It keeps the facts straight</h3><p>Move from Pune to Bangalore, and the new city takes over. The old one stays as history, so "where did I live last year?" still works.</p></li>
     <li><h3>Any AI can look it up</h3><p>In the browser, you pick what goes into your message. In apps like Claude Code and Cursor, the AI looks it up itself and says where it came from.</p></li>
   </ol>
@@ -126,10 +126,10 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
   <div class="num">89%</div>
   <div><h2>of the right messages, in the top five</h2>
     <p>Tested on 48 <a href="https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned">LongMemEval</a> questions that others wrote, each with about 500 messages to search.</p>
-    <div class="bar now"><span>memlayer today <b>89%</b></span><i style="--w:89%"></i></div>
+    <div class="bar now"><span>Keptello today <b>89%</b></span><i style="--w:89%"></i></div>
     <div class="bar"><span>Without its ranking model <b>71%</b></span><i style="--w:71%"></i></div>
-    <div class="bar"><span>memlayer before December 2026 <b>42%</b></span><i style="--w:42%"></i></div>
-    <p>This measures finding, not how well an AI then answers. <a href="https://github.com/ganeshuppula02/memlayer/blob/main/docs/RESULTS.md">All results, Hindi included, with the weak spots</a>.</p></div>
+    <div class="bar"><span>Keptello before December 2026 <b>42%</b></span><i style="--w:42%"></i></div>
+    <p>This measures finding, not how well an AI then answers. <a href="https://github.com/ganeshuppula02/keptello/blob/main/docs/RESULTS.md">All results, Hindi included, with the weak spots</a>.</p></div>
 </div></section>
 <section class="band" id="know" style="padding-top:0"><div class="in">
   <h2>Good to know before you install</h2>
@@ -144,12 +144,12 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
 <div class="band end"><div class="in">
   <div class="go"><h2>Give your AIs one memory</h2>
     <a class="btn" href="#install">Get the command <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15V3M4 8l5-5 5 5"/></svg></a></div>
-  <footer><a href="https://github.com/ganeshuppula02/memlayer/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/ganeshuppula02/memlayer/blob/main/SECURITY.md">Security</a><a href="https://github.com/ganeshuppula02/memlayer/issues">Get help</a>
+  <footer><a href="https://github.com/ganeshuppula02/keptello/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/ganeshuppula02/keptello/blob/main/SECURITY.md">Security</a><a href="https://github.com/ganeshuppula02/keptello/issues">Get help</a>
     <span>Free and open source, Apache 2.0. An independent project, not made or endorsed by OpenAI, Anthropic, Google or the makers of the other apps it works with. The people and memories in the pictures are invented.</span></footer>
 </div></div>
 <script>
 {
-  const $ = (id) => document.getElementById(id), base = "https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/";
+  const $ = (id) => document.getElementById(id), base = "https://raw.githubusercontent.com/ganeshuppula02/keptello/main/";
   const cmds = { "t-sh": [`curl -LsSf ${base}install.sh | sh`, "Terminal"],
                  "t-ps": [`powershell -ExecutionPolicy Bypass -c "irm ${base}install.ps1 | iex"`, "PowerShell"] };
   const tabs = Object.keys(cmds).map($);

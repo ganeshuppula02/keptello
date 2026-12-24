@@ -8,9 +8,9 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from memlayer import backup, dbcrypt, doctor, importers, oplog, runtime, sync
-from memlayer.inbox import Api
-from memlayer.store import MemoryStore
+from keptello import backup, dbcrypt, doctor, importers, oplog, runtime, sync
+from keptello.inbox import Api
+from keptello.store import MemoryStore
 
 KEY = "ab" * 32
 F = lambda p, v: [{"subject": "user", "predicate": p, "value": v}]  # noqa: E731
@@ -18,13 +18,13 @@ F = lambda p, v: [{"subject": "user", "predicate": p, "value": v}]  # noqa: E731
 
 @pytest.fixture(params=["plain", "encrypted"])
 def st(tmp_path, request, monkeypatch):
-    monkeypatch.delenv("MEMLAYER_BACKUP_DIR", raising=False)
+    monkeypatch.delenv("KEPTELLO_BACKUP_DIR", raising=False)
     backup._next_try = 0.0
     if request.param == "encrypted":
         pytest.importorskip("sqlcipher3")
         kf = tmp_path / "key"
         kf.write_text(KEY)
-        monkeypatch.setenv("MEMLAYER_DB_KEY_FILE", str(kf))
+        monkeypatch.setenv("KEPTELLO_DB_KEY_FILE", str(kf))
     s = MemoryStore(tmp_path / "m.db")
     s.remember("I live in Pune", facts=F("lives in", "Pune"))
     yield s
@@ -62,7 +62,7 @@ def test_forget_reaches_backups_and_restore_never_brings_it_back(st):
     e = st.remember("My locker code word is Zorbitis", facts=F("locker word", "Zorbitis"))["episode_id"]
     st.recall("Zorbitis")
     b = backup.create(st)
-    aside = str(st.path) + ".elsewhere"  # a copy memlayer doesn't manage
+    aside = str(st.path) + ".elsewhere"  # a copy Keptello doesn't manage
     shutil.copyfile(b["path"], aside)
     out = st.forget(ids=[e], dry_run=False)
     assert out["backups_cleaned"] == 1 and "still_in_these_backups" not in out
@@ -87,7 +87,7 @@ def test_a_backup_that_cant_be_cleaned_is_named(st, tmp_path):
 def test_disconnected_backup_drive(st, tmp_path, monkeypatch):
     drive = tmp_path / "usb"
     drive.mkdir()
-    monkeypatch.setenv("MEMLAYER_BACKUP_DIR", str(drive / "memlayer"))
+    monkeypatch.setenv("KEPTELLO_BACKUP_DIR", str(drive / "keptello"))
     e = st.remember("Zorbitis")["episode_id"]
     assert "error" not in backup.daily(st)
     drive.rename(tmp_path / "unplugged")
@@ -167,9 +167,9 @@ def test_lost_memory_file_and_doctor(st, monkeypatch):
     for ext in ("", "-wal", "-shm"):
         if os.path.exists(st.path + ext):
             os.remove(st.path + ext)
-    monkeypatch.setenv("MEMLAYER_DB", st.path)
+    monkeypatch.setenv("KEPTELLO_DB", st.path)
     c = doctor._backup_check()
-    assert c.ok is False and "empty" in c.detail and c.fix.startswith("memlayer restore")
+    assert c.ok is False and "empty" in c.detail and c.fix.startswith("keptello restore")
     backup.restore(st.path, "latest")
     assert doctor._backup_check().ok
 
@@ -204,14 +204,14 @@ def test_encryption_changes_convert_backups(tmp_path):
     kf = str(tmp_path / "k")
     out = dbcrypt.encrypt(s.path, kf)
     assert out["backups_converted"] == 1 and b"Pune" not in raw(s)
-    os.environ["MEMLAYER_DB_KEY_FILE"] = kf
+    os.environ["KEPTELLO_DB_KEY_FILE"] = kf
     assert dbcrypt.rekey(s.path)["backups_converted"] == 1
     assert "error" not in backup.details(s.path)[0]
     s = MemoryStore(s.path)  # the version survives encryption, so this isn't taken for an old file
     assert [b["kind"] for b in backup.files(s.path)] == ["manual"]
     s.close()
     assert dbcrypt.decrypt(s.path)["backups_converted"] == 1
-    del os.environ["MEMLAYER_DB_KEY_FILE"]
+    del os.environ["KEPTELLO_DB_KEY_FILE"]
     assert backup.details(s.path)[0]["messages"] == 1
 
 
@@ -258,7 +258,7 @@ def test_export_can_be_imported(tmp_path, monkeypatch, capsys):
     b.db.execute("INSERT INTO tombstones VALUES(?, '2025-01-01')", (gone,))
     b.db.commit()
     b.close()
-    monkeypatch.setenv("MEMLAYER_DB", b.path)
+    monkeypatch.setenv("KEPTELLO_DB", b.path)
     importers.main([str(tmp_path / "e.json")])
     importers.main([str(tmp_path / "e.json")])  # twice adds nothing
     assert "Added 2 messages" in (o := capsys.readouterr().out) and "Added 0 messages" in o
@@ -283,7 +283,7 @@ def test_inbox_restores_only_listed_backups(st, tmp_path):
 
 
 def test_command_line(st, monkeypatch, capsys):
-    monkeypatch.setenv("MEMLAYER_DB", st.path)
+    monkeypatch.setenv("KEPTELLO_DB", st.path)
     backup.main([])
     st.remember("later")
     monkeypatch.setattr("builtins.input", lambda _: "")

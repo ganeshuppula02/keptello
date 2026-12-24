@@ -1,5 +1,5 @@
 // End-to-end test of the memory inbox page in Chromium, against the real inbox server.
-// Run: node tests/browser/inbox.e2e.js   (PYTHON may point at memlayer's python; SHOTS_DIR saves screenshots)
+// Run: node tests/browser/inbox.e2e.js   (PYTHON may point at Keptello's python; SHOTS_DIR saves screenshots)
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -10,13 +10,13 @@ const assert = require('assert/strict');
 const ROOT = path.resolve(__dirname, '../..');
 const PY = process.env.PYTHON || 'python3';
 const SHOTS = process.env.SHOTS_DIR;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memlayer-inbox-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'keptello-inbox-'));
 const db = path.join(tmp, 'memory.db');
-const env = { ...process.env, MEMLAYER_DB: db, MEMLAYER_EMBEDDER: 'none', MEMLAYER_CONFIG: path.join(tmp, 'none.json') };
+const env = { ...process.env, KEPTELLO_DB: db, KEPTELLO_EMBEDDER: 'none', KEPTELLO_CONFIG: path.join(tmp, 'none.json') };
 
 // Sample memory: a fact that changed over time, a held fact from a web page, and a fact flagged as wrong.
 execFileSync(PY, ['-c', `
-from memlayer.store import MemoryStore
+from keptello.store import MemoryStore
 s = MemoryStore(${JSON.stringify(db)})
 F = lambda a, b, c: [{"subject": a, "predicate": b, "value": c}]
 s.remember("I live in Pune", facts=F("user", "lives in", "Pune"), occurred_at="2024-02-01",
@@ -32,13 +32,13 @@ k = s.remember("I drive a Kia", facts=F("user", "car brand", "Kia"), source_app=
 s.feedback([{"id": k, "verdict": "wrong"}], app="cursor")
 s.remember("I prefer short answers", facts=F("user", "prefers", "short answers"), source_app="claude-desktop")
 s.remember("Home city these days: Porto", facts=F("user", "home city", "Porto"), occurred_at="2025-05-01", source_app="gemini-web")
-from memlayer import maintenance
+from keptello import maintenance
 maintenance.run(s)
 s.close()`], { env, cwd: ROOT });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
-  const proc = spawn(PY, ['-m', 'memlayer', 'inbox', '--no-open'], { env, cwd: ROOT });
+  const proc = spawn(PY, ['-m', 'keptello', 'inbox', '--no-open'], { env, cwd: ROOT });
   const url = await new Promise((res, rej) => {
     proc.stdout.on('data', (d) => res(String(d).trim().split('\n')[0]));
     proc.on('exit', () => rej(new Error('inbox exited')));

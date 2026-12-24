@@ -5,8 +5,8 @@ import time
 import numpy as np
 import pytest
 
-from memlayer import rerank
-from memlayer.store import MemoryStore
+from keptello import rerank
+from keptello.store import MemoryStore
 
 
 class Stand_in:
@@ -123,9 +123,9 @@ def test_the_part_that_matters_is_read():
 
 
 def test_turning_it_off(monkeypatch):
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "local")
-    monkeypatch.setenv("MEMLAYER_RERANK", "none")
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "local")
+    monkeypatch.setenv("KEPTELLO_RERANK", "none")
     assert rerank.from_env() is None
-    monkeypatch.delenv("MEMLAYER_RERANK")
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
+    monkeypatch.delenv("KEPTELLO_RERANK")
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
     assert rerank.from_env() is None

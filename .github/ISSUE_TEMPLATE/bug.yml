@@ -26,6 +26,6 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: What does "memlayer doctor" say?
+      label: What does "keptello doctor" say?
       description: It shows settings and folder names, not memories. Read it before you paste, and remove anything private.
       render: text

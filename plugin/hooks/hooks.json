@@ -1,5 +1,5 @@
 {
-  "description": "Loads your memory summary when a session starts, and saves the session's messages to memlayer after each reply.",
+  "description": "Loads your memory summary when a session starts, and saves the session's messages to Keptello after each reply.",
   "hooks": {
     "SessionStart": [
       {

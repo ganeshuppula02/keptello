@@ -1,18 +1,18 @@
 #!/bin/sh
-# Installs or updates memlayer on macOS and Linux, then runs its setup:
+# Installs or updates Keptello on macOS and Linux, then runs its setup:
 #
-#   curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/memlayer/main/install.sh | sh
+#   curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh
 #
-# Anything after "sh -s --" goes to memlayer setup, for example: ... | sh -s -- --yes
+# Anything after "sh -s --" goes to keptello setup, for example: ... | sh -s -- --yes
 # It needs no administrator rights. It installs uv (a tool that installs Python programs, from astral.sh) if you
-# don't have it, and memlayer in its own folder, so nothing else on your computer changes.
+# don't have it, and Keptello in its own folder, so nothing else on your computer changes.
 #
-# MEMLAYER_SOURCE installs from somewhere else (a folder, a file or an address).
+# KEPTELLO_SOURCE installs from somewhere else (a folder, a file or an address).
 # The whole script is in functions, so a download that stops halfway runs nothing.
 
 set -eu
 
-REPO=https://github.com/ganeshuppula02/memlayer
+REPO=https://github.com/ganeshuppula02/keptello
 PYTHON=3.13
 
 say() { printf '%s\n' "$*" >&2; }
@@ -26,7 +26,7 @@ find_uv() {
 }
 
 get_uv() {
-  say "Installing uv, which memlayer is installed with (from https://astral.sh/uv)..."
+  say "Installing uv, which Keptello is installed with (from https://astral.sh/uv)..."
   if command -v curl >/dev/null 2>&1; then
     script=$(curl -LsSf https://astral.sh/uv/install.sh) || return 1
   elif command -v wget >/dev/null 2>&1; then
@@ -39,7 +39,7 @@ get_uv() {
 
 # Where to install from, best first. The package isn't on PyPI, and that name isn't ours there, so never use it.
 sources() {
-  if [ -n "${MEMLAYER_SOURCE:-}" ]; then printf '%s\n' "$MEMLAYER_SOURCE"; return; fi
+  if [ -n "${KEPTELLO_SOURCE:-}" ]; then printf '%s\n' "$KEPTELLO_SOURCE"; return; fi
   here=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || here=
   if [ "$(basename "$0")" = install.sh ] && [ -f "$here/pyproject.toml" ]; then printf '%s\n' "$here"; return; fi
   printf '%s\n' "$REPO/archive/refs/heads/main.tar.gz"
@@ -47,15 +47,15 @@ sources() {
   if command -v git >/dev/null 2>&1; then printf '%s\n' "git+$REPO"; fi
 }
 
-install_memlayer() {
+install_keptello() {
   log=$(mktemp)
   # Every part, or without the ones that have no ready-made version for this computer.
   for extras in all sync; do
     while IFS= read -r src; do
-      case $src in /*|./*|../*) spec="memlayer-mcp[$extras] @ file://$(printf '%s' "$src" | sed 's/%/%25/g; s/ /%20/g')" ;;
-                   *) spec="memlayer-mcp[$extras] @ $src" ;; esac
-      say "Installing memlayer (a few minutes the first time)..."
-      if GIT_TERMINAL_PROMPT=0 "$UV" tool install --python "$PYTHON" --force --reinstall-package memlayer-mcp "$spec" </dev/null >"$log" 2>&1; then
+      case $src in /*|./*|../*) spec="keptello[$extras] @ file://$(printf '%s' "$src" | sed 's/%/%25/g; s/ /%20/g')" ;;
+                   *) spec="keptello[$extras] @ $src" ;; esac
+      say "Installing Keptello (a few minutes the first time)..."
+      if GIT_TERMINAL_PROMPT=0 "$UV" tool install --python "$PYTHON" --force --reinstall-package keptello "$spec" </dev/null >"$log" 2>&1; then
         rm -f "$log"
         if [ "$extras" != all ]; then
           say "Note: search by meaning and encryption aren't available for this computer, so they were left out."
@@ -66,7 +66,7 @@ install_memlayer() {
 $(sources)
 LIST
   done
-  say "memlayer could not be installed. The last lines of the problem:"
+  say "Keptello could not be installed. The last lines of the problem:"
   tail -n 12 "$log" >&2; rm -f "$log"
   say "If it says 404 or 'could not read Username', the project isn't open to you yet."
   return 1
@@ -74,26 +74,26 @@ LIST
 
 main() {
   if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
-    say "Run this without sudo: memlayer belongs to your own user account."; exit 1
+    say "Run this without sudo: Keptello belongs to your own user account."; exit 1
   fi
   if ! UV=$(find_uv); then
     get_uv || { say "uv could not be installed. See https://docs.astral.sh/uv/ and then run this again."; exit 1; }
     UV=$(find_uv) || { say "uv was installed, but not where expected. Open a new terminal and run this again."; exit 1; }
   fi
-  install_memlayer || exit 1
+  install_keptello || exit 1
   bin=$("$UV" tool dir --bin)
-  "$UV" tool update-shell >/dev/null 2>&1 || true  # so that new terminals find the memlayer command
-  say "Installed: $bin/memlayer"
+  "$UV" tool update-shell >/dev/null 2>&1 || true  # so that new terminals find the keptello command
+  say "Installed: $bin/keptello"
   say ""
   # When this script itself arrives on standard input, setup's questions need the real keyboard.
   if [ ! -t 0 ] && ( : </dev/tty ) 2>/dev/null; then
-    "$bin/memlayer" setup "$@" </dev/tty
+    "$bin/keptello" setup "$@" </dev/tty
   else
-    "$bin/memlayer" setup "$@"
+    "$bin/keptello" setup "$@"
   fi
-  if ! command -v memlayer >/dev/null 2>&1; then
+  if ! command -v keptello >/dev/null 2>&1; then
     say ""
-    say "Open a new terminal to use the memlayer command."
+    say "Open a new terminal to use the keptello command."
   fi
 }
 

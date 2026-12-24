@@ -6,8 +6,8 @@ import sys
 import anyio
 import pytest
 
-from memlayer import importers, sync
-from memlayer.store import MemoryStore, split_text
+from keptello import importers, sync
+from keptello.store import MemoryStore, split_text
 from tests.test_import import chatgpt_zip
 from tests.test_meaning import FakeEmbedder
 
@@ -155,8 +155,8 @@ def test_mcp_tools(tmp_path):
     s = MemoryStore(db)
     chat(s, "chatgpt-web", "c1", TRIP, "Lisbon trip")
     s.close()
-    params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"],
-                                   env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none"})
+    params = StdioServerParameters(command=sys.executable, args=["-m", "keptello.server"],
+                                   env={**os.environ, "KEPTELLO_DB": str(db), "KEPTELLO_EMBEDDER": "none"})
 
     async def run():
         async with Client(params) as c:

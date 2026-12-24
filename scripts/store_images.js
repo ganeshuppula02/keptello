@@ -1,5 +1,5 @@
 // Makes the pictures for the Chrome Web Store, the website and the README, from the real extension and inbox
-// with invented memories, on a neutral chat page. Run: PYTHON=<memlayer's python> node scripts/store_images.js
+// with invented memories, on a neutral chat page. Run: PYTHON=<Keptello's python> node scripts/store_images.js
 const { chromium } = require('playwright');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
@@ -10,14 +10,14 @@ const ROOT = path.resolve(__dirname, '..');
 const PY = process.env.PYTHON || 'python3';
 const ID = 'emnmimdcgdggdjfeneibcmdkkpfkkcap';
 const OUT = path.join(ROOT, 'docs/images');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memlayer-img-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'keptello-img-'));
 const db = path.join(tmp, 'memory.db');
-const env = { ...process.env, MEMLAYER_HOME: path.join(tmp, 'home'), MEMLAYER_CONFIG: path.join(tmp, 'config.json'), MEMLAYER_DB: db, MEMLAYER_EMBEDDER: 'none' };
-fs.writeFileSync(env.MEMLAYER_CONFIG, JSON.stringify({ db, embedder: 'none', auto_cleanup: '0', auto_backup: '0' }));
+const env = { ...process.env, KEPTELLO_HOME: path.join(tmp, 'home'), KEPTELLO_CONFIG: path.join(tmp, 'config.json'), KEPTELLO_DB: db, KEPTELLO_EMBEDDER: 'none' };
+fs.writeFileSync(env.KEPTELLO_CONFIG, JSON.stringify({ db, embedder: 'none', auto_cleanup: '0', auto_backup: '0' }));
 fs.mkdirSync(OUT, { recursive: true });
 
 const SEED = `
-from memlayer.store import MemoryStore
+from keptello.store import MemoryStore
 s = MemoryStore(${JSON.stringify(db)}, embedder=None)
 def say(app, at, title, text, *facts, **kw):
     n = kw.pop("n", at)
@@ -50,15 +50,15 @@ const frame = (title, img, w, h) => `<!doctype html><meta charset=utf-8><style>*
 h1{font-size:42px;line-height:1.1;letter-spacing:-.02em;margin:0;padding:44px 64px 34px}img{display:block;margin:0 auto;width:${w}px;height:${h}px;object-fit:cover;object-position:top;border-radius:14px;box-shadow:0 18px 50px #0005}</style><h1>${title}</h1><img src="${img}">`;
 const tile = (w, h, k) => `<!doctype html><meta charset=utf-8><style>body{margin:0;width:${w}px;height:${h}px;background:#c2410c;display:flex;align-items:center;gap:${30 * k}px;padding:0 ${36 * k}px;box-sizing:border-box;font-family:Inter,sans-serif;color:#fff;overflow:hidden;position:relative}
 .r{position:absolute;right:${-120 * k}px;bottom:${-150 * k}px;width:${360 * k}px;height:${360 * k}px;border-radius:50%;border:${46 * k}px solid #ea580c}.r::after{content:"";position:absolute;inset:${62 * k}px;border-radius:50%;background:#ea580c}
-div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-height:1}p{margin:${12 * k}px 0 0;font-size:${21 * k}px;line-height:1.3;font-weight:500}</style><div class=r></div><div class=t><b>memlayer</b><p>One memory for all your AIs,<br>kept on your computer</p></div>`;
+div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-height:1}p{margin:${12 * k}px 0 0;font-size:${21 * k}px;line-height:1.3;font-weight:500}</style><div class=r></div><div class=t><b>Keptello</b><p>One memory for all your AIs,<br>kept on your computer</p></div>`;
 
 (async () => {
   execFileSync(PY, ['-c', SEED], { env, cwd: ROOT });
   const udd = path.join(tmp, 'profile');
-  execFileSync(PY, ['-m', 'memlayer.browser', 'install', '--browser', 'chromium', '--manifest-dir', path.join(udd, 'NativeMessagingHosts')], { env, cwd: ROOT });
+  execFileSync(PY, ['-m', 'keptello.browser', 'install', '--browser', 'chromium', '--manifest-dir', path.join(udd, 'NativeMessagingHosts')], { env, cwd: ROOT });
   const ext = path.join(tmp, 'extension');
   fs.cpSync(path.join(ROOT, 'extension'), ext, { recursive: true });
-  fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__MEMLAYER_TEST__ = true;\n');
+  fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__KEPTELLO_TEST__ = true;\n');
   const ctx = await chromium.launchPersistentContext(udd, { headless: true, channel: 'chromium', env, viewport: { width: 1120, height: 640 }, deviceScaleFactor: 2, reducedMotion: 'reduce',
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
   await ctx.route(/^https:\/\/claude\.ai\//, (r) => r.fulfill({ contentType: 'text/html', body: CHAT }));
@@ -78,12 +78,12 @@ div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-heigh
   await page.locator('.ProseMirror').click();
   await page.keyboard.type('Our Lisbon trip: check the dates, travellers, hotels and allergies');
   await page.waitForTimeout(1500);
-  await page.locator('memlayer-ui .chip').click();
-  await page.locator('memlayer-ui label.item').first().waitFor();
+  await page.locator('keptello-ui .chip').click();
+  await page.locator('keptello-ui label.item').first().waitFor();
   await page.waitForTimeout(400);
-  await page.evaluate(() => document.querySelector('memlayer-ui').shadowRoot.activeElement?.blur());
+  await page.evaluate(() => document.querySelector('keptello-ui').shadowRoot.activeElement?.blur());
   await page.screenshot({ path: raw('panel') });
-  await page.locator('memlayer-ui .insert').click();
+  await page.locator('keptello-ui .insert').click();
   await page.waitForTimeout(400);
   await page.screenshot({ path: raw('inserted') });
 
@@ -122,10 +122,10 @@ div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-heigh
   await page.locator('.ProseMirror').click();
   await page.keyboard.type('Our Lisbon trip: check the dates, travellers, hotels and allergies');
   await page.waitForTimeout(1500);
-  await page.locator('memlayer-ui .chip').click();
-  await page.locator('memlayer-ui label.item').first().waitFor();
+  await page.locator('keptello-ui .chip').click();
+  await page.locator('keptello-ui label.item').first().waitFor();
   await page.waitForTimeout(400);
-  await page.evaluate(() => document.querySelector('memlayer-ui').shadowRoot.activeElement?.blur());
+  await page.evaluate(() => document.querySelector('keptello-ui').shadowRoot.activeElement?.blur());
   await page.screenshot(site('panel'));
 
   const art = await chromium.launch();

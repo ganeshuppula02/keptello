@@ -8,10 +8,10 @@ import time
 import numpy as np
 import pytest
 
-from memlayer import embed, hindi, installer, model, rerank
-from memlayer.maintenance import _key as value_key
-from memlayer.store import MemoryStore, _recall_query
-from memlayer.words import words
+from keptello import embed, hindi, installer, model, rerank
+from keptello.maintenance import _key as value_key
+from keptello.store import MemoryStore, _recall_query
+from keptello.words import words
 
 
 @pytest.fixture
@@ -124,12 +124,12 @@ def test_ranking_model_leaves_hindi_and_hinglish_alone():
 
 
 def test_language_setting(monkeypatch):
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "local")
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "local")
     assert type(embed.from_env()) is embed.LocalEmbedder
-    monkeypatch.setenv("MEMLAYER_LANGUAGE", "hindi")
+    monkeypatch.setenv("KEPTELLO_LANGUAGE", "hindi")
     e = embed.from_env()
     assert isinstance(e, embed.IndianEmbedder) and e.model_name == model.INDIAN
-    monkeypatch.setenv("MEMLAYER_EMBED_MODEL", "BAAI/bge-small-en-v1.5")  # a model named by hand wins
+    monkeypatch.setenv("KEPTELLO_EMBED_MODEL", "BAAI/bge-small-en-v1.5")  # a model named by hand wins
     assert type(embed.from_env()) is embed.LocalEmbedder
 
 
@@ -158,7 +158,7 @@ def test_setup_suggests_hindi_to_those_who_write_it(st):
 
 def test_setup_saves_the_language(tmp_path, monkeypatch):
     cfg = tmp_path / "config.json"
-    monkeypatch.setenv("MEMLAYER_CONFIG", str(cfg))
+    monkeypatch.setenv("KEPTELLO_CONFIG", str(cfg))
     monkeypatch.setattr(installer, "has", lambda m: m == "fastembed")
     asked = []
     monkeypatch.setattr(installer, "_get_model", lambda ask, report, name: asked.append(name) or "local, model ready")

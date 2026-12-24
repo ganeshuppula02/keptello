@@ -11,8 +11,8 @@ pytest.importorskip("sqlcipher3")
 keyring = pytest.importorskip("keyring")
 from keyring.backend import KeyringBackend  # noqa: E402
 
-from memlayer import dbcrypt, maintenance, sync  # noqa: E402
-from memlayer.store import MemoryStore  # noqa: E402
+from keptello import dbcrypt, maintenance, sync  # noqa: E402
+from keptello.store import MemoryStore  # noqa: E402
 
 SECRET = "Zorbanek"
 
@@ -39,7 +39,7 @@ class MemoryKeyring(KeyringBackend):
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for k in ("MEMLAYER_DB_KEY", "MEMLAYER_DB_KEY_FILE"):
+    for k in ("KEPTELLO_DB_KEY", "KEPTELLO_DB_KEY_FILE"):
         monkeypatch.delenv(k, raising=False)
     kr = MemoryKeyring()
     old = keyring.get_keyring()
@@ -91,8 +91,8 @@ def test_wrong_or_missing_key_gives_clear_error(tmp_path):
 def test_key_set_but_file_plain(tmp_path, monkeypatch):
     db = tmp_path / "m.db"
     MemoryStore(db, key=None).close()
-    monkeypatch.setenv("MEMLAYER_DB_KEY", dbcrypt.new_key())
-    with pytest.raises(dbcrypt.EncryptionError, match="memlayer-encrypt encrypt"):
+    monkeypatch.setenv("KEPTELLO_DB_KEY", dbcrypt.new_key())
+    with pytest.raises(dbcrypt.EncryptionError, match="keptello-encrypt encrypt"):
         MemoryStore(db)
 
 
@@ -136,7 +136,7 @@ def test_encrypt_into_key_file_then_rekey_then_decrypt(tmp_path, monkeypatch):
 
     dbcrypt.encrypt(db, key_file=str(kf))
     assert oct(kf.stat().st_mode & 0o777) == "0o600"
-    monkeypatch.setenv("MEMLAYER_DB_KEY_FILE", str(kf))
+    monkeypatch.setenv("KEPTELLO_DB_KEY_FILE", str(kf))
     old_key = kf.read_text().strip()
     assert MemoryStore(db).encrypted
 
@@ -148,7 +148,7 @@ def test_encrypt_into_key_file_then_rekey_then_decrypt(tmp_path, monkeypatch):
     assert MemoryStore(db).stats()["facts_active"] == 2
 
     dbcrypt.decrypt(db)
-    monkeypatch.delenv("MEMLAYER_DB_KEY_FILE")
+    monkeypatch.delenv("KEPTELLO_DB_KEY_FILE")
     st = MemoryStore(db)
     assert not st.encrypted and st.recall("therapist")["facts"]
     st.close()
@@ -208,8 +208,8 @@ def test_server_opens_encrypted_file_with_key_file(tmp_path):
     kf.write_text(dbcrypt.new_key())
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "memlayer.server"],
-        env={**os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_DB_KEY_FILE": str(kf), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all"},
+        args=["-m", "keptello.server"],
+        env={**os.environ, "KEPTELLO_DB": str(db), "KEPTELLO_DB_KEY_FILE": str(kf), "KEPTELLO_EMBEDDER": "none", "KEPTELLO_TOOLS": "all"},
     )
 
     async def run():

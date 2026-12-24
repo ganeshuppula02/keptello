@@ -1,7 +1,7 @@
-// Talks to the memlayer helper on this computer (native messaging) for the chat pages and the popup.
+// Talks to the Keptello helper on this computer (native messaging) for the chat pages and the popup.
 "use strict";
 
-const HOST = "com.memlayer.host";
+const HOST = "com.keptello.host";
 const DEFAULTS = {
   paused: false,
   sites: { chatgpt: true, claude: true, gemini: true },
@@ -28,11 +28,11 @@ function connect() {
       lastError = null;
       p.resolve(msg.result);
     } else {
-      p.reject(new Error(msg.error || "memlayer error"));
+      p.reject(new Error(msg.error || "Keptello error"));
     }
   });
   port.onDisconnect.addListener(() => {
-    lastError = chrome.runtime.lastError?.message || "The memlayer helper stopped.";
+    lastError = chrome.runtime.lastError?.message || "The Keptello helper stopped.";
     for (const p of pending.values()) {
       clearTimeout(p.timer);
       p.reject(new Error(lastError));
@@ -53,7 +53,7 @@ function call(method, params = {}, timeoutMs = 60000) {
     }
     const id = nextId++;
     const timer = setTimeout(() => {
-      if (pending.delete(id)) reject(new Error("The memlayer helper did not answer in time."));
+      if (pending.delete(id)) reject(new Error("The Keptello helper did not answer in time."));
     }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
     try {

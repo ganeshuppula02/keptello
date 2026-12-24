@@ -9,8 +9,8 @@ import pytest
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
-from memlayer import backup, inbox, server
-from memlayer.store import MemoryStore
+from keptello import backup, inbox, server
+from keptello.store import MemoryStore
 
 SIX = {"remember", "recall", "memory_search", "memory_open", "correct", "forget"}
 
@@ -18,9 +18,9 @@ SIX = {"remember", "recall", "memory_search", "memory_open", "correct", "forget"
 def with_server(db, steps, **env):
     """Run steps(call, client) against the real server, as an app would."""
     async def run():
-        params = StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"], env={
-            **os.environ, "MEMLAYER_DB": str(db), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_APP": "cursor",
-            "MEMLAYER_AUTO_CLEANUP": "0", "MEMLAYER_AUTO_BACKUP": "0", **env})
+        params = StdioServerParameters(command=sys.executable, args=["-m", "keptello.server"], env={
+            **os.environ, "KEPTELLO_DB": str(db), "KEPTELLO_EMBEDDER": "none", "KEPTELLO_APP": "cursor",
+            "KEPTELLO_AUTO_CLEANUP": "0", "KEPTELLO_AUTO_BACKUP": "0", **env})
         async with Client(params) as c:
             async def call(name, **args):
                 r = await c.call_tool(name, args)
@@ -53,7 +53,7 @@ def test_all_tools_on_request(tmp_path):
         names = {t.name for t in (await c.list_tools()).tools}
         assert SIX < names and len(names) == 20
         assert "awaiting_extraction" in await call("memory_profile")
-    with_server(tmp_path / "m.db", steps, MEMLAYER_TOOLS="all")
+    with_server(tmp_path / "m.db", steps, KEPTELLO_TOOLS="all")
 
 
 def test_waiting_messages_become_facts(tmp_path):
@@ -125,7 +125,7 @@ def test_history_doubts_conflicts_and_what_helped(tmp_path):
 
 
 def test_export_command(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("MEMLAYER_DB", str(tmp_path / "m.db"))
+    monkeypatch.setenv("KEPTELLO_DB", str(tmp_path / "m.db"))
     with pytest.raises(SystemExit, match="no memory file"):
         backup.export_main([])
     st = MemoryStore(tmp_path / "m.db")

@@ -7,9 +7,9 @@ import time
 
 import pytest
 
-from memlayer import backup, firstlook, hooks, importers, inbox
-from memlayer.inbox import Api
-from memlayer.store import MemoryStore
+from keptello import backup, firstlook, hooks, importers, inbox
+from keptello.inbox import Api
+from keptello.store import MemoryStore
 
 from .test_import import chatgpt_zip
 
@@ -17,7 +17,7 @@ from .test_import import chatgpt_zip
 @pytest.fixture(autouse=True)
 def claude_home(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-    monkeypatch.delenv("MEMLAYER_BACKUP_DIR", raising=False)
+    monkeypatch.delenv("KEPTELLO_BACKUP_DIR", raising=False)
     return tmp_path / "claude"
 
 
@@ -120,8 +120,8 @@ def test_claude_code_history_matches_what_the_plugin_saves(st, claude_home, tmp_
     assert importers.import_claude_code(st)["messages"] == 3
     again = importers.import_claude_code(st)
     assert again["messages"] == again["conversations"] == 0
-    monkeypatch.setenv("MEMLAYER_DB", st.path)
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
+    monkeypatch.setenv("KEPTELLO_DB", st.path)
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
     assert hooks.capture({"transcript_path": str(p), "session_id": "s1", "cwd": "/work/atlas"}) == {"saved": 0}
     o = firstlook.overview(st)
     assert {x["project"] for x in o["projects"]} == {"atlas", "pustak"}
@@ -167,7 +167,7 @@ def srv(st):
 def upload(srv, data, **headers):
     port = srv.server_address[1]
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    c.request("POST", "/api/upload", body=data, headers={"Host": f"127.0.0.1:{port}", "X-Memlayer-Key": "k",
+    c.request("POST", "/api/upload", body=data, headers={"Host": f"127.0.0.1:{port}", "X-Keptello-Key": "k",
                                                          "Content-Type": "application/octet-stream", **headers})
     r = c.getresponse()
     return r.status, json.loads(r.read())
@@ -176,12 +176,12 @@ def upload(srv, data, **headers):
 def test_drop_an_export_on_the_page(srv, st, tmp_path):
     data = chatgpt_zip(tmp_path).read_bytes()
     assert upload(srv, data)[0] == 200
-    job = wait(srv.memlayer_api)
+    job = wait(srv.keptello_api)
     assert job["state"] == "done" and job["messages"] > 3
-    start = srv.memlayer_api.start({})
+    start = srv.keptello_api.start({})
     assert {("lives in", "Pune"), ("dog", "Max"), ("diet", "vegetarian")} <= {(g["predicate"], g["value"]) for g in start["guesses"]}
     upload(srv, data)
-    assert wait(srv.memlayer_api)["messages"] == 0
+    assert wait(srv.keptello_api)["messages"] == 0
     assert [b["kind"] for b in backup.files(st.path)] == ["before-import"]
     assert not [n for n in os.listdir(tmp_path) if n.startswith(".upload-")]
 
@@ -197,22 +197,22 @@ def test_a_killed_imports_file_is_removed(st, tmp_path):
 
 def test_only_promises_local_when_it_is(st, monkeypatch):
     assert Api(st).start({})["local"] is True
-    monkeypatch.setenv("MEMLAYER_SYNC_DIR", "/somewhere")
+    monkeypatch.setenv("KEPTELLO_SYNC_DIR", "/somewhere")
     assert Api(st).start({})["local"] is False
 
 
 def test_uploads_are_checked(srv, tmp_path):
-    assert upload(srv, b"x", **{"X-Memlayer-Key": "wrong"})[0] == 401
+    assert upload(srv, b"x", **{"X-Keptello-Key": "wrong"})[0] == 401
     assert upload(srv, b"x", **{"Host": "evil.example"})[0] == 403
     assert upload(srv, b"x", **{"Content-Type": "text/plain"})[0] == 415  # what another website could send unasked
     assert upload(srv, b'{"some": "file"}')[0] == 200
-    job = wait(srv.memlayer_api)
+    job = wait(srv.keptello_api)
     assert job["state"] == "failed" and "doesn't look like" in job["error"]
     assert upload(srv, b"not json")[0] == 200
-    assert wait(srv.memlayer_api)["state"] == "failed"
-    srv.memlayer_api.job = {"state": "running"}
+    assert wait(srv.keptello_api)["state"] == "failed"
+    srv.keptello_api.job = {"state": "running"}
     assert upload(srv, b"x")[0] == 400
-    srv.memlayer_api.job = {"state": "none"}
+    srv.keptello_api.job = {"state": "none"}
     assert not [n for n in os.listdir(tmp_path) if n.startswith(".upload-")]
 
 
@@ -228,11 +228,11 @@ def test_three_things_and_asking(st):
 
 
 def test_command_line(claude_home, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("MEMLAYER_DB", str(tmp_path / "c.db"))
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
+    monkeypatch.setenv("KEPTELLO_DB", str(tmp_path / "c.db"))
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
     with pytest.raises(SystemExit, match="no past Claude Code"):
         importers.main(["claude-code"])
     session(claude_home, "atlas", "s1", "hello there my friend")
     importers.main(["claude-code"])
     out = capsys.readouterr().out
-    assert "Imported 1 messages from 1 Claude Code sessions" in out and "memlayer start" in out
+    assert "Imported 1 messages from 1 Claude Code sessions" in out and "keptello start" in out

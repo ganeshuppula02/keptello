@@ -19,8 +19,8 @@ def _data(result):
 def test_stdio_round_trip(tmp_path):
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "memlayer.server"],
-        env={**os.environ, "MEMLAYER_DB": str(tmp_path / "m.db"), "MEMLAYER_APP": "test-client", "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all"},
+        args=["-m", "keptello.server"],
+        env={**os.environ, "KEPTELLO_DB": str(tmp_path / "m.db"), "KEPTELLO_APP": "test-client", "KEPTELLO_EMBEDDER": "none", "KEPTELLO_TOOLS": "all"},
     )
 
     async def run():
@@ -60,7 +60,7 @@ def test_stdio_round_trip(tmp_path):
 
 
 def test_two_devices_sync_through_servers(tmp_path):
-    from memlayer import sync
+    from keptello import sync
 
     share = tmp_path / "share"
     sync.SyncFolder(share, "pw for test", create=True)
@@ -68,10 +68,10 @@ def test_two_devices_sync_through_servers(tmp_path):
     def params(name):
         return StdioServerParameters(
             command=sys.executable,
-            args=["-m", "memlayer.server"],
-            env={**os.environ, "MEMLAYER_DB": str(tmp_path / f"{name}.db"), "MEMLAYER_APP": name,
-                 "MEMLAYER_EMBEDDER": "none", "MEMLAYER_TOOLS": "all", "MEMLAYER_SYNC_DIR": str(share),
-                 "MEMLAYER_SYNC_PASSPHRASE": "pw for test", "MEMLAYER_SYNC_SECONDS": "0"},
+            args=["-m", "keptello.server"],
+            env={**os.environ, "KEPTELLO_DB": str(tmp_path / f"{name}.db"), "KEPTELLO_APP": name,
+                 "KEPTELLO_EMBEDDER": "none", "KEPTELLO_TOOLS": "all", "KEPTELLO_SYNC_DIR": str(share),
+                 "KEPTELLO_SYNC_PASSPHRASE": "pw for test", "KEPTELLO_SYNC_SECONDS": "0"},
         )
 
     async def run():

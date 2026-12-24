@@ -5,9 +5,9 @@ import time
 
 import pytest
 
-from memlayer import maintenance
-from memlayer.safety import looks_like_injection, redact, risk
-from memlayer.store import MemoryStore
+from keptello import maintenance
+from keptello.safety import looks_like_injection, redact, risk
+from keptello.store import MemoryStore
 
 
 @pytest.fixture

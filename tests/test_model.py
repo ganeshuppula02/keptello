@@ -10,8 +10,8 @@ import types
 import numpy as np
 import pytest
 
-from memlayer import doctor, embed, installer, model, runtime
-from memlayer.store import MemoryStore
+from keptello import doctor, embed, installer, model, runtime
+from keptello.store import MemoryStore
 
 M = model.DEFAULT_MODEL
 
@@ -30,7 +30,7 @@ BROKEN = "import sys; print('noise', file=sys.stderr); sys.exit('ConnectError: n
 @pytest.fixture
 def child(tmp_path, monkeypatch):
     """Replace the real download with a script; child(first, second) for the two ways of downloading."""
-    monkeypatch.setenv("MEMLAYER_MODEL_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("KEPTELLO_MODEL_DIR", str(tmp_path / "models"))
     monkeypatch.setattr(model, "_total_mb", lambda m: 2)
 
     def use(*scripts):
@@ -83,7 +83,7 @@ def test_failure_has_a_reason_and_the_background_waits(child, script, why, monke
     with pytest.raises(model.ModelError, match=why):
         model.fetch(M, stall=0.8)
     assert model.state(M)["state"] == "failed" and why in model.describe(M)
-    monkeypatch.setenv("MEMLAYER_MODEL_DOWNLOAD", "1")
+    monkeypatch.setenv("KEPTELLO_MODEL_DOWNLOAD", "1")
     monkeypatch.setattr(model.subprocess, "Popen", lambda *a, **k: pytest.fail("retried at once"))
     assert model.fetch_in_background(M) is False
 
@@ -92,7 +92,7 @@ def test_background_download_starts_when_allowed(child, monkeypatch):
     started = []
     monkeypatch.setattr(model.subprocess, "Popen", lambda *a, **k: started.append(a[0]))
     assert model.fetch_in_background(M) is False  # tests turn it off, as a user can
-    monkeypatch.setenv("MEMLAYER_MODEL_DOWNLOAD", "1")
+    monkeypatch.setenv("KEPTELLO_MODEL_DOWNLOAD", "1")
     assert model.fetch_in_background(M) and M in started[0]
 
 
@@ -218,7 +218,7 @@ def test_a_silent_provider_gets_one_short_try(monkeypatch):
                 g.embed(["x"], "query")
     assert tries == [8]
     monkeypatch.setattr(embed.time, "sleep", lambda s: None)
-    monkeypatch.setenv("MEMLAYER_EMBED_RETRIES", "2")
+    monkeypatch.setenv("KEPTELLO_EMBED_RETRIES", "2")
     with pytest.raises(TimeoutError):
         g.embed(["x"], "document")  # background work stays patient
     assert tries == [8, 60, 60, 60]
@@ -228,16 +228,16 @@ def test_a_silent_provider_gets_one_short_try(monkeypatch):
 def test_setup_downloads_and_goes_on_if_it_cant(child, script, result, tmp_path, monkeypatch, capsys):
     pytest.importorskip("fastembed")
     child(script)
-    monkeypatch.setenv("MEMLAYER_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("KEPTELLO_CONFIG", str(tmp_path / "config.json"))
     (tmp_path / "config.json").write_text(json.dumps({"db": str(tmp_path / "m.db")}))
     r = installer.setup(installer.Options(yes=True, clients=[], browser=False, embedder="local", encrypt=False, sync_dir="",
                                           extractor="none"))
     assert result in next(s["result"] for s in r["steps"] if s["step"] == "search by meaning")
     assert "Downloading the search model" in capsys.readouterr().err
-    assert (script is GOOD) != any("memlayer model" in n for n in r["next"])
+    assert (script is GOOD) != any("keptello model" in n for n in r["next"])
     assert (tmp_path / "m.db").exists()  # setup finished either way
     c = doctor._search_check(full=False)
-    assert c.ok is (script is GOOD) and (c.ok or c.fix == "Run memlayer model")
+    assert c.ok is (script is GOOD) and (c.ok or c.fix == "Run keptello model")
 
 
 def test_command(child, monkeypatch, capsys):

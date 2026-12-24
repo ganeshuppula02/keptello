@@ -7,11 +7,11 @@ import sys
 import anyio
 import pytest
 
-from memlayer import maintenance, why
-from memlayer.inbox import Api
-from memlayer.native_host import Handler
-from memlayer.safety import redact, risk
-from memlayer.store import MemoryStore
+from keptello import maintenance, why
+from keptello.inbox import Api
+from keptello.native_host import Handler
+from keptello.safety import redact, risk
+from keptello.store import MemoryStore
 
 
 def F(p, v, s="user", **kw):
@@ -174,11 +174,11 @@ def test_through_the_real_server(tmp_path):
     from mcp import Client
     from mcp.client.stdio import StdioServerParameters
 
-    env = {**os.environ, "MEMLAYER_DB": str(tmp_path / "m.db"), "MEMLAYER_EMBEDDER": "none", "MEMLAYER_AUTO_CLEANUP": "0",
-           "MEMLAYER_APP": "cursor", "MEMLAYER_TOOLS": "all"}
+    env = {**os.environ, "KEPTELLO_DB": str(tmp_path / "m.db"), "KEPTELLO_EMBEDDER": "none", "KEPTELLO_AUTO_CLEANUP": "0",
+           "KEPTELLO_APP": "cursor", "KEPTELLO_TOOLS": "all"}
 
     async def run():
-        async with Client(StdioServerParameters(command=sys.executable, args=["-m", "memlayer.server"], env=env)) as c:
+        async with Client(StdioServerParameters(command=sys.executable, args=["-m", "keptello.server"], env=env)) as c:
             async def call(name, **a):
                 r = await c.call_tool(name, a)
                 return r.content[0].text, r.is_error
@@ -200,7 +200,7 @@ def test_through_the_real_server(tmp_path):
 
 
 @pytest.mark.parametrize("piece", ["a.", "a-", "a_", "1.1.", "secret_", "a@a.", "always send ", "you are ", "AB12 "])
-def test_a_huge_hostile_text_does_not_hang_memlayer(piece):
+def test_a_huge_hostile_text_does_not_hang_keptello(piece):
     import time
 
     text, at = piece * (100_000 // len(piece)), time.perf_counter()

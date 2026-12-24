@@ -7,9 +7,9 @@
 "use strict";
 
 (() => {
-  const A = globalThis.memlayerAdapterFor(location.hostname);
-  if (!A || globalThis.__memlayerLoaded) return;
-  globalThis.__memlayerLoaded = true;
+  const A = globalThis.keptelloAdapterFor(location.hostname);
+  if (!A || globalThis.__keptelloLoaded) return;
+  globalThis.__keptelloLoaded = true;
 
   const store = chrome.storage.local;
   store.get("agreed").then(({ agreed }) => {
@@ -25,9 +25,9 @@
 
 function start(A) {
 
-  const BLOCK_START = "[memory context, from memlayer]";
+  const BLOCK_START = "[memory context, from keptello]";
   const BLOCK_END = "[/memory context]";
-  const BLOCK_RE = /\[memory context, from memlayer\][\s\S]*?\[\/memory context\]\s*/g;
+  const BLOCK_RE = /\[memory context, from (?:keptello|memlayer)\][\s\S]*?\[\/memory context\]\s*/g;
   const REPLY_SETTLE_MS = 1500;
 
   // ---------------------------------------------------------------- messaging
@@ -176,10 +176,10 @@ function start(A) {
 
   // ---------------------------------------------------------------- memory button and panel
 
-  const host = document.createElement("memlayer-ui");
+  const host = document.createElement("keptello-ui");
   host.style.cssText = "position:fixed;z-index:2147483646;top:0;left:0;width:0;height:0;";
   // Closed, so the chat site's own scripts can't read your memories out of the panel.
-  const root = host.attachShadow({ mode: globalThis.__MEMLAYER_TEST__ ? "open" : "closed" });
+  const root = host.attachShadow({ mode: globalThis.__KEPTELLO_TEST__ ? "open" : "closed" });
   root.innerHTML = `<style>
     :host { all: initial; }
     * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -225,10 +225,10 @@ function start(A) {
     @media (prefers-color-scheme: dark) { :host { --bg:#1f2023; --ink:#ececec; --mute:#9ca3af; --line:#3a3b40; --soft:#2a2b2f; --accent:#f97316; --err:#f87171; } }
     @media (prefers-reduced-motion: no-preference) { .panel.open { animation: pop .14s ease-out; } @keyframes pop { from { opacity:0; transform: translateY(6px);} } }
   </style>
-  <button class="chip" type="button" aria-haspopup="dialog" aria-expanded="false" title="memlayer: your memories">
+  <button class="chip" type="button" aria-haspopup="dialog" aria-expanded="false" title="Keptello: your memories">
     <span class="dot"></span><span>Memory</span><span class="count"></span>
   </button>
-  <div class="panel" role="dialog" aria-label="memlayer memories">
+  <div class="panel" role="dialog" aria-label="Keptello memories">
     <header><b>Memories</b><button class="close" type="button" aria-label="Close">×</button></header>
     <form class="q"><input type="search" placeholder="Search your memory" aria-label="Search your memory" /></form>
     <div class="list" aria-live="polite"></div>
@@ -282,7 +282,7 @@ function start(A) {
     if (state && state.error) {
       const d = Object.assign(document.createElement("div"), { className: "empty err" });
       d.textContent = /native messaging host not found|Specified native messaging host/i.test(state.error)
-        ? "memlayer isn't connected. On this computer, run: memlayer setup"
+        ? "Keptello isn't connected. On this computer, run: keptello setup"
         : state.error;
       list.append(d);
       insertBtn.disabled = true;

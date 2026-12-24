@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from memlayer import hooks
-from memlayer.store import MemoryStore
+from keptello import hooks
+from keptello.store import MemoryStore
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
@@ -41,9 +41,9 @@ def write_transcript(path, entries):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("MEMLAYER_DB", str(tmp_path / "m.db"))
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
-    monkeypatch.delenv("MEMLAYER_CLAUDE_CODE_CAPTURE", raising=False)
+    monkeypatch.setenv("KEPTELLO_DB", str(tmp_path / "m.db"))
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
+    monkeypatch.delenv("KEPTELLO_CLAUDE_CODE_CAPTURE", raising=False)
     repo = tmp_path / "work" / "Atlas"
     (repo / ".git").mkdir(parents=True)
     (repo / "src").mkdir()
@@ -80,7 +80,7 @@ def test_capture_saves_once_into_the_project_scope(env):
 
 
 def test_capture_can_be_turned_off(env, monkeypatch):
-    monkeypatch.setenv("MEMLAYER_CLAUDE_CODE_CAPTURE", "false")
+    monkeypatch.setenv("KEPTELLO_CLAUDE_CODE_CAPTURE", "false")
     assert hooks.capture({"session_id": "s", "transcript_path": str(env["transcript"])}) == {"skipped": 1}
 
 
@@ -99,36 +99,36 @@ def test_session_start_context(env):
 
 def test_hook_command_never_breaks_the_session(env, tmp_path):
     def run(args, stdin, extra=None):
-        e = {**os.environ, "MEMLAYER_DB": str(env["db"]), "MEMLAYER_EMBEDDER": "none", **(extra or {})}
-        return subprocess.run([sys.executable, "-m", "memlayer", "hook", *args], input=stdin, capture_output=True,
+        e = {**os.environ, "KEPTELLO_DB": str(env["db"]), "KEPTELLO_EMBEDDER": "none", **(extra or {})}
+        return subprocess.run([sys.executable, "-m", "keptello", "hook", *args], input=stdin, capture_output=True,
                               text=True, env=e, timeout=60)
 
     ok = run(["session-start"], json.dumps({"cwd": env["cwd"], "source": "startup"}))
     out = json.loads(ok.stdout)
     assert ok.returncode == 0 and out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
-    broken = run(["session-start"], "{}", {"MEMLAYER_DB_KEY": "a" * 64})  # a key for a plain file: an error
-    assert broken.returncode == 0 and "memlayer hook session-start" in broken.stderr
+    broken = run(["session-start"], "{}", {"KEPTELLO_DB_KEY": "a" * 64})  # a key for a plain file: an error
+    assert broken.returncode == 0 and "keptello hook session-start" in broken.stderr
     assert run(["capture"], "not json").returncode == 0
 
 
 def test_plugin_files_are_consistent():
     manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
     market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
-    assert market["plugins"][0]["name"] == manifest["name"] == "memlayer"
-    assert market["plugins"][0]["version"] == manifest["version"] == __import__("memlayer").__version__
-    assert not (PLUGIN / ".mcp.json").exists()  # setup connects memlayer; twice would double every tool
+    assert market["plugins"][0]["name"] == manifest["name"] == "keptello"
+    assert market["plugins"][0]["version"] == manifest["version"] == __import__("keptello").__version__
+    assert not (PLUGIN / ".mcp.json").exists()  # setup connects Keptello; twice would double every tool
     hooks_json = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
     assert set(hooks_json) == {"SessionStart", "Stop", "SessionEnd"}
     assert (PLUGIN / "scripts" / "hook").stat().st_mode & stat.S_IXUSR
 
 
 def test_skills_only_name_real_tools():
-    from memlayer.server import server
+    from keptello.server import server
     import anyio
 
     real = {t.name for t in anyio.run(server.list_tools)}
     for skill in PLUGIN.glob("skills/*/SKILL.md"):
-        named = set(re.findall(r"mcp__memlayer__(\w+)", skill.read_text()))
+        named = set(re.findall(r"mcp__keptello__(\w+)", skill.read_text()))
         assert named <= real, (skill.parent.name, named - real)  # the six every app gets
         assert skill.read_text().startswith("---\nname: " + skill.parent.name)
 
@@ -136,13 +136,13 @@ def test_skills_only_name_real_tools():
 def test_launcher_scripts(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    fake = bin_dir / "memlayer"
-    fake.write_text('#!/bin/sh\necho "memlayer called with: $*"\n')
+    fake = bin_dir / "keptello"
+    fake.write_text('#!/bin/sh\necho "Keptello called with: $*"\n')
     fake.chmod(0o755)
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
     r = subprocess.run([str(PLUGIN / "scripts" / "hook"), "capture"], capture_output=True, text=True, env=env, input="{}")
-    assert r.stdout.strip() == "memlayer called with: hook capture"
+    assert r.stdout.strip() == "Keptello called with: hook capture"
     # Not installed: the session-start hook explains, and nothing fails.
     bare = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     r = subprocess.run([str(PLUGIN / "scripts" / "hook"), "session-start"], capture_output=True, text=True, env=bare, input="{}")
-    assert r.returncode == 0 and "/memlayer:setup" in r.stdout and "unless the user agrees" in r.stdout
+    assert r.returncode == 0 and "/keptello:setup" in r.stdout and "unless the user agrees" in r.stdout

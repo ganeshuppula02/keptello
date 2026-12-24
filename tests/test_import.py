@@ -5,9 +5,9 @@ import zipfile
 
 import pytest
 
-from memlayer import importers, sync
-from memlayer.native_host import Handler
-from memlayer.store import MemoryStore
+from keptello import importers, sync
+from keptello.native_host import Handler
+from keptello.store import MemoryStore
 
 T0 = 1_700_000_000  # 2023-11-14
 
@@ -200,10 +200,10 @@ def test_same_export_on_two_devices_is_stored_once_after_sync(tmp_path):
 
 
 def test_cli(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("MEMLAYER_DB", str(tmp_path / "m.db"))
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
+    monkeypatch.setenv("KEPTELLO_DB", str(tmp_path / "m.db"))
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
     z = chatgpt_zip(tmp_path)
-    from memlayer import cli
+    from keptello import cli
 
     cli.main(["import", str(z), "--dry-run"])
     out = capsys.readouterr().out

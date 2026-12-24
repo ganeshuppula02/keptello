@@ -1,13 +1,13 @@
 #!/bin/sh
-# Runs a memlayer hook with the memlayer program on this computer. On Windows, Claude Code runs this with the
-# Git Bash that comes with Git for Windows. If memlayer isn't installed yet, the session-start hook tells
+# Runs a keptello hook with the Keptello program on this computer. On Windows, Claude Code runs this with the
+# Git Bash that comes with Git for Windows. If Keptello isn't installed yet, the session-start hook tells
 # Claude how to offer it, and every hook exits 0 so the session is never blocked.
-for c in "$(command -v memlayer 2>/dev/null)" "$HOME/.local/bin/memlayer" "$HOME/.local/bin/memlayer.exe" \
-         "$HOME/.cargo/bin/memlayer" "/opt/homebrew/bin/memlayer" "/usr/local/bin/memlayer"; do
+for c in "$(command -v keptello 2>/dev/null)" "$HOME/.local/bin/keptello" "$HOME/.local/bin/keptello.exe" \
+         "$HOME/.cargo/bin/keptello" "/opt/homebrew/bin/keptello" "/usr/local/bin/keptello"; do
   if [ -n "$c" ] && [ -x "$c" ]; then exec "$c" hook "$@"; fi
 done
 if [ "$1" = "session-start" ]; then
   cat >/dev/null
-  echo "The memlayer plugin is here, but the memlayer program it needs isn't installed. Mention this once, and offer to install it with the /memlayer:setup skill. Don't install anything unless the user agrees."
+  echo "The Keptello plugin is here, but the Keptello program it needs isn't installed. Mention this once, and offer to install it with the /keptello:setup skill. Don't install anything unless the user agrees."
 fi
 exit 0

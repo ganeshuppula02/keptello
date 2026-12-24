@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keptello · your memory</title>
+<style>
+:root { --bg:#ffffff; --panel:#f6f6f4; --ink:#1f2328; --mute:#66707a; --line:#e4e4e0; --soft:#efefec;
+  --accent:#c2410c; --accent-soft:#fdeee6; --ok:#15803d; --warn:#b45309; --err:#b91c1c; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg:#18191b; --panel:#202124; --ink:#ececec; --mute:#9aa1a9;
+  --line:#34363a; --soft:#2a2b2f; --accent:#f97316; --accent-soft:#3a2418; --ok:#4ade80; --warn:#fbbf24; --err:#f87171; } }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100%; }
+nav { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; font-weight: 700; font-size: 17px; }
+.mark { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+.mark::after { content: ""; width: 12px; height: 12px; border: 3px solid #fff; border-radius: 50%; }
+nav button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
+  border: 0; background: none; padding: 9px 10px; border-radius: 8px; cursor: pointer; color: var(--ink); min-height: 40px; }
+nav button:hover { background: var(--soft); }
+nav button[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.badge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--accent); color: #fff;
+  font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+.badge:empty { display: none; }
+.navfoot { margin-top: auto; font-size: 12px; color: var(--mute); padding: 8px; line-height: 1.6; }
+main:focus { outline: none; }
+main { padding: 28px clamp(16px, 4vw, 48px) 60px; max-width: 1100px; width: 100%; }
+h1 { font-size: 26px; margin: 0 0 4px; line-height: 1.15; }
+.lede { color: var(--mute); margin: 0 0 22px; max-width: 70ch; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 26px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.stat b { display: block; font-size: 24px; line-height: 1.1; }
+.stat span { font-size: 13px; color: var(--mute); }
+h2 { font-size: 17px; margin: 26px 0 10px; }
+.card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; background: var(--bg); }
+.card.held { border-left: 4px solid var(--warn); }
+.card.flag { border-left: 4px solid var(--err); }
+.card.conflict { border-left: 4px solid var(--accent); }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: center; }
+.vs { color: var(--mute); font-size: 13px; font-weight: 600; }
+@media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } .vs { display: none; } }
+.fact { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.fact .pred { color: var(--mute); font-weight: 500; }
+.meta { color: var(--mute); font-size: 13px; margin-top: 3px; }
+.quote { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--mute); font-size: 14px;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; }
+.why { font-size: 13px; margin-top: 8px; color: var(--warn); }
+.flagtxt { font-size: 13px; margin-top: 8px; color: var(--err); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.btn { min-height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+.btn:hover { border-color: var(--mute); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
+.btn.danger { color: var(--err); }
+.btn:disabled { opacity: .5; cursor: default; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.toolbar input[type=search] { flex: 1 1 240px; }
+input[type=search], input[type=text], input[type=date], select, textarea { min-height: 40px; border: 1px solid var(--line);
+  border-radius: 9px; background: var(--panel); padding: 0 12px; font-size: 15px; }
+textarea { padding: 10px 12px; min-height: 90px; width: 100%; resize: vertical; }
+.list .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 6px;
+  border-bottom: 1px solid var(--line); cursor: pointer; border-radius: 6px; }
+.list .row:hover { background: var(--soft); }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--mute); white-space: nowrap; }
+.chip.err { background: transparent; color: var(--err); border: 1px solid var(--err); }
+.chip.ok { color: var(--ok); }
+.empty { color: var(--mute); padding: 26px 4px; }
+.whycard { background: var(--panel); margin: 14px 0 22px; }
+.whycard h2 { margin: 0 0 8px; font-size: 16px; }
+.whycard ul { margin: 0; padding-left: 18px; } .whycard li { margin: 4px 0; overflow-wrap: anywhere; }
+.whycard .meta { margin-top: 10px; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { position: relative; padding: 0 0 16px 22px; border-left: 2px solid var(--line); margin-left: 6px; }
+.timeline li::before { content: ""; position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--bg); border: 2px solid var(--mute); }
+.timeline li.active::before { border-color: var(--accent); background: var(--accent); }
+.msg { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user { background: var(--panel); }
+.msg.match { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.msg .who { font-size: 12px; font-weight: 700; color: var(--mute); margin-bottom: 4px; white-space: normal; }
+.form { display: grid; gap: 10px; max-width: 640px; }
+.form .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+label.small { font-size: 13px; color: var(--mute); }
+.back { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; margin-bottom: 12px; font-weight: 600; min-height: 32px; }
+dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 520px; width: calc(100% - 32px);
+  background: var(--bg); color: var(--ink); }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+.guess { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; }
+.guess .actions { margin-top: 0; }
+.guess .btn { min-width: 44px; }
+.guess .quote { grid-column: 1 / -1; margin-top: 4px; }
+@media (max-width: 760px) { .guess { grid-template-columns: minmax(0, 1fr); } }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips .btn { border-radius: 999px; min-height: 34px; }
+.bar { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin-top: 10px; }
+.bar > i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.askbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.copy { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 8px 0 0; }
+details > summary { cursor: pointer; color: var(--accent); font-weight: 600; margin-top: 10px; }
+details ol { margin: 8px 0 0; padding-left: 20px; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.toast.show { opacity: 1; }
+.locked { display: grid; place-items: center; min-height: 100vh; padding: 20px; text-align: center; color: var(--mute); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--mute); font-weight: 600; font-size: 13px; }
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  nav { flex-direction: row; align-items: center; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .brand, .navfoot { display: none; }
+  nav button { width: auto; flex: none; }
+  .form .three { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<div id="locked" class="locked" hidden>
+  <div><p><b>This page needs its key.</b></p><p>Open it with <code>keptello inbox</code>, which gives the page a one-time key.</p></div>
+</div>
+<div class="app" id="app" hidden>
+  <nav aria-label="Sections">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>Keptello</div>
+    <button data-view="start">Start here</button>
+    <button data-view="review">Review <span class="badge" id="nav-review"></span></button>
+    <button data-view="facts">Facts</button>
+    <button data-view="messages">Conversations</button>
+    <button data-view="activity">Activity</button>
+    <button data-view="backups">Backups</button>
+    <button data-view="add">Add a memory</button>
+    <div class="navfoot" id="navfoot"></div>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<dialog id="dlg"><div id="dlg-body"></div></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+  // The key arrives in the address after "#key=". Keep it for this tab only, and take it out of the address bar.
+  const fromHash = new URLSearchParams(location.hash.slice(1)).get("key");
+  const wantView = new URLSearchParams(location.hash.slice(1)).get("view");
+  if (fromHash) { try { sessionStorage.setItem("keptello-key", fromHash); } catch {} history.replaceState(null, "", location.pathname); }
+  let KEY = fromHash; try { KEY = KEY || sessionStorage.getItem("keptello-key"); } catch {}
+
+  const $ = (id) => document.getElementById(id);
+  const main = $("main");
+  const show = (...kids) => main.replaceChildren(...kids.filter(Boolean));  // null would show up as the word "null"
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined) n.setAttribute(k, v);
+    }
+    for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return n;
+  };
+  const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "claude-code": "Claude Code",
+    "chatgpt-memory": "ChatGPT saved memory", "cursor": "Cursor", "claude-desktop": "Claude Desktop", "inbox": "you, here",
+    "windsurf": "Windsurf", "vscode": "VS Code", "codex": "Codex", "unknown": "an app that didn't give its name" };
+  const appName = (a) => APPS[a] || a || "unknown app";
+  const day = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+  const toast = (t) => { const x = $("toast"); x.textContent = t; x.classList.add("show"); setTimeout(() => x.classList.remove("show"), 2600); };
+
+  async function api(path, body) {
+    const r = await fetch("/api/" + path, body === undefined
+      ? { headers: { "X-Keptello-Key": KEY } }
+      : { method: "POST", headers: { "X-Keptello-Key": KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({ error: "No answer from keptello" }));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    return data;
+  }
+  const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== "" && v != null)).toString();
+
+  const factLine = (f) => el("div", { class: "fact" }, f.subject, " ", el("span", { class: "pred" }, f.predicate), " ", f.value);
+  const source = (s) => s ? `${appName(s.app)}, ${day(s.at)}` : "added directly";
+
+  // ------------------------------------------------------------ views
+
+  const views = {
+    async start() {
+      const d = await api("start");
+      const n = (x, w) => `${x.toLocaleString()} ${w}${x === 1 ? "" : "s"}`;
+      const running = d.job.state === "running";
+      const parts = [];
+      if (!d.messages) {
+        parts.push(el("h1", { text: "Let's give your AI apps a memory" }),
+          el("p", { class: "lede", text: "Bring in chats you already have, or tell Keptello three things about yourself." + (d.local ? " It all stays on this computer." : "") }));
+      } else {
+        parts.push(el("h1", { text: "Here is what I learned about you" }),
+          el("p", { class: "lede", text: `From ${n(d.messages, "message")}${d.conversations ? ` in ${n(d.conversations, "conversation")}` : ""}, ${day(d.from) === day(d.to) ? day(d.to) : `${day(d.from)} to ${day(d.to)}`}.${d.local ? " It all stays on this computer." : ""}` }));
+      }
+      if (d.job.state !== "none") parts.push(jobCard(d.job));
+      if (d.guesses.length) {
+        parts.push(el("h2", { text: "Did I get these right?" }),
+          el("p", { class: "meta", style: "margin:-4px 0 12px", text: "Spotted in your own messages, without any AI. Nothing here is saved until you say yes." }),
+          el("div", {}, ...d.guesses.map(guessCard)));
+      } else if (d.messages && !running) {
+        parts.push(el("p", { class: "empty", style: "padding:6px 0", text: d.facts ? `keptello knows ${n(d.facts, "current fact")} about you. See them under Facts.`
+          : "I couldn't spot facts about you on my own. Your AI apps will find more when they read these messages (see below)." }));
+      }
+      if (d.messages) {
+        const box = el("div", {});
+        const q = el("input", { type: "text", "aria-label": "Ask your memory", placeholder: "Ask about something from your chats", maxlength: "500" });
+        const run = async (e) => {
+          e?.preventDefault();
+          try { box.replaceChildren(...askResult(await api("ask", { q: q.value }))); } catch (err) { toast(err.message); }
+        };
+        parts.push(el("h2", { text: "Ask your memory" }), el("form", { class: "askbar", onsubmit: run }, q, el("button", { class: "btn primary", type: "submit" }, "Ask")), box);
+      }
+      if (d.projects.length || d.topics.length) {
+        parts.push(el("h2", { text: "What you talk about" }), el("div", { class: "chips" },
+          ...d.projects.map((p) => el("button", { class: "btn", onclick: () => go("messages", { q: p.project }) }, `${p.project} · ${n(p.messages, "message")}`)),
+          ...d.topics.map((t) => el("button", { class: "btn", onclick: () => go("messages", { q: t.topic }) }, `${t.topic} · ${n(t.conversations, "chat")}`))));
+      }
+      if (d.messages || d.facts) {
+        const steps = [["See it work: ask Claude, Cursor or another connected app", "Use Keptello: what do you know about me?"]];
+        if (d.waiting) steps.push([d.extractor ? `${n(d.waiting, "message")} will be read for facts in the background by ${d.extractor}. To do it sooner, ask an AI app`
+          : `Learn more: ${n(d.waiting, "message")} ${d.waiting === 1 ? "hasn't" : "haven't"} been read for facts yet. Your AI app can do that for you (it will read them to do it)`,
+          "Use Keptello to go through my saved messages that are waiting, and save the facts you find."]);
+        parts.push(el("h2", { text: "Now try it in your AI apps" }), ...steps.map(([t, p]) => el("div", { class: "card" }, el("div", { text: `${t}:` }),
+          el("div", { class: "guess copy" }, el("span", { text: p }), el("button", { class: "btn", onclick: async () => {
+            try { await navigator.clipboard.writeText(p); toast("Copied"); } catch { toast("Select the text and copy it"); } } }, "Copy")))));
+      }
+      if (!running) parts.push(...bringIn(d));
+      show(...parts);
+      if (running) pollJob();
+    },
+    async review() {
+      const [o, r] = await Promise.all([api("overview"), api("review")]);
+      const s = o.stats;
+      show(
+        el("h1", { text: "Your memory" }),
+        el("p", { class: "lede", text: "Everything here is stored on this computer. Review what Keptello isn't sure about, and correct anything that's wrong." }),
+        el("div", { class: "stats" },
+          stat(s.facts_active, "current facts"), stat(s.episodes, "saved messages"),
+          stat(r.held.length + r.flagged.length + r.conflicts.length, "to review"), stat(s.awaiting_extraction, "waiting for facts")),
+      );
+      if (r.conflicts.length) {
+        main.append(el("h2", { text: `Possible conflicts (${r.conflicts.length})` }));
+        for (const c of r.conflicts) main.append(conflictCard(c));
+      }
+      if (!r.held.length && !r.flagged.length && !r.conflicts.length) main.append(el("p", { class: "empty", text: "Nothing to review. Keptello will list facts here when it isn't sure about them." }));
+      if (r.flagged.length) {
+        main.append(el("h2", { text: `Possibly wrong or out of date (${r.flagged.length})` }));
+        for (const f of r.flagged) main.append(flaggedCard(f));
+      }
+      if (r.held.length) {
+        main.append(el("h2", { text: `Waiting for your OK (${r.held.length})` }));
+        for (const h of r.held) main.append(heldCard(h));
+      }
+    },
+    async facts(state = {}) {
+      const search = el("input", { type: "search", placeholder: "Search facts", "aria-label": "Search facts", value: state.q || "" });
+      const status = el("select", { "aria-label": "Which facts" },
+        ...[["current", "Current"], ["history", "Earlier values"], ["held", "Waiting for OK"], ["all", "All"]]
+          .map(([v, t]) => el("option", { value: v, ...(state.status === v ? { selected: "" } : {}) }, t)));
+      const list = el("div", { class: "list" });
+      const load = async () => {
+        const d = await api("facts?" + qs({ q: search.value, status: status.value, limit: 300 }));
+        list.replaceChildren(...(d.facts.length ? d.facts.map(factRow) : [el("p", { class: "empty", text: "No facts match." })]));
+      };
+      let t; search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
+      status.addEventListener("change", load);
+      show(el("h1", { text: "Facts" }),
+        el("p", { class: "lede", text: "What Keptello knows, with where each fact came from. Open a fact to see why Keptello thinks so, how it changed, and to undo a change." }),
+        el("div", { class: "toolbar" }, search, status), list);
+      await load();
+    },
+    async fact({ id }) {
+      const d = await api("fact?" + qs({ id }));
+      const cur = d.timeline.find((x) => x.status === "active") || d.timeline[d.timeline.length - 1];
+      const shown = d.timeline.find((x) => x.fact_id === id) || cur;
+      const past = shown.status !== "active" && cur.status === "active";
+      show(
+        el("button", { class: "back", onclick: () => go("facts") }, "← Facts"),
+        el("h1", {}, `${d.subject} · ${d.predicate}`),
+        el("p", { class: "lede" }, `Memory space: ${d.scope}.`,
+          d.usefulness.helpful ? ` Helped ${d.usefulness.helpful} time${d.usefulness.helpful > 1 ? "s" : ""}.` : "",
+          d.usefulness.flag ? ` Flagged ${d.usefulness.flag}.` : ""),
+        whyCard(d.card, past ? el("button", { class: "btn", onclick: () => go("fact", { id: cur.fact_id }) }, "See the current value") : null),
+        el("div", { class: "actions" },
+          !past && cur.status === "active" ? el("button", { class: "btn primary", onclick: () => correctDialog(cur.fact_id, cur.value) }, "Correct…") : null,
+          !past && cur.status === "active" ? el("button", { class: "btn", onclick: (e) => act(e, () => api("correct", { fact_id: cur.fact_id, value: null }), "Marked as no longer true") }, "No longer true") : null,
+          el("button", { class: "btn danger", onclick: () => forgetDialog(d.timeline.map((x) => x.fact_id), "every value of this fact") }, "Delete…")),
+        el("h2", { text: "History" }),
+        el("ul", { class: "timeline" }, ...[...d.timeline].reverse().map((x) => el("li", { class: x.status === "active" ? "active" : "" },
+          el("div", { class: "fact" }, x.value, " ", el("span", { class: "chip" + (x.status === "active" ? " ok" : "") }, label(x.status))),
+          el("div", { class: "meta" }, `${day(x.from)}${x.until ? " to " + day(x.until) : " to now"} · ${x.source ? "said in " + appName(x.source.app) : "added directly"}${x.note && x.note !== "undone; " ? " · " + x.note.replace(/^undone; /, "") : ""}`),
+          x.source && x.fact_id !== shown.fact_id ? el("div", { class: "quote", text: x.source.message }) : null,
+          x.fact_id !== shown.fact_id ? el("div", { class: "actions" },
+            x.source ? el("button", { class: "btn", onclick: () => go("conversation", { episode_id: x.source.episode_id }) }, "Open the conversation") : null,
+            el("button", { class: "btn", "aria-label": `Why ${x.value}?`, onclick: () => go("fact", { id: x.fact_id }) }, "Why?")) : null))),
+      );
+    },
+    async messages(state = {}) {
+      const search = el("input", { type: "search", placeholder: "Search your conversations", "aria-label": "Search your conversations", value: state.q || "" });
+      const app = el("select", { "aria-label": "App" }, el("option", { value: "" }, "All apps"),
+        ...["chatgpt", "claude", "gemini", "claude-code", "cursor"].map((a) => el("option", { value: a }, appName(a === "chatgpt" ? "chatgpt-web" : a === "claude" ? "claude-web" : a === "gemini" ? "gemini-web" : a))));
+      const who = el("select", { "aria-label": "Who said it" }, el("option", { value: "" }, "Anyone"), el("option", { value: "user" }, "You"), el("option", { value: "assistant" }, "AI replies"));
+      const list = el("div", { class: "list" });
+      const load = async () => {
+        const d = await api("messages?" + qs({ q: search.value, app: app.value, said_by: who.value, limit: 50 }));
+        list.replaceChildren(...(d.messages.length ? d.messages.map(msgRow) : [el("p", { class: "empty", text: "No messages match." })]));
+      };
+      let t; search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 300); });
+      app.addEventListener("change", load); who.addEventListener("change", load);
+      show(el("h1", { text: "Conversations" }),
+        el("p", { class: "lede", text: "Your saved chats from every app. With no search words, the newest come first." }),
+        el("div", { class: "toolbar" }, search, app, who), list);
+      await load();
+    },
+    async conversation(arg) {
+      const d = await api("conversation?" + qs(arg));
+      const c = d.conversation;
+      show(
+        el("button", { class: "back", onclick: () => go("messages") }, "← Conversations"),
+        el("h1", { text: c ? (c.title || "Untitled conversation") : "A single message" }),
+        el("p", { class: "lede" }, c ? `${appName(c.app)} · ${c.messages} messages · ${day(c.from)}${c.to !== c.from ? " to " + day(c.to) : ""}` : (d.note || "")),
+        d.more_before ? el("button", { class: "btn", onclick: () => go("conversation", { conversation_id: c.id, start: Math.max(0, d.showing.from_position - 50), before: 0, after: 49 }) }, `Show ${d.more_before} earlier`) : null,
+        ...d.messages.map((m) => el("div", { class: `msg ${m.said_by}${m.match ? " match" : ""}` },
+          el("div", { class: "who" }, `${m.said_by === "user" ? "You" : "AI"} · ${day(m.at)}`),
+          m.text,
+          el("div", { class: "actions" }, el("button", { class: "btn danger", onclick: () => forgetDialog([m.episode_id], "this message and any facts taken from it") }, "Delete…")))),
+        d.more_after ? el("button", { class: "btn", onclick: () => go("conversation", { conversation_id: c.id, start: d.showing.to_position + 1, before: 0, after: 49 }) }, `Show ${d.more_after} later`) : null,
+      );
+    },
+    async activity() {
+      const d = await api("activity");
+      show(el("h1", { text: "Activity" }),
+        el("p", { class: "lede", text: "Which app looked something up in your memory, and when. Deletions are listed with a receipt that keeps no content." }),
+        el("h2", { text: "What it costs your AI apps" }),
+        el("p", { class: "meta", text: `Each chat carries about ${d.cost.tools.toLocaleString()} tokens so the app knows how to use Keptello. ${d.cost.lookups
+          ? `In the last 7 days, ${d.cost.lookups.toLocaleString()} lookup${d.cost.lookups === 1 ? "" : "s"} added about ${d.cost.tokens.toLocaleString()} more.` : "Nothing was looked up in the last 7 days."} These are estimates; apps count tokens differently.` }),
+        el("h2", { text: "Recent lookups" }),
+        d.recalls.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "When" }), el("th", { text: "App" }), el("th", { text: "Asked" }), el("th", { text: "Memories returned" }), el("th", { text: "Tokens" }))),
+          el("tbody", {}, ...d.recalls.map((r) => el("tr", {}, el("td", { text: new Date(r.at).toLocaleString() }), el("td", { text: appName(r.app) }), el("td", { text: r.query }), el("td", { text: String(r.returned.length) }), el("td", { text: r.tokens ? `~${r.tokens.toLocaleString()}` : "" })))))
+          : el("p", { class: "empty", text: "No lookups yet." }),
+        el("h2", { text: "Deletions" }),
+        d.deletions.length ? el("table", {}, el("tbody", {}, ...d.deletions.map((x) => el("tr", {}, el("td", { text: new Date(x.at).toLocaleString() }), el("td", { text: x.reason || "" }), el("td", { text: `${x.count} item${x.count === 1 ? "" : "s"}` })))))
+          : el("p", { class: "empty", text: "Nothing deleted yet." }));
+    },
+    async backups() {
+      const d = await api("backups");
+      const why = { daily: "Daily", manual: "Made by you", "before-upgrade": "Before an upgrade", "before-restore": "Before a restore", "before-import": "Before an import" };
+      const n = (x, w) => `${x.toLocaleString()} ${w}${x === 1 ? "" : "s"}`;
+      const holds = (b) => `${n(b.messages, "message")}, ${n(b.facts, "current fact")}`;
+      show(el("h1", { text: "Backups" }),
+        el("p", { class: "lede", text: d.automatic ? "Keptello backs up your memory every day you use it. What you delete is deleted from the backups too."
+          : "Daily backups are turned off in your settings. What you delete is deleted from the backups too." }),
+        d.error ? el("div", { class: "card flag" }, el("div", { class: "flagtxt", text: `The last automatic backup failed: ${d.error}` })) : null,
+        el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: async (e) => act(e, () => api("backup", {}), "Backed up") }, "Back up now")),
+        el("div", { class: "list", style: "margin-top:16px" }, ...(d.backups.length ? d.backups.map((b) => el("div", { class: "row", style: "cursor:default" },
+          el("div", {}, el("div", { text: new Date(b.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) }),
+            el("div", { class: "meta", text: `${why[b.kind]} · ${b.error || holds(b)} · ${b.size_mb} MB` })),
+          el("div", {}, b.error ? el("span", { class: "chip err", text: "can't be opened" })
+            : el("button", { class: "btn", onclick: () => restoreDialog(b, holds(b)) }, "Restore…"))))
+          : [el("p", { class: "empty", text: "No backups yet." })])),
+        el("p", { class: "meta", text: `Kept in ${d.folder}` }));
+    },
+    async add() {
+      const text = el("textarea", { id: "add-text", placeholder: "e.g. I moved to Lisbon in March, and I work remotely now." });
+      const subj = el("input", { type: "text", placeholder: "user", "aria-label": "Subject", value: "user" });
+      const pred = el("input", { type: "text", placeholder: "lives in", "aria-label": "Relation" });
+      const val = el("input", { type: "text", placeholder: "Lisbon", "aria-label": "Value" });
+      show(el("h1", { text: "Add a memory" }),
+        el("p", { class: "lede", text: "Write it in your own words. Add a fact if you like; otherwise your AI apps will pick the facts out later." }),
+        el("form", { class: "form", onsubmit: async (e) => {
+          e.preventDefault();
+          try {
+            await api("remember", { text: text.value, subject: subj.value, predicate: pred.value, value: val.value });
+            toast("Saved"); text.value = ""; pred.value = ""; val.value = ""; refreshBadge();
+          } catch (err) { toast(err.message); }
+        } },
+          el("label", { class: "small", for: "add-text" }, "What to remember"), text,
+          el("span", { class: "small" }, "Optional fact: who or what · relation · value"),
+          el("div", { class: "three" }, subj, pred, val),
+          el("div", {}, el("button", { class: "btn primary", type: "submit" }, "Save"))));
+    },
+  };
+
+  // --- the "Start here" page
+
+  const SAYS = { name: "Your name is", "lives in": "You live in", "comes from": "You come from", "works at": "You work at", "job title": "Your job:",
+    diet: "Your diet:", allergy: "You are allergic to", speaks: "You speak", birthday: "Your birthday is", "is learning": "You are learning",
+    "is studying for": "You are studying for", "is building": "You are building", prefers: "You prefer", car: "Your car:" };
+  function guessCard(g) {
+    const lead = g.subject === "user" ? SAYS[g.predicate] || `Your ${g.predicate} is` : g.predicate === "uses" ? `${g.subject.replace(/^project /, "")} uses`
+      : `${g.subject.replace(/^project /, "")}, ${g.predicate}:`;
+    const card = el("div", { class: "card guess" });
+    const answer = async (e, yes, value) => {
+      e.target.disabled = true;
+      try {
+        await api("guess", { key: g.key, yes, value }); refreshBadge();
+        if (yes) card.replaceChildren(el("div", { class: "fact" }, el("span", { class: "pred" }, lead), " ", value || g.value), el("span", { class: "chip ok", text: "saved" }));
+        else card.remove();
+        toast(yes ? "Saved" : "OK, I won't ask again");
+      } catch (err) { toast(err.message); e.target.disabled = false; }
+    };
+    const ask = () => card.replaceChildren(
+      el("div", {}, el("div", { class: "fact" }, el("span", { class: "pred" }, lead), " ", g.value), el("div", { class: "meta", text: `${appName(g.app)}, ${day(g.said_at)}` })),
+      el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: (e) => answer(e, true) }, "Yes"), el("button", { class: "btn", onclick: change }, "Change"),
+        el("button", { class: "btn", onclick: (e) => answer(e, false) }, "No")),
+      el("div", { class: "quote", text: g.message }));
+    const change = () => {
+      const v = el("input", { type: "text", value: g.value, "aria-label": lead });
+      card.replaceChildren(el("div", {}, el("div", { class: "meta", text: lead }), v),
+        el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: (e) => v.value.trim() ? answer(e, true, v.value.trim()) : v.focus() }, "Save"), el("button", { class: "btn", onclick: ask }, "Cancel")));
+      v.focus(); v.select();
+    };
+    ask();
+    return card;
+  }
+  function askResult(r) {
+    const items = [
+      ...r.facts.map((f) => el("div", { class: "card" }, el("div", { class: "fact", text: f.text }), el("div", { class: "meta", text: `Fact, since ${day(f.since)}${f.match === "weak" ? " · weak match" : ""}` }),
+        el("div", { class: "actions" }, el("button", { class: "btn", "aria-label": `Why? ${f.text}`, onclick: () => go("fact", { id: f.fact_id }) }, "Why?")))),
+      ...r.evidence.map((e) => el("div", { class: "card" }, el("div", { text: e.excerpt }), el("div", { class: "meta", text: `${e.said_by === "user" ? "You" : "AI reply"}, ${appName(e.source_app || e.app)}, ${day(e.at)}${e.match === "weak" ? " · weak match" : ""}` }),
+        el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => go("conversation", { episode_id: e.episode_id }) }, "Open the conversation"))))];
+    const note = !items.length ? "Nothing stored about this." : r.facts.concat(r.evidence).every((x) => x.match === "weak") ? "I'm not sure about these: they may be about something else." : null;
+    return [note && el("p", { class: "meta", text: note }), r.search_note && el("p", { class: "meta", text: r.search_note }), ...items].filter(Boolean).map((x) => { x.style.marginTop = "10px"; return x; });
+  }
+  function jobCard(j) {
+    const text = { reading: "Reading the file…", saving: "Saving your chats…", indexing: "Saved. Making them searchable by meaning; you can go on in the meantime." }[j.step];
+    if (j.state === "running") return el("div", { class: "card", id: "job", role: "status" }, el("div", { text: `${text}${j.total ? ` ${Math.round(100 * j.done / j.total)}%` : ""}` }),
+      el("div", { class: "bar" }, el("i", { style: `width:${j.total ? Math.round(100 * j.done / j.total) : 3}%` })));
+    if (j.state === "failed") return el("div", { class: "card flag", id: "job", role: "alert" }, el("div", { class: "flagtxt", style: "margin:0", text: `The import didn't work. ${j.error}` }));
+    return el("div", { class: "card", id: "job", role: "status" }, el("div", { text: j.messages ? `Added ${j.messages.toLocaleString()} messages.` : "Nothing new: these chats were already here." }));
+  }
+  let polling = false;
+  async function pollJob() {
+    if (polling) return;
+    polling = true;
+    let step = null;
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 700));
+        const j = await api("job");
+        const card = $("job");
+        if (current.view !== "start") { if (j.state !== "running") return; continue; }
+        // Show the page's results as soon as the chats are saved, without waiting for the index.
+        if (j.state !== "running" || (step !== null && step !== j.step && j.step === "indexing")) { refreshBadge(); if (j.state !== "running") { polling = false; return void render(); } await render(); }
+        else if (card) card.replaceWith(jobCard(j));
+        step = j.step;
+      }
+    } catch (e) { toast(e.message); } finally { polling = false; }
+  }
+  function bringIn(d) {
+    const cc = d.claude_code, out = [el("h2", { text: d.messages ? "Bring in more" : "Bring in your chats" })];
+    if (cc.sessions) out.push(el("div", { class: "card guess" },
+      el("div", {}, el("div", { class: "fact", text: "Claude Code" }), el("div", { class: "meta", text: `${cc.sessions.toLocaleString()} past session${cc.sessions === 1 ? "" : "s"} in ${cc.projects} project${cc.projects === 1 ? "" : "s"}, already on this computer. Takes a moment.` })),
+      el("div", { class: "actions" }, el("button", { class: "btn primary", onclick: async (e) => { e.target.disabled = true; try { await api("import-history", {}); render(); } catch (err) { toast(err.message); e.target.disabled = false; } } }, "Add them"))));
+    const file = el("input", { type: "file", accept: ".zip,.json", hidden: "", id: "file", "aria-label": "Export file" });
+    const send = async (f) => {
+      if (!f) return;
+      drop.replaceChildren(el("div", { text: `Copying ${f.name}…` }));
+      try {
+        const r = await fetch("/api/upload", { method: "POST", headers: { "X-Keptello-Key": KEY, "Content-Type": "application/octet-stream" }, body: f });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      } catch (err) { toast(err.message); }
+      render(); scrollTo(0, 0);
+    };
+    file.addEventListener("change", () => send(file.files[0]));
+    const how = (name, ...steps) => el("details", {}, el("summary", { text: `How to get your ${name} chats` }), el("ol", {}, ...steps.map((s) => el("li", { text: s }))));
+    const drop = el("div", { class: "card drop" },
+      el("div", { class: "guess" }, el("div", {}, el("div", { class: "fact", text: "ChatGPT, Claude or Gemini" }),
+        el("div", { class: "meta", text: "Drop the export file here, or choose it. The file is read on this computer and not uploaded anywhere." })),
+        el("div", { class: "actions" }, el("button", { class: "btn" + (cc.sessions ? "" : " primary"), onclick: () => file.click() }, "Choose file"), file)),
+      how("ChatGPT", "In ChatGPT, open Settings, then Data controls, then Export data.", "Wait for the email with the download link. It can take from minutes to a day or more.", "Download the .zip file and drop it here."),
+      how("Claude", "On claude.ai, open Settings, then Privacy, then Export data.", "Wait for the email with the download link.", "Download the .zip file and drop it here."),
+      how("Gemini", "On takeout.google.com, choose only My Activity, and in it only Gemini Apps.", "Change the format from HTML to JSON.", "Download the .zip file when it is ready and drop it here."));
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); send(e.dataTransfer.files[0]); });
+    out.push(drop);
+    if (!d.facts) {
+      const f = [["lives in", "Where do you live?", "Lisbon"], ["job title", "What do you do?", "a teacher"], ["is working on", "What are you working on?", "a reading app"]];
+      const inputs = f.map(([k, t, p]) => [k, el("input", { type: "text", id: `about-${k.replace(/ /g, "-")}`, placeholder: p, maxlength: "300" }), t]);
+      out.push(el("h2", { text: d.messages ? "Or tell me yourself" : "No chats to bring in? Tell me three things" }), el("form", { class: "form", onsubmit: async (e) => {
+        e.preventDefault();
+        try { await api("about", Object.fromEntries(inputs.map(([k, i]) => [k, i.value]))); toast("Saved"); refreshBadge(); render(); scrollTo(0, 0); } catch (err) { toast(err.message); }
+      } }, ...inputs.flatMap(([k, i, t]) => [el("label", { class: "small", for: `about-${k.replace(/ /g, "-")}`, text: t }), i]), el("div", {}, el("button", { class: "btn", type: "submit" }, "Save"))));
+    }
+    return out;
+  }
+
+  const stat = (n, label) => el("div", { class: "stat" }, el("b", { text: (n ?? 0).toLocaleString() }), el("span", { text: label }));
+  const label = (s) => ({ active: "current", superseded: "earlier value", ended: "in the past", retracted: "no longer true", proposed: "waiting for OK",
+    merged: "merged duplicate", undone: "undone", expired: "expired" })[s] || s;
+
+  function conflictCard(c) {
+    const side = (f) => el("div", { class: "side" }, factLine(f), el("div", { class: "meta", text: `Since ${day(f.since)} · from ${source(f.source)}` }));
+    const done = { keep_first: "Kept the first", keep_second: "Kept the second", both_true: "Both kept; won't ask again", same_thing: "Combined into one fact" };
+    const btn = (res, text, primary) => el("button", { class: "btn" + (primary ? " primary" : ""),
+      onclick: async (e) => act(e, () => api("resolve", { conflict_id: c.conflict_id, resolution: res }), done[res]) }, text);
+    return el("div", { class: "card conflict" },
+      el("div", { class: "pair" }, side(c.first), el("div", { class: "vs", text: "or" }), side(c.second)),
+      el("div", { class: "why", text: `Why: ${c.why}.` }),
+      el("div", { class: "actions" },
+        btn("keep_first", "Keep the first", true), btn("keep_second", "Keep the second"),
+        c.kind === "same_relation" ? btn("same_thing", "Same thing, newest wins") : null,
+        btn("both_true", "Both are true")));
+  }
+  function heldCard(h) {
+    return el("div", { class: "card held" }, factLine(h),
+      el("div", { class: "meta" }, `From ${source(h.source)}${h.current ? ` · currently: ${h.current}` : ""}`),
+      el("div", { class: "why", text: h.why }),
+      h.message ? el("div", { class: "quote", text: h.message }) : null,
+      el("div", { class: "actions" },
+        el("button", { class: "btn primary", onclick: async (e) => act(e, () => api("approve", { fact_id: h.fact_id, approve: true }), "Approved") }, "Approve"),
+        el("button", { class: "btn", onclick: async (e) => act(e, () => api("approve", { fact_id: h.fact_id, approve: false }), "Rejected and deleted") }, "Reject")));
+  }
+  function flaggedCard(f) {
+    return el("div", { class: "card flag" }, factLine(f),
+      el("div", { class: "meta" }, `Since ${day(f.since)} · from ${source(f.source)}`),
+      el("div", { class: "flagtxt", text: `Flagged ${f.flag}` }),
+      el("div", { class: "actions" },
+        el("button", { class: "btn primary", onclick: async (e) => act(e, () => api("confirm", { fact_id: f.fact_id }), "Confirmed as still true") }, "Still true"),
+        el("button", { class: "btn", onclick: () => correctDialog(f.fact_id, f.value) }, "Correct…"),
+        el("button", { class: "btn", onclick: async (e) => act(e, () => api("correct", { fact_id: f.fact_id, value: null }), "Marked as no longer true") }, "No longer true"),
+        el("button", { class: "btn", onclick: () => go("fact", { id: f.fact_id }) }, "Why?")));
+  }
+  function whyCard(c, ...more) {
+    return el("section", { class: "card whycard", "aria-label": "Why Keptello thinks this" },
+      el("h2", {}, ["active", "proposed"].includes(c.status) ? `Why “${c.value}”?` : `About the earlier value “${c.value}”`),
+      el("ul", {}, ...c.why.map((t) => el("li", { text: t }))),
+      c.quote ? el("div", { class: "quote", text: c.quote }) : null,
+      el("div", { class: "actions" },
+        c.undo ? el("button", { class: "btn", title: c.undo.effect, onclick: (e) => act(e, async () => {
+          const r = await api("undo", { fact_id: c.fact_id });
+          current.arg = { id: r.current[0].fact_id };
+        }, "Done. You can change it back in the history.") }, c.undo.label) : null,
+        c.episode_id ? el("button", { class: "btn", onclick: () => go("conversation", { episode_id: c.episode_id }) }, "Open the conversation") : null, ...more));
+  }
+  function factRow(f) {
+    return el("div", { class: "row", tabindex: "0", role: "button", onclick: () => go("fact", { id: f.fact_id }),
+      onkeydown: (e) => { if (e.key === "Enter") go("fact", { id: f.fact_id }); } },
+      el("div", {}, factLine(f), el("div", { class: "meta", text: `${day(f.since)} · ${source(f.source)}${f.scope !== "personal" ? " · " + f.scope : ""}` })),
+      el("div", {}, f.flagged ? el("span", { class: "chip err", text: "flagged" }) : f.status !== "active" ? el("span", { class: "chip", text: label(f.status) }) : f.helpful ? el("span", { class: "chip ok", text: `helped ${f.helpful}×` }) : null));
+  }
+  function msgRow(m) {
+    return el("div", { class: "row", tabindex: "0", role: "button", onclick: () => go("conversation", { episode_id: m.episode_id }),
+      onkeydown: (e) => { if (e.key === "Enter") go("conversation", { episode_id: m.episode_id }); } },
+      el("div", {}, el("div", { text: m.excerpt }), el("div", { class: "meta", text: `${m.said_by === "user" ? "You" : "AI reply"} · ${appName(m.app)} · ${day(m.at)}${m.conversation_title ? " · " + m.conversation_title : ""}` })),
+      el("div", {}, m.flagged ? el("span", { class: "chip err", text: "flagged" }) : null));
+  }
+
+  async function act(e, fn, done) {
+    e.target.disabled = true;
+    try { await fn(); toast(done); await refreshBadge(); await render(); } catch (err) { toast(err.message); e.target.disabled = false; }
+  }
+
+  function dialog(...content) { const d = $("dlg"); $("dlg-body").replaceChildren(...content); d.showModal(); return d; }
+  function correctDialog(factId, value) {
+    const input = el("input", { type: "text", value: value || "", "aria-label": "Correct value", style: "width:100%" });
+    const d = dialog(el("h2", { text: "Correct this fact", style: "margin-top:0" }),
+      el("p", { class: "meta", text: "The old value stays in the history." }), input,
+      el("div", { class: "actions" },
+        el("button", { class: "btn primary", onclick: async () => { try { const r = await api("correct", { fact_id: factId, value: input.value }); if (current.view === "fact" && r.fact_id) current.arg = { id: r.fact_id }; d.close(); toast("Corrected"); await refreshBadge(); await render(); } catch (e) { toast(e.message); } } }, "Save"),
+        el("button", { class: "btn", onclick: () => d.close() }, "Cancel")));
+    input.focus(); input.select();
+  }
+  function restoreDialog(b, holds) {
+    const d = dialog(el("h2", { text: "Restore this backup?", style: "margin-top:0" }),
+      el("p", {}, `Your memory goes back to ${new Date(b.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}: ${holds}. Anything saved or corrected since then is replaced.`),
+      el("p", { class: "meta", text: "Your memory as it is now is backed up first, so you can undo this. Memories you deleted stay deleted." }),
+      el("div", { class: "actions" },
+        el("button", { class: "btn primary", onclick: async (e) => {
+          e.target.disabled = true;
+          try { const r = await api("restore", { name: b.name }); d.close(); toast(r.sync ? "Restored. Sync is on, so later changes will come back." : "Restored"); await refreshBadge(); go("review"); }
+          catch (err) { toast(err.message); e.target.disabled = false; } } }, "Restore"),
+        el("button", { class: "btn", onclick: () => d.close() }, "Cancel")));
+  }
+  async function forgetDialog(ids, what) {
+    const p = await api("forget", { ids });
+    const n = p.episodes.length + p.facts.length;
+    const d = dialog(el("h2", { text: "Delete permanently?", style: "margin-top:0" }),
+      el("p", {}, `This deletes ${what}: ${p.episodes.length} message${p.episodes.length === 1 ? "" : "s"} and ${p.facts.length} fact${p.facts.length === 1 ? "" : "s"}, from this computer and your synced devices. It can't be undone.`),
+      el("div", { class: "quote", text: [...p.facts.map((f) => f.text), ...p.episodes.map((e) => e.excerpt)].slice(0, 8).join("\n") }),
+      el("div", { class: "actions" },
+        el("button", { class: "btn primary", style: "background:var(--err);border-color:var(--err)", onclick: async () => {
+          try { await api("forget", { ids, confirm: true }); d.close(); toast(`Deleted ${n} item${n === 1 ? "" : "s"}`); await refreshBadge(); go(current.view === "fact" ? "facts" : current.view === "conversation" ? "messages" : current.view); } catch (e) { toast(e.message); } } }, "Delete"),
+        el("button", { class: "btn", onclick: () => d.close() }, "Cancel")));
+  }
+
+  // ------------------------------------------------------------ navigation
+
+  let current = { view: "review", arg: {} };
+  async function render() {
+    try { await views[current.view](current.arg); }
+    catch (e) { show(el("h1", { text: "Something went wrong" }), el("p", { class: "lede", text: e.message })); }
+  }
+  function go(view, arg = {}) {
+    current = { view, arg };
+    const nav = { fact: "facts", conversation: "messages" }[view] || view;
+    document.querySelectorAll("nav button").forEach((b) => { if (b.dataset.view === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+    render(); main.focus({ preventScroll: true }); scrollTo(0, 0);
+  }
+  async function refreshBadge() {
+    try {
+      const o = await api("overview");
+      $("nav-review").textContent = o.review ? String(o.review) : "";
+      const s = o.stats;
+      $("navfoot").textContent = `${s.encrypted_at_rest ? "Encrypted" : "Not encrypted"} · ${o.devices > 1 ? `synced across ${o.devices} devices` : "this device only"} · ${s.search.startsWith("keyword + meaning") ? "search by meaning on" : "keyword search"}`;
+    } catch {}
+  }
+  document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+
+  // A key pasted into this tab after it opened (the address changes only after "#"): start again with it.
+  addEventListener("hashchange", () => { if (location.hash.includes("key=")) location.reload(); });
+  if (!KEY) $("locked").hidden = false;
+  else { $("app").hidden = false; refreshBadge();
+    if (wantView && views[wantView]) go(wantView);
+    else api("overview").then((o) => go(o.stats.facts_active || o.review ? "review" : "start"), () => go("review")); }
+  addEventListener("dragover", (e) => e.preventDefault());  // a file dropped beside the box must not replace this page
+  addEventListener("drop", (e) => e.preventDefault());
+}
+</script>
+</body>
+</html>

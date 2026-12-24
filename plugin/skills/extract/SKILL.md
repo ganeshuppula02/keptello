@@ -1,10 +1,10 @@
 ---
 name: extract
-description: Find the facts in chat messages memlayer saved without facts (from the browser extension, imports, and Claude Code sessions). Use when memlayer reports waiting messages and the user isn't waiting on something else.
-allowed-tools: mcp__memlayer__memory_search mcp__memlayer__remember
+description: Find the facts in chat messages Keptello saved without facts (from the browser extension, imports, and Claude Code sessions). Use when Keptello reports waiting messages and the user isn't waiting on something else.
+allowed-tools: mcp__keptello__memory_search mcp__keptello__remember
 ---
 
-Work through the messages memlayer has not read for facts yet.
+Work through the messages Keptello has not read for facts yet.
 
 1. Call `memory_search` with `waiting: true` (20 messages at a time) and follow the rules in its `how`.
 2. Call `remember` once per batch: `messages_read` lists the episode_id of every message in the batch, also those

@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from memlayer import maintenance, sync
-from memlayer.store import MemoryStore
+from keptello import maintenance, sync
+from keptello.store import MemoryStore
 
 PW = "correct horse battery staple"
 
@@ -18,7 +18,7 @@ def fact(subject, predicate, value, **kw):
 
 @pytest.fixture
 def env(tmp_path):
-    folder_dir = tmp_path / "Dropbox" / "memlayer"
+    folder_dir = tmp_path / "Dropbox" / "keptello"
     sync.SyncFolder(folder_dir, PW, create=True)
     stores = {}
 
@@ -149,7 +149,7 @@ def test_memories_from_before_sync_are_included(env, tmp_path):
     old.db.execute("DELETE FROM oplog")
     old.db.execute("UPDATE sync_meta SET v='0' WHERE k='backfilled'")
     old.db.commit()
-    from memlayer import oplog
+    from keptello import oplog
 
     oplog.install(old.db)
     old.db.commit()
@@ -192,13 +192,13 @@ def test_status_lists_devices(env):
 
 
 def test_cli_init_and_sync(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("MEMLAYER_EMBEDDER", "none")
+    monkeypatch.setenv("KEPTELLO_EMBEDDER", "none")
     pw = tmp_path / "pw.txt"
     pw.write_text(PW)
     d = tmp_path / "share"
     sync.main(["init", "--dir", str(d), "--passphrase-file", str(pw), "--db", str(tmp_path / "a.db"), "--name", "a"])
     out = json.loads(capsys.readouterr().out)
-    assert out["pushed"]["written"] and (d / "memlayer-sync.json").exists()
+    assert out["pushed"]["written"] and (d / "keptello-sync.json").exists()
     assert os.listdir(d / "devices")
 
 

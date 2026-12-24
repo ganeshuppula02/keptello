@@ -1,17 +1,17 @@
-# memlayer privacy policy
+# Keptello privacy policy
 
-memlayer is a memory for your AI apps that you run yourself. This policy covers the memlayer program
-and the memlayer browser extension.
+Keptello is a memory for your AI apps that you run yourself. This policy covers the Keptello program
+and the Keptello browser extension.
 
-## What memlayer stores, and where
+## What Keptello stores, and where
 
 - **Your chat messages and the facts drawn from them**, saved by the AI apps you connect and by the browser
   extension on ChatGPT, Claude and Gemini. By default the extension saves the messages you send and the
   AI's replies; you can turn reply saving off, switch each site off, pause everything, or mark a chat
   "Don't remember this chat". **The extension is off until you agree**: when you install it, a page says what it saves and
   where, and before you click *Agree and turn on* it doesn't read the chat pages at all.
-- **Where:** in one file on your own computer (`~/.memlayer/memory.db`), which you can encrypt. Nothing is
-  sent to the memlayer authors. There is no memlayer server, account, analytics or tracking.
+- **Where:** in one file on your own computer (`~/.keptello/memory.db`), which you can encrypt. Nothing is
+  sent to the Keptello authors. There is no Keptello server, account, analytics or tracking.
 - **Secrets** such as passwords, API keys and card numbers are removed from text before it is saved.
 
 ## When data leaves your computer
@@ -19,7 +19,7 @@ and the memlayer browser extension.
 Only through features you turn on:
 
 - **Sync** writes your memory to a folder you choose (for example in Dropbox or iCloud Drive), encrypted
-  with your passphrase before it leaves memlayer. Your sync provider sees only encrypted data.
+  with your passphrase before it leaves Keptello. Your sync provider sees only encrypted data.
 - **Search by meaning with Gemini**, if you choose it, sends text to Google to compute search vectors.
   The default local option keeps text on your computer.
 - **Fact extraction with Claude or Gemini**, if you choose it, sends your own messages to Anthropic or
@@ -27,34 +27,34 @@ Only through features you turn on:
 - **AI apps you connect** (Claude, Cursor and others) receive the memories they ask for, under those apps'
   own privacy policies.
 
-memlayer also downloads its search models once, from Hugging Face. That sends none of your text.
+Keptello also downloads its search models once, from Hugging Face. That sends none of your text.
 
 ## The browser extension
 
 - It runs only on chatgpt.com, chat.openai.com, claude.ai and gemini.google.com.
 - It handles **website content**: the messages you send there, the AI's replies, and each chat's title, ID and time. To
   suggest memories it also reads the message you are typing, which is looked up on your computer and not saved until you send it.
-- It passes these to memlayer on your computer through the browser's native messaging. It makes no
-  network requests of its own. While memlayer can't be reached, messages wait in the browser's own storage.
+- It passes these to Keptello on your computer through the browser's native messaging. It makes no
+  network requests of its own. While Keptello can't be reached, messages wait in the browser's own storage.
 - It uses this only for its one purpose: remembering your AI chats and showing you related memories. Nothing is
-  sold, used for ads or credit decisions, or read by the people who make memlayer.
+  sold, used for ads or credit decisions, or read by the people who make Keptello.
 - **Limited Use:** the use of information received from Google APIs will adhere to the
   [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies), including the
   Limited Use requirements.
-- Its permissions: `nativeMessaging` (to talk to memlayer on your computer), `storage` (your settings and
+- Its permissions: `nativeMessaging` (to talk to Keptello on your computer), `storage` (your settings and
   messages waiting to be saved) and `alarms` (to retry saving).
 
 ## Your control
 
-`memlayer` lets you search, correct and delete any memory. Deleting removes it from every table, the
-search index, the audit log, memlayer's backups and your synced devices, and leaves a receipt that holds only a hash.
-`memlayer uninstall` disconnects memlayer from your apps; deleting `~/.memlayer` removes everything.
+`keptello` lets you search, correct and delete any memory. Deleting removes it from every table, the
+search index, the audit log, Keptello's backups and your synced devices, and leaves a receipt that holds only a hash.
+`keptello uninstall` disconnects Keptello from your apps; deleting `~/.keptello` removes everything.
 
 Removing the extension from the browser deletes its settings and any messages still waiting there.
 
 ## Changes
 
-If what memlayer collects or where it goes changes, this page changes with it, and the extension asks you to agree again
+If what Keptello collects or where it goes changes, this page changes with it, and the extension asks you to agree again
 before it does anything new. Last updated: 24 December 2026.
 
 ## Contact
