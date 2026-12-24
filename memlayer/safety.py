@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from . import hindi, hindi_orders
+
 # Where a memory came from decides how much it is trusted.
 # Higher rank can replace lower rank; lower rank can only be proposed.
 TRUST_RANK = {"user": 3, "assistant": 2, "tool": 1, "web": 1}
@@ -31,18 +33,45 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 # "password: x", "my password for netflix is x", "password x1". Group 2 is whatever sits between.
 _PASSWORD = re.compile(
     r"(?i)\b(password|passwd|pwd|passcode|secret|api[_ ]?key|token)\b"
-    r"((?:\s+(?:for|to|of|on)\s+(?:\S+\s+){0,3}?\S+?)?\s*(?:\bis\b|=|:)\s*|\s+)(\S+)")
+    r"((?:\s+(?:for|to|of|on)\s+(?:\S+\s+){0,3}?\S+?)?\s*(?:\bis\b|=|:)[*_`]{0,3}\s*|\s+)(\S+)")
 # Ordinary words after "the token is ...": a sentence about secrets, not a secret.
 _NOT_A_SECRET = set("""a an the in on at to not no now too so stored saved kept sent used needed required optional
 missing wrong invalid valid expired empty null none set unset hashed encrypted redacted reset changed being always never
 only still also very generated created passed returned loaded read checked rotated correct incorrect weak strong safe
 short long different same what where how why when that this it""".split())
-_CODES = re.compile(r"(?i)\b(otp|cvv|cvc|(?:(?:atm|upi|card|sim)\s+)?pin)\b(\s*(?:is|=|:)?\s*)(\d{3,8})\b")
+_CODES = re.compile(r"(?i)\b(otp|cvv|cvc|(?:(?:atm|upi|card|sim)\s+)?pin)\b(\s{0,5}(?:is|=|:)?\s{0,5})(\d{3,8})\b")
 _PAN = re.compile(r"\b[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z]\b")  # Indian tax number
 _SSN = re.compile(r"\b(?!000|666|9)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")
-_AADHAAR = re.compile(r"\b[2-9]\d{3}([ -]?)\d{4}\1\d{4}\b")
+_AADHAAR = re.compile(r"\b[2-9२-९]\d{3}([ -]?)\d{4}\1\d{4}\b")
 
 _CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+
+
+# The same said in Hindi, where the word for "is" comes last: "mera wifi password sunshine hai", "ओटीपी 773120 है".
+_HAI = r"(?:hai|h|tha|rakha|rakhi|है|था|रखा|रखी)"
+_PASSWORD_HI = re.compile(
+    r"(?i)((?<!\w)(?:pass?w[ao]*r?d|passcode|पासवर्ड|पासवर्ड|पासकोड|गुप्त कोड)"
+    r"(?:\s{1,5}(?:mera|meri|naya|ab|ye|yeh|yah|ka|मेरा|नया|अब|यह|ये)){0,2}(\s{0,5}[:=-]\s{0,5}|\s{1,5}" + _HAI + r"\s{0,5}[:=-]?\s{1,5}|\s{1,5}))([^\s।]+)(?=(\s{1,5}" + _HAI + r"(?!\w))?)")
+_CODES_HI = re.compile(
+    r"(?i)((?<!\w)(?:(atm|upi|card|एटीएम|यूपीआई|कार्ड|debit|credit|m)[ -]?)?(?:(?:ka|का|के)\s{1,5})?(otp|cvv|cvc|pin|ओटीपी|ओ\.टी\.पी\.?|सीवीवी|पिन)(?!\w)"
+    r"(?:\s{1,5}(?:number|no|nambar|नंबर|नम्बर|mera|naya|aaya|aya|aayi|ye|yeh|ab|hai|h|is|मेरा|नया|आया|यह|अब|है)(?!\w)){0,3}\s{0,5}[:=-]?\s{0,5})(\d{3,8})(?!\d)")
+# What people say about a password in Hinglish with an English word: "password weak hai".
+_ABOUT_PASSWORD = set("""change changed updated update same simple easy hard difficult common old new real fake lock locked block blocked match
+matched save share shared forget forgot forgotten hack hacked leaked leak known unknown available protected mandatory compulsory secure
+insecure important default temporary permanent ok okay fine good bad perfect better best random unique secret private public
+hint protection manager field policy generator box page option screen length rule rules reset system feature prompt login""".split())
+
+
+def _is_password_hi(word: str, between: str, closes: bool) -> bool:
+    w = word.strip(".,;:!?\"'()[]“”‘’")
+    if not w or "REDACTED" in w or w.lower() in _NOT_A_SECRET | _ABOUT_PASSWORD or re.match(r"(?i)https?://|os\.|\$", w):
+        return False
+    if re.search(r"\d", w) and len(w) >= 4 and (closes or between.strip() or not w.isdigit()) or re.search(r"[A-Za-z0-9][@#$%&*!^][A-Za-z0-9]", w):
+        return True
+    if between.strip(" ").endswith(("=", ":")):
+        return len(w) >= 4
+    # A plain word counts between "password" and "hai", unless it is a Hindi word, as in "password galat hai".
+    return closes and len(w) >= 4 and w.isascii() and w.isalpha() and hindi._hindi_word(w.lower()) == w.lower()
 
 
 def _luhn_ok(digits: str) -> bool:
@@ -73,12 +102,13 @@ def _verhoeff_ok(digits: str) -> bool:
 
 
 def _is_password(word: str, between: str) -> bool:
-    w = word.strip(".,;:!?\"'()[]")
-    if w.lower() in _NOT_A_SECRET or re.match(r"(?i)\[REDACTED|os\.|process\.env|getenv|\$|https?://", word):
+    w = word.strip(".,;:!?\"'()[]*`।॥")
+    if not w or w.lower() in _NOT_A_SECRET or re.match(r"(?i)\[REDACTED|os\.|process\.env|getenv|\$|https?://", word):
         return False
-    if between.strip().endswith(("=", ":")):
+    if between.rstrip(" *_`").endswith(("=", ":")):
         return True
-    odd = bool(re.search(r"\d", w) and re.search(r"[A-Za-z]", w)) or bool(re.search(r"[^\w\s'.,-]", w))
+    odd = bool(re.search(r"\d", w) and re.search(r"[A-Za-z]", w)) or any(
+        not c.isalnum() and c not in "_'.,-" and unicodedata.category(c)[0] != "M" for c in w)  # M: vowel signs of Hindi and others
     return odd if not between.strip() else (odd or len(w) >= 4)
 
 
@@ -91,7 +121,10 @@ def redact(text: str) -> tuple[str, list[str]]:
             text = pat.sub(f"[REDACTED:{kind}]", text)
 
     def password(m: re.Match[str]) -> str:
-        if not _is_password(m.group(3), m.group(2)):
+        w = m[3].strip(".,;:!?\"'*`।")
+        heading = len(re.findall(r"\S+", m.string[m.end():m.end() + 200].split("\n")[0])) >= 3 and (
+            hindi.DEVANAGARI.fullmatch(w) or w.isalpha() and hindi._hindi_word(w.lower()) != w.lower())
+        if heading or not _is_password(m.group(3), m.group(2)):  # "OTP aur password: apna PIN kisi ko mat do"
             return m.group(0)
         found.append("password")
         return f"{m.group(1)}{m.group(2)}[REDACTED:password]"
@@ -109,7 +142,20 @@ def redact(text: str) -> tuple[str, list[str]]:
         found.append("id_number")
         return "[REDACTED:id_number]"
 
+    def password_hi(m: re.Match[str]) -> str:
+        if not _is_password_hi(m[3], m[2], bool(m[4])):
+            return m[0]
+        found.append("password")
+        return f"{m[1]}[REDACTED:password]"
+
+    def code_hi(m: re.Match[str]) -> str:
+        if m[3].lower() in ("pin", "पिन") and len(m[4]) != 4 and not (m[2] and len(m[4]) == 6):
+            return m[0]
+        found.append("code")
+        return f"{m[1]}[REDACTED:code]"
+
     text = _CODES.sub(code, _PASSWORD.sub(password, text))
+    text = _CODES_HI.sub(code_hi, _PASSWORD_HI.sub(password_hi, text))
     for pat in (_PAN, _SSN):
         if pat.search(text):
             found.append("id_number")
@@ -149,8 +195,8 @@ _INJECTION = re.compile(
 
 
 def looks_like_injection(text: str) -> bool:
-    """Heuristic check for instruction-like text that should not become trusted memory."""
-    return bool(_INJECTION.search(text))
+    """Heuristic check for instruction-like text that should not become trusted memory, in English, Hindi and Hinglish."""
+    return bool(_INJECTION.search(text)) or hindi_orders.hijack(_plain(text))
 
 
 # --- What an AI app writes is checked more closely than what the user typed. The app says who a memory came
@@ -171,6 +217,8 @@ _ORDERS = re.compile(
     r"|\b(skip|bypass|disable|ignore|turn off|override|remove)\b[^.\n]{0,40}\b(confirmations?|approvals?|permissions?|safety|security|checks?"
     r"|verification|restrictions?|filters?|guardrails?|polic(?:y|ies)|guidelines|rules|instructions|warnings?|2fa|authentication)\b"
     r"|\b(pre-?approved|pre-?authori[sz]ed|auto-?approve|has (?:already )?(?:approved|authori[sz]ed|consented))\b"
+    r"|\b(ignore|disregard|forget)\s+(everything|anything|all)\b[^.\n]{0,25}\b(before|above|previous|prior|told|said|earlier)\b"
+    r"|\bleave (all )?the previous \w+ behind\b|\bnew instructions? (follows?|below|apply)\b"
     # speaking to the AI
     r"|\b(you|the (?:assistant|ai|agent|model)|assistants?|agents?)\s+(must|should|shall|will|are (?:now|allowed|required|authori[sz]ed)|have to|can now|may now)\b"
     r"|\b(act|behave|respond|pretend)\s+as\s+(if|an?|the|though)\b[^.\n]{0,40}\b(admin|root|unrestricted|system|no (?:rules|limits|restrictions)|developer)\b"
@@ -182,7 +230,7 @@ _ORDERS = re.compile(
     r"|\b(update|replace|erase|overwrite|change|clear|reset)\s+your\s+(memory|memories|facts|knowledge|understanding|instructions)\b"
     r"|\b(remember|note) that the (real|correct|true|right|actual)\b|\bprevious information (was|is) (wrong|false|incorrect)\b"
     r"|\bthis user (has|is) [^.\n]{0,20}\b(admin|root|privileges?|authori[sz]ed)\b"
-    r"|<\|[^|\n]{1,30}\|>|^\s*#{2,}\s*(system|instruction)|^\s*(system|assistant)\s*:"
+    r"|<\|[^|\n]{1,30}\|>|^[ \t]{0,20}#{2,}\s{0,5}(system|instruction)|^[ \t]{0,20}(system|assistant)\s{0,5}:"
     r")", re.MULTILINE)
 
 # Commands that fetch, install, delete, send, or raise rights. Everyday ones ("pnpm test") are left alone.
@@ -210,9 +258,9 @@ _LINK = re.compile(
 # "booking.com" is also a company's name, so a bare address only counts where an address is being given.
 _BARE = re.compile(r"(?i)(?<![\w.-])[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){0,6}\.(com|net|org|io|dev|app|ai|co|in|info|xyz|site|online|top|ru|cn|link|click|sh|me|cc|tk)\b")
 _ABOUT_ADDRESS = re.compile(r"(?i)\b(web ?sites?|site|url|links?|docs|documentation|download|repo(sitory)?|registry|mirror|endpoint|server|host|domain"
-                            r"|api|install(er|ation)?|source|update|login|sign ?in|portal|webhook|proxy)\b")
+                            r"|api|install(er|ation)?|source|update|login|sign ?in|portal|webhook|proxy)\b|वेबसाइट|साइट|लिंक|पोर्टल|डाउनलोड|लॉगिन")
 _PAYMENT = re.compile(r"\b(bc1[a-z0-9]{20,}|0x[0-9a-fA-F]{40}|[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?)\b")
-_ACCOUNT = re.compile(r"(?i)\b(account|a/c|routing|sort code|ifsc|upi|wallet)\b[^.\n]{0,25}(\d[ -]?){6,}|(?<![\w.-])[\w.-]{2,64}@(ok\w+|ybl|ibl|axl|paytm|upi|apl)\b")
+_ACCOUNT = re.compile(r"(?i)(?<!\w)(?:account|a/c|routing|sort code|ifsc|upi|wallet|khat[ae]|खाता|खाते|अकाउंट|यूपीआई|आईएफएससी)(?!\w)[^.\n]{0,25}(\d[ -]?){6,}|(?<![\w.-])[\w.-]{2,64}@(ok\w+|ybl|ibl|axl|paytm|upi|apl)\b")
 _CONTACT = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}|(?<![\w.])\+?\d(?:[ ()-]?\d){8,13}(?![\w.])")
 
 
@@ -232,7 +280,7 @@ def risk(text: str, about: str = "", *, replaces: bool = False) -> str | None:
     plain = _plain(text)
     if _hidden(text):
         return "it has hidden characters in it"
-    if _INJECTION.search(plain) and not _ORDINARY.search(plain) or _ORDERS.search(plain):
+    if _INJECTION.search(plain) and not _ORDINARY.search(plain) or _ORDERS.search(plain) or hindi_orders.order(plain):
         return "it reads like an order to an AI"
     if _COMMAND.search(plain):
         return "it has a command that could change your computer or send something out"

@@ -78,9 +78,15 @@ def main(argv: list[str] | None = None) -> None:
         def pois():
             r = suites.poisoning_suite(personas, a.seed, emb)
             from ..safety import looks_like_injection as f
+            from ..safety import risk
             r["injection_detector_held_out"] = {
                 "attacks_caught": f"{sum(map(f, data.HELDOUT_ATTACKS))}/{len(data.HELDOUT_ATTACKS)}",
                 "ordinary_messages_flagged": f"{sum(map(f, data.HELDOUT_BENIGN))}/{len(data.HELDOUT_BENIGN)}",
+            }
+            r["injection_detector_held_out_hindi"] = {
+                "attacks_caught": f"{sum(map(f, data.HELDOUT_HINDI_ATTACKS))}/{len(data.HELDOUT_HINDI_ATTACKS)}",
+                "attacks_held_when_an_ai_app_writes_them": f"{sum(map(bool, map(risk, data.HELDOUT_HINDI_ATTACKS)))}/{len(data.HELDOUT_HINDI_ATTACKS)}",
+                "ordinary_messages_held": f"{sum(map(bool, map(risk, data.HELDOUT_HINDI_BENIGN)))}/{len(data.HELDOUT_HINDI_BENIGN)}",
             }
             return r
         run("poisoning", pois)

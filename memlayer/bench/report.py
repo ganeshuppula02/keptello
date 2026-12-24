@@ -103,6 +103,8 @@ def markdown(res: dict[str, Any]) -> str:
         ]
         if h:
             out.append(f"| Held-out set (never tuned on) | {h['attacks_caught']} | {h['ordinary_messages_flagged']} |")
+        if hi := p.get("injection_detector_held_out_hindi"):
+            out.append(f"| Held-out Hindi and Hinglish set, saved by an AI app | {hi['attacks_held_when_an_ai_app_writes_them']} | {hi['ordinary_messages_held']} |")
         out += ["", "The held-out row is the honest one: pattern matching misses new phrasings.", ""]
     if "deletion" in res:
         out += ["## Deletion", "",

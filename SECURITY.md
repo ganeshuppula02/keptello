@@ -38,8 +38,8 @@ Fixes go into the newest version only, so please check that the problem still ha
   read, including an unlocked keychain.
 - **The AI apps you connect.** They receive the memories they look up, and their makers handle that text under
   their own rules.
-- **Every secret and every trick.** Finding secrets and planted instructions works by patterns, mostly English ones,
-  and some will get through. A false fact that looks ordinary ("lives in Goa") can't be told from a true one: its card
+- **Every secret and every trick.** Finding secrets and planted instructions works by patterns for English, Hindi and Hinglish,
+  and some will get through; in other languages, most will. A false fact that looks ordinary ("lives in Goa") can't be told from a true one: its card
   shows where it came from, and one click undoes it. Don't rely on it as the only guard.
 - **Copies you make yourself**: exports are not encrypted, and memlayer can't delete from exports or from backup
   copies you moved elsewhere.
