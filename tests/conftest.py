@@ -9,6 +9,9 @@ os.environ["KEPTELLO_CONFIG"] = os.path.join(os.path.dirname(__file__), "no-such
 os.environ["KEPTELLO_MODEL_DOWNLOAD"] = "0"
 os.environ["KEPTELLO_MODEL_DIR"] = os.path.join(os.path.dirname(__file__), "no-such-models")
 
+# Nor save keys in the real keychain. On a Mac that can also open a window that waits for a password.
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"
+
 
 @pytest.fixture(autouse=True)
 def _restore_keptello_env():

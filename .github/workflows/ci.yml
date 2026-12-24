@@ -91,10 +91,16 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
+      - name: Install with the one command, connect pretend apps, and check
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$HOME/.cursor" "$HOME/.codex"
+          ./install.sh --yes --no-browser --search none --extractor none --sync-dir ""
+          "$(uv tool dir --bin)/keptello" doctor
       - name: Install
         run: uv pip install -e ".[sync,encrypt,extract,dev]"
       - name: Test
-        run: .venv/bin/python -m pytest -q
+        run: .venv/bin/python -m pytest -q -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
 
   install-windows:
     if: ${{ !github.event.repository.private || inputs.windows }}
