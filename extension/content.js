@@ -249,6 +249,7 @@ function start(A) {
   let results = { facts: [], evidence: [] };
   let suggestOn = true;
 
+  let lift = 0; // how far to move the button up, so it doesn't cover one of the site's
   function place() {
     const c = composer();
     if (!c) {
@@ -260,7 +261,7 @@ function start(A) {
     chip.style.display = "flex";
     const cw = chip.offsetWidth || 96;
     chip.style.left = `${Math.max(8, Math.min(box.right - cw, innerWidth - cw - 8))}px`;
-    chip.style.top = `${Math.max(8, box.top - 38)}px`;
+    chip.style.top = `${Math.max(8, box.top - 38 - lift)}px`;
     if (panel.classList.contains("open")) {
       const pw = panel.offsetWidth || 380;
       panel.style.left = `${Math.max(12, Math.min(box.right - pw, innerWidth - pw - 12))}px`;
@@ -395,7 +396,9 @@ function start(A) {
 
   // ---------------------------------------------------------------- inserting into the message box
 
-  function insertIntoComposer(text) {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  async function insertIntoComposer(text) {
     const c = composer();
     if (!c) return false;
     c.focus();
@@ -404,30 +407,36 @@ function start(A) {
       c.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
     }
+    await wait(250); // an editor ignores a cursor moved to the start just after it gets focus
     const sel = getSelection();
     const range = document.createRange();
     range.selectNodeContents(c);
     range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);
+    await wait(50); // and notices a moved cursor a moment later
     const before = c.innerText;
     // Rich editors (ProseMirror, Quill) handle a paste of plain text best; plain fields take insertText.
     const dt = new DataTransfer();
     dt.setData("text/plain", text);
-    c.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    const taken = !c.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    // A site that took the paste may add the text a moment later. Inserting it as well would add it twice.
+    for (let i = 0; taken && c.innerText === before && i < 40; i++) await wait(50);
     if (c.innerText === before) document.execCommand("insertText", false, text);
     return c.innerText !== before;
   }
 
-  insertBtn.addEventListener("click", () => {
+  insertBtn.addEventListener("click", async () => {
     const items = chosen();
     if (!items.length) return;
+    insertBtn.disabled = true; // a second click must not add it again
     const block = `${BLOCK_START}\n${items.map((i) => i.block).join("\n")}\n${BLOCK_END}\n\n`;
     if (insertIntoComposer(block)) {
       // You chose these, so they were useful: they'll rank higher next time. Ones you skipped aren't penalised.
       ask("feedback", { site: A.site, recall_id: results.recall_id || null,
                         items: items.map((i) => ({ id: i.id, verdict: "helpful" })) });
       closePanel();
+      syncInsert();
     }
     else render({ error: "Couldn't insert into this page's message box. Copy the text instead." });
   });
@@ -462,6 +471,7 @@ function start(A) {
           return;
         }
         const r = await ask("recall", { site: A.site, query: d.slice(0, 500) });
+        if (!clean(readText(composer()))) return; // sent while we were looking
         const n = r.ok ? (r.result.facts || []).length + (r.result.evidence || []).length : 0;
         $(".count").textContent = n ? String(n) : "";
         chip.classList.toggle("has", n > 0);
@@ -470,6 +480,24 @@ function start(A) {
     true,
   );
 
-  place();
-  setInterval(place, 1000); // sites re-render the message box; keep the button next to it
+  // Sites re-render the message box: keep the button next to it, off the site's own buttons, and drop an old count.
+  function tidy() {
+    lift = 0;
+    place();
+    const r = chip.getBoundingClientRect();
+    const under = [r.left + 6, (r.left + r.right) / 2, r.right - 6]
+      .flatMap((x) => document.elementsFromPoint(x, (r.top + r.bottom) / 2))
+      .map((el) => el.closest("button, [role=button]"))
+      .find((el) => el && el.getBoundingClientRect().height < 80);
+    if (under) {
+      lift = Math.max(0, r.bottom - under.getBoundingClientRect().top + 6);
+      place();
+    }
+    if (lastDraft && !clean(readText(composer()))) {
+      lastDraft = "";
+      chip.classList.remove("has");
+    }
+  }
+  tidy();
+  setInterval(tidy, 1000);
 }

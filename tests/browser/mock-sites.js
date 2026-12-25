@@ -22,17 +22,21 @@ function send(){
   }, 0);
 }
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && box().contains(e.target)) { e.preventDefault(); send(); } });
-document.querySelector('form button').addEventListener('click', send);
+document.querySelector('form button:not(.idea)').addEventListener('click', send);
+if (document.querySelector('.late-paste')) box().addEventListener('paste', e => {   // the real Claude box adds a paste a moment later
+  e.preventDefault(); const t = e.clipboardData.getData('text/plain');
+  setTimeout(() => document.execCommand('insertText', false, t), 150);
+});
 </script></body></html>`;
 
 module.exports = {
   'https://chatgpt.com/': common(
-    `<div id="prompt-textarea" class="ProseMirror" contenteditable="true"></div>`,
+    `<button type="button" class="idea" style="position:absolute;right:0;top:-44px;height:36px;width:220px">An idea from the site</button><div id="prompt-textarea" class="ProseMirror" contenteditable="true"></div>`,
     `<button type="button" data-testid="send-button">Send</button>`,
     (t, live) => `<div data-message-author-role="assistant"><div class="reply-text">${t}</div></div>${live ? '<button data-testid="stop-button" class="stop">Stop</button>' : ''}`,
     `document.querySelectorAll('.stop').forEach(b => b.remove());`),
   'https://claude.ai/chat/abc123': common(
-    `<div class="ProseMirror" contenteditable="true"></div>`,
+    `<div class="ProseMirror late-paste" contenteditable="true"></div>`,
     `<button type="button" aria-label="Send message">Send</button>`,
     (t, live) => `<div data-is-streaming="${live}"><div class="font-claude-response"><div class="reply-text">${t}</div></div></div>`,
     `wrap.querySelector('[data-is-streaming]').dataset.isStreaming = 'false';`),

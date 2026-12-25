@@ -7,7 +7,7 @@
       "name": "keptello",
       "source": "./plugin",
       "description": "Long-term memory shared by Claude Code and your other AI apps, stored on your computer.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "category": "productivity",
       "tags": ["memory", "mcp", "privacy"]
     }

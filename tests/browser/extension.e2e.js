@@ -98,6 +98,10 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     await page.goto('https://chatgpt.com/');
     const box = page.locator('#prompt-textarea');
     await box.click();
+    await waitFor(async () => {
+      const [a, b] = [await page.locator('keptello-ui .chip').boundingBox(), await page.locator('.idea').boundingBox()];
+      return a && a.y + a.height <= b.y;
+    }, "the Memory button is off the site's own button");
     await page.keyboard.type('For project acme we deploy with fly.io and always use pnpm.');
     await page.keyboard.press('Enter');
     await waitFor(() => episodes('chatgpt-web', 'user').length === 1, 'user message saved');
@@ -125,14 +129,18 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     }
     await item.locator('input').check();
     await page.locator('keptello-ui .insert').click();
+    await waitFor(async () => /memory context/.test(await box.innerText()), 'memory inserted');
+    await sleep(500);
     const text = await box.innerText();
     assert.match(text, /^\[memory context, from keptello\]/);
+    assert.equal(text.split('[memory context, from').length, 2, 'inserted once');
     assert.match(text, /fly\.io/);
     assert.match(text, /How do we deploy acme again\?$/);
     await waitFor(() => rows("SELECT count(*) FROM feedback WHERE verdict='helpful' AND app='claude-web'")[0]?.[0] === 1,
                   'inserted memory recorded as helpful');
     await page.locator('button[aria-label="Send message"]').click();
     await waitFor(() => episodes('claude-web', 'user').length === 1, 'claude message saved');
+    await waitFor(async () => !(await chip.getAttribute('class')).includes('has'), 'the count goes away once sent');
     assert.deepEqual(episodes('claude-web', 'user'), ['How do we deploy acme again?'], 'inserted memory block is not saved again');
     await waitFor(() => episodes('claude-web', 'assistant').length === 1, 'claude reply saved', 10000);
     assert.ok(!episodes('claude-web', 'assistant')[0].includes('memory context'), 'a reply quoting the block is stored without it');
