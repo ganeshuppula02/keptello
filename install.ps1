@@ -23,6 +23,20 @@ function Install-Keptello {
         }
     }
 
+    # Windows can't replace a program that is running. Your browser and AI apps keep Keptello running in the
+    # background, so stop those copies, and only those: programs in Keptello's own folder.
+    function Stop-Keptello {
+        if ($env:OS -ne 'Windows_NT') { return }
+        $own = (Join-Path "$(& $uv tool dir)" 'keptello') + '\'
+        $commands = Join-Path "$(& $uv tool dir --bin)" 'keptello*.exe'
+        $running = @(Get-Process | Where-Object {
+            $_.Path -and ($_.Path.StartsWith($own, [StringComparison]::OrdinalIgnoreCase) -or $_.Path -like $commands) })
+        if ($running) {
+            $running | Stop-Process -Force -ErrorAction SilentlyContinue
+            $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+        }
+    }
+
     $uv = Find-Uv
     if (-not $uv) {
         Write-Host 'Installing uv, which Keptello is installed with (from https://astral.sh/uv)...'
@@ -54,17 +68,25 @@ function Install-Keptello {
                 $src = 'file:///' + (($parts | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/').Replace('%3A', ':')
             }
             Write-Host 'Installing Keptello (a few minutes the first time)...'
-            $log = & $uv tool install --python $python --force --reinstall-package keptello "keptello[$extras] @ $src" 2>&1 | ForEach-Object { "$_" }
-            if ($LASTEXITCODE -eq 0) { $done = $true; break }
+            foreach ($try in 1..4) {
+                Stop-Keptello
+                $log = & $uv tool install --python $python --force --reinstall-package keptello "keptello[$extras] @ $src" 2>&1 | ForEach-Object { "$_" }
+                $done = $LASTEXITCODE -eq 0
+                # "Access is denied" or "in use": an app started it again in the meantime.
+                $busy = -not $done -and "$log" -match 'os error (5|32)\b'
+                if (-not $busy) { break }
+                Start-Sleep -Seconds 1
+            }
+            if ($done -or $busy) { break }
         }
-        if ($done) { break }
+        if ($done -or $busy) { break }
     }
     Remove-Item Env:GIT_TERMINAL_PROMPT
     if (-not $done) {
         Write-Host 'Keptello could not be installed. The last lines of the problem:'
         $log | Select-Object -Last 12 | ForEach-Object { Write-Host $_ }
-        Write-Host "If it says 404 or 'could not read Username', the project isn't open to you yet."
-        Write-Host "If it says access is denied, close your AI apps first: they are using Keptello."
+        if ($busy) { Write-Host 'Keptello is in use. Restart your computer, then run this again before you open your browser or AI apps. Your memory is safe.' }
+        else { Write-Host "If it says 404 or 'could not read Username', the project isn't open to you yet." }
         $global:LASTEXITCODE = 1; return
     }
     if ($extras -ne 'all') { Write-Host "Note: search by meaning and encryption aren't available for this computer, so they were left out." }

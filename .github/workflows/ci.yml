@@ -118,3 +118,21 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           & "$(uv tool dir --bin)/keptello.exe" doctor
           exit $LASTEXITCODE
+      - name: Update while a browser and an AI app are using it
+        shell: powershell
+        run: |
+          function Start-Open($file, $arguments) {
+            $i = New-Object Diagnostics.ProcessStartInfo $file, $arguments
+            $i.UseShellExecute = $false; $i.RedirectStandardInput = $true; $i.RedirectStandardOutput = $true
+            [Diagnostics.Process]::Start($i)
+          }
+          $app = Start-Open "$(uv tool dir --bin)\keptello.exe" ''
+          $browser = Start-Open "$(uv tool dir)\keptello\Scripts\python.exe" '-m keptello.native_host'
+          Start-Sleep 6
+          if ($app.HasExited -or $browser.HasExited) { Write-Host 'The programs to update around are not running'; exit 1 }
+          $env:KEPTELLO_SETUP_ARGS = '--yes --no-browser --search none --extractor none'
+          ./install.ps1
+          if ($LASTEXITCODE) { exit 1 }
+          if (-not ($app.HasExited -and $browser.HasExited)) { Write-Host 'Still running'; exit 1 }
+          & "$(uv tool dir --bin)/keptello.exe" doctor
+          exit $LASTEXITCODE
