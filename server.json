@@ -4,12 +4,12 @@
   "title": "Keptello",
   "description": "Your own long-term memory for every AI app: local, encrypted, synced, with sources for every memory.",
   "repository": { "url": "https://github.com/ganeshuppula02/keptello", "source": "github" },
-  "version": "0.3.1",
+  "version": "0.3.2",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "keptello",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         { "name": "KEPTELLO_APP", "description": "Name of the app using Keptello, shown with each memory's source", "isRequired": false },

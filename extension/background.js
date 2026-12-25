@@ -171,7 +171,7 @@ async function updateBadge() {
   const { queue: q = [] } = await chrome.storage.local.get("queue");
   const text = !(await agreed()) ? "!" : s.paused ? "off" : q.length ? String(Math.min(q.length, 999)) : "";
   await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color: s.paused ? "#6b7280" : "#c2410c" });
+  await chrome.action.setBadgeBackgroundColor({ color: s.paused ? "#6b7280" : "#6d02df" });
 }
 
 // --- requests from chat pages and the popup

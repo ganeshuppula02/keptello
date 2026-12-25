@@ -1,4 +1,4 @@
-# Keptello
+# <img src="https://raw.githubusercontent.com/ganeshuppula02/keptello/main/docs/images/logo.svg" alt="" width="36"> Keptello
 
 <!-- mcp-name: io.github.ganeshuppula02/keptello -->
 

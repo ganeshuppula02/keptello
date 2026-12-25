@@ -1,7 +1,7 @@
 {
   "name": "keptello",
   "displayName": "Keptello",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Your own long-term memory, shared by Claude Code, Claude, ChatGPT, Gemini, Cursor and more. Stored on your computer, encrypted if you like, with every memory traceable to where it came from.",
   "author": { "name": "Keptello contributors" },
   "homepage": "https://github.com/ganeshuppula02/keptello",

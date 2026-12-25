@@ -183,15 +183,14 @@ function start(A) {
   root.innerHTML = `<style>
     :host { all: initial; }
     * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .chip { position: fixed; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 9px;
+    .chip { position: fixed; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 7px;
       border-radius: 15px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px;
       font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
     .chip:hover { border-color: var(--accent); }
     .chip:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
-    .dot::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--bg); }
-    .chip.off .dot { background: var(--mute); }
-    .count { min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px;
+    .logo { width: 18px; height: 18px; }
+    .chip.off .logo { filter: grayscale(1); opacity: .6; }
+    .count { min-width: 18px; height: 18px; border-radius: 9px; background: var(--fill); color: #fff; font-size: 11px;
       display: none; place-items: center; padding: 0 5px; }
     .chip.has .count { display: grid; }
     .panel { position: fixed; width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 560px); display: none;
@@ -216,17 +215,17 @@ function start(A) {
     .empty { color: var(--mute); padding: 18px 8px; text-align: center; line-height: 1.5; }
     .err { color: var(--err); }
     footer { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .primary { height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: var(--accent); color: #fff;
+    .primary { height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: var(--fill); color: #fff;
       font-weight: 650; font-size: 14px; cursor: pointer; }
     .primary:disabled { opacity: .45; cursor: default; }
     .toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); margin-left: auto; cursor: pointer; }
     .toggle input { accent-color: var(--accent); }
-    @media (prefers-color-scheme: light) { :host { --bg:#ffffff; --ink:#1f2328; --mute:#6b7280; --line:#e5e7eb; --soft:#f4f5f7; --accent:#c2410c; --err:#b91c1c; } }
-    @media (prefers-color-scheme: dark) { :host { --bg:#1f2023; --ink:#ececec; --mute:#9ca3af; --line:#3a3b40; --soft:#2a2b2f; --accent:#f97316; --err:#f87171; } }
+    @media (prefers-color-scheme: light) { :host { --bg:#ffffff; --ink:#1f2328; --mute:#6b7280; --line:#e5e7eb; --soft:#f4f5f7; --accent:#6d28d9; --fill:#6d02df; --err:#b91c1c; } }
+    @media (prefers-color-scheme: dark) { :host { --bg:#1f2023; --ink:#ececec; --mute:#9ca3af; --line:#3a3b40; --soft:#2a2b2f; --accent:#b79cff; --fill:#7c3aed; --err:#f87171; } }
     @media (prefers-reduced-motion: no-preference) { .panel.open { animation: pop .14s ease-out; } @keyframes pop { from { opacity:0; transform: translateY(6px);} } }
   </style>
   <button class="chip" type="button" aria-haspopup="dialog" aria-expanded="false" title="Keptello: your memories">
-    <span class="dot"></span><span>Memory</span><span class="count"></span>
+    <svg class="logo" aria-hidden="true" viewBox="415 148.5 705 705"><rect x="415" y="148.5" width="705" height="705" rx="157" fill="#6d02df"/><path fill="#fff" d="M574 326q0-25 25-25h75q25 0 25 25v81L574 523ZM574 566 843 310q10-9 23-9h134L818 485l182 194H866q-13 0-23-10L737 560q-11-9-22 0l-8 8q-6 6-6 16v157l-59-57-64 57h-4Z"/></svg><span>Memory</span><span class="count"></span>
   </button>
   <div class="panel" role="dialog" aria-label="Keptello memories">
     <header><b>Memories</b><button class="close" type="button" aria-label="Close">×</button></header>

@@ -38,11 +38,11 @@ before you spend much on the name.
    then tag and push:
 
    ```bash
-   git tag v0.3.1
+   git tag v0.3.2
    ```
 
    ```bash
-   git push origin v0.3.1
+   git push origin v0.3.2
    ```
 
    The Release workflow checks the tag matches the version, builds, publishes to PyPI, and creates a GitHub

@@ -45,12 +45,12 @@ const CHAT = `<!doctype html><meta charset=utf-8><title>Lisbon</title><style>${c
 <form onsubmit="return false"><div class=ProseMirror contenteditable=true></div><button type=button aria-label="Send message">Send</button></form>`;
 
 const uri = (f) => 'data:image/png;base64,' + fs.readFileSync(f).toString('base64');
-const icon = uri(path.join(ROOT, 'extension/icons/128.png'));
-const frame = (title, img, w, h) => `<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body{margin:0;width:1280px;height:800px;background:#c2410c;overflow:hidden;font-family:Inter,sans-serif;color:#fff}
+const mark = fs.readFileSync(path.join(ROOT, 'docs/images/logo.svg'), 'utf8').replace(/<rect[^>]*>/, '').replace(/viewBox="[^"]*"/, 'viewBox="574 301 426 440"');
+const frame = (title, img, w, h) => `<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body{margin:0;width:1280px;height:800px;background:linear-gradient(140deg,#7a1ff0,#3a0a9c);overflow:hidden;font-family:Inter,sans-serif;color:#fff}
 h1{font-size:42px;line-height:1.1;letter-spacing:-.02em;margin:0;padding:44px 64px 34px}img{display:block;margin:0 auto;width:${w}px;height:${h}px;object-fit:cover;object-position:top;border-radius:14px;box-shadow:0 18px 50px #0005}</style><h1>${title}</h1><img src="${img}">`;
-const tile = (w, h, k) => `<!doctype html><meta charset=utf-8><style>body{margin:0;width:${w}px;height:${h}px;background:#c2410c;display:flex;align-items:center;gap:${30 * k}px;padding:0 ${36 * k}px;box-sizing:border-box;font-family:Inter,sans-serif;color:#fff;overflow:hidden;position:relative}
-.r{position:absolute;right:${-120 * k}px;bottom:${-150 * k}px;width:${360 * k}px;height:${360 * k}px;border-radius:50%;border:${46 * k}px solid #ea580c}.r::after{content:"";position:absolute;inset:${62 * k}px;border-radius:50%;background:#ea580c}
-div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-height:1}p{margin:${12 * k}px 0 0;font-size:${21 * k}px;line-height:1.3;font-weight:500}</style><div class=r></div><div class=t><b>Keptello</b><p>One memory for all your AIs,<br>kept on your computer</p></div>`;
+const tile = (w, h, k) => `<!doctype html><meta charset=utf-8><style>body{margin:0;width:${w}px;height:${h}px;background:linear-gradient(140deg,#7a1ff0,#3a0a9c);display:flex;align-items:center;gap:${30 * k}px;padding:0 ${36 * k}px;box-sizing:border-box;font-family:Inter,sans-serif;color:#fff;overflow:hidden;position:relative}
+.r{position:absolute;right:${-70 * k}px;bottom:${-70 * k}px;width:${330 * k}px;height:${330 * k}px;opacity:.13}.r svg{width:100%;height:100%}
+div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-height:1}p{margin:${12 * k}px 0 0;font-size:${21 * k}px;line-height:1.3;font-weight:500}</style><div class=r>${mark}</div><div class=t><b>Keptello</b><p>One memory for all your AIs,<br>kept on your computer</p></div>`;
 
 (async () => {
   execFileSync(PY, ['-c', SEED], { env, cwd: ROOT });
