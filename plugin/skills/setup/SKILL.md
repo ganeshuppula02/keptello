@@ -22,7 +22,7 @@ Install Keptello on this computer, only with the user's agreement.
    ```
    Windows, from Git Bash:
    ```bash
-   KEPTELLO_SETUP_ARGS="--yes" powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1 | iex"
+   KEPTELLO_SETUP_ARGS="--yes" powershell -ExecutionPolicy Bypass -c "(irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1) -join [char]10 | iex"
    ```
 3. Say in a few lines what was connected and any step it lists under "Next". If it failed, show the reason; don't
    try to install Keptello another way (it isn't on PyPI, so a package with that name there wouldn't be ours).

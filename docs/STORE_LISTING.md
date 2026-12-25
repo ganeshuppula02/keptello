@@ -83,7 +83,7 @@ No account with us is needed. The extension works with a free, open-source progr
 2. Install the program (no admin rights). macOS/Linux, in Terminal:
    curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh -s -- --yes
    Windows, in PowerShell:
-   $env:KEPTELLO_SETUP_ARGS='--yes'; irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1 | iex
+   $env:KEPTELLO_SETUP_ARGS='--yes'; (irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1) -join [char]10 | iex
 3. The page from step 1 changes to "connected" within a few seconds.
 4. Sign in to ChatGPT, Claude or Gemini and send: My favourite tea is ginger tea
 5. In a new chat, type: which tea do I like best?  The Memory button above the message box shows a number. Click it, tick a memory, and click "Insert into message".

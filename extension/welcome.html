@@ -64,7 +64,7 @@
       <pre><code id="cmd-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh</code></pre>
       <button type="button" class="ghost" data-copy="cmd-sh">Copy</button>
       <h3>Windows: paste this in PowerShell</h3>
-      <pre><code id="cmd-ps">powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1 | iex"</code></pre>
+      <pre><code id="cmd-ps">powershell -ExecutionPolicy Bypass -c "(irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1) -join [char]10 | iex"</code></pre>
       <button type="button" class="ghost" data-copy="cmd-ps">Copy</button>
       <p>Say yes when it asks about the browser extension. This page notices when Keptello is ready.
         <a href="https://github.com/ganeshuppula02/keptello#install" target="_blank" rel="noopener">Read about the installer first</a></p>

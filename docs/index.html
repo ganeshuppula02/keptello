@@ -151,7 +151,7 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
 {
   const $ = (id) => document.getElementById(id), base = "https://raw.githubusercontent.com/ganeshuppula02/keptello/main/";
   const cmds = { "t-sh": [`curl -LsSf ${base}install.sh | sh`, "Terminal"],
-                 "t-ps": [`powershell -ExecutionPolicy Bypass -c "irm ${base}install.ps1 | iex"`, "PowerShell"] };
+                 "t-ps": [`powershell -ExecutionPolicy Bypass -c "(irm ${base}install.ps1) -join [char]10 | iex"`, "PowerShell"] };
   const tabs = Object.keys(cmds).map($);
   const pick = (t) => {
     for (const x of tabs) { x.setAttribute("aria-selected", x === t); x.tabIndex = x === t ? 0 : -1; }

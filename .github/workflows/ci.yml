@@ -131,7 +131,7 @@ jobs:
           Start-Sleep 6
           if ($app.HasExited -or $browser.HasExited) { Write-Host 'The programs to update around are not running'; exit 1 }
           $env:KEPTELLO_SETUP_ARGS = '--yes --no-browser --search none --extractor none'
-          ./install.ps1
+          (Get-Content ./install.ps1) -join [char]10 | iex  # as from the web; some computers hand it over line by line
           if ($LASTEXITCODE) { exit 1 }
           if (-not ($app.HasExited -and $browser.HasExited)) { Write-Host 'Still running'; exit 1 }
           & "$(uv tool dir --bin)/keptello.exe" doctor

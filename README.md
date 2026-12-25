@@ -29,7 +29,7 @@ curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/instal
 Windows, in PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "(irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1) -join [char]10 | iex"
 ```
 
 It finds your AI apps and browsers, asks before connecting each, and keeps a backup of every settings file it changes. It

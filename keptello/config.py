@@ -19,7 +19,7 @@ from pathlib import Path
 REPO = "https://github.com/ganeshuppula02/keptello"
 _RAW = "https://raw.githubusercontent.com/ganeshuppula02/keptello/main"
 # The one command that installs Keptello, updates it, or adds a part that is missing.
-INSTALL = (f'powershell -ExecutionPolicy Bypass -c "irm {_RAW}/install.ps1 | iex"' if os.name == "nt"
+INSTALL = (f'powershell -ExecutionPolicy Bypass -c "(irm {_RAW}/install.ps1) -join [char]10 | iex"' if os.name == "nt"
            else f"curl -LsSf {_RAW}/install.sh | sh")
 
 PATH_KEYS = {"db", "sync_dir", "sync_passphrase_file", "db_key_file", "backup_dir", "anthropic_key_file"}

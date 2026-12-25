@@ -1,6 +1,6 @@
 # Installs or updates Keptello on Windows, then runs its setup. In PowerShell:
 #
-#   powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1 | iex"
+#   powershell -ExecutionPolicy Bypass -c "(irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1) -join [char]10 | iex"
 #
 # Set $env:KEPTELLO_SETUP_ARGS first to pass options to keptello setup, for example "--yes".
 # It needs no administrator rights. It installs uv (a tool that installs Python programs, from astral.sh) if you
@@ -43,7 +43,7 @@ function Install-Keptello {
         try {
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             # In a process of its own, so that nothing it does can end this one.
-            powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://astral.sh/uv/install.ps1 | iex' | Out-Host
+            powershell -NoProfile -ExecutionPolicy Bypass -Command '(irm https://astral.sh/uv/install.ps1) -join [char]10 | iex' | Out-Host
         } catch { Write-Host "$_" }
         $uv = Find-Uv
         if (-not $uv) { Write-Host 'uv could not be installed. See https://docs.astral.sh/uv/ and then run this again.'; $global:LASTEXITCODE = 1; return }

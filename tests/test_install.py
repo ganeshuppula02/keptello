@@ -56,7 +56,7 @@ def ps(box, piped=False, **env):
     if not PWSH:
         pytest.skip("PowerShell isn't installed")
     f = ROOT / "install.ps1"
-    cmd = ["-c", f"Get-Content -Raw '{f}' | iex"] if piped else ["-File", str(f)]
+    cmd = ["-c", f"(Get-Content '{f}') -join [char]10 | iex"] if piped else ["-File", str(f)]
     return subprocess.run([PWSH, "-NoProfile", *cmd], capture_output=True, text=True, env={**box.env, **env}, timeout=60, cwd=box.home)
 
 
