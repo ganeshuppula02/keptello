@@ -9,7 +9,7 @@ h2 { font-size: 19px; margin: 30px 0 2px; }
 input[type=text], input[type=search] { flex: 1; min-width: 0; width: 100%; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft);
   color: var(--ink); padding: 0 14px; font: inherit; margin: 0; }
 button.primary, button.ghost { height: 44px; font: inherit; font-weight: 600; padding: 0 18px; }
-#said { min-height: 24px; margin: 6px 0 0; color: var(--accent); } #said.err { color: var(--err); }
+#said { margin: 10px 0; } #said:empty { margin: 0; } #said { color: var(--accent); } #said.err { color: var(--err); }
 .item { border-bottom: 1px solid var(--line); padding: 12px 0; display: grid; grid-template-columns: 1fr auto; gap: 0 14px; }
 .item .t { overflow-wrap: anywhere; white-space: pre-wrap; } .item .m { font-size: 13px; color: var(--mute); }
 .item .t.long { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -25,3 +25,12 @@ dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--b
 dialog::backdrop { background: #0008; }
 #more { margin-top: 14px; }
 @media (max-width: 520px) { .item { grid-template-columns: 1fr; } #add { flex-wrap: wrap; } .item .does { margin-left: -8px; } }
+#bring { border: 1px solid var(--line); border-radius: 14px; padding: 4px 18px; margin: 14px 0; }
+#bring[open] { padding-bottom: 12px; }
+summary { font-weight: 650; min-height: 44px; line-height: 44px; cursor: pointer; }
+#bring details summary { font-weight: 500; font-size: 15px; min-height: 36px; line-height: 36px; }
+#bring ol { margin: 0 0 10px; padding-left: 24px; font-size: 15px; } #bring li { margin: 4px 0; }
+#drop { border: 2px dashed var(--line); border-radius: 12px; padding: 6px 18px 10px; margin: 4px 0 12px; }
+#drop.over { border-color: var(--accent); background: var(--soft); }
+#found { border-top: 1px solid var(--line); margin-top: 14px; }
+progress { width: 100%; height: 10px; accent-color: var(--fill); }

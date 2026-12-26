@@ -93,7 +93,7 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
   </div>
   <section class="in setup" id="install">
     <div><h2>Start in your browser, or everywhere</h2>
-      <p id="about">The browser extension works by itself in ChatGPT, Claude and Gemini. Your memory stays in your browser, on your computer.</p>
+      <p id="about">The browser extension works by itself in ChatGPT, Claude and Gemini. Bring in your old chats, or start fresh. Your memory stays in your browser, on your computer.</p>
       <p>You can add the full program later, and your memory moves into it. Keptello is new, and few people have used it yet.</p></div>
     <div class="cmd">
       <div class="tabs" role="tablist" aria-label="Your computer">
@@ -162,7 +162,7 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
 <script>
 {
   const $ = (id) => document.getElementById(id), base = "https://raw.githubusercontent.com/ganeshuppula02/keptello/main/";
-  const full = (where) => `The full program adds Claude Code, Cursor and other apps, search by meaning, your old chats, encryption and sync. Paste this in ${where}. It asks before connecting each app and needs no administrator rights.`;
+  const full = (where) => `The full program adds Claude Code, Cursor and other apps, search by meaning, encryption and sync. Paste this in ${where}. It asks before connecting each app and needs no administrator rights.`;
   const cmds = { "t-ext": ["", $("about").textContent],
                  "t-ps": [`powershell -ExecutionPolicy Bypass -c "(irm ${base}install.ps1) -join [char]10 | iex"`, full("PowerShell")],
                  "t-sh": [`curl -LsSf ${base}install.sh | sh`, full("Terminal")] };

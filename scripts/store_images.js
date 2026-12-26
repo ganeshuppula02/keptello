@@ -92,6 +92,10 @@ async function alone(ext, raw) {
   await page.screenshot({ path: raw('inserted') });
   await page.goto(`chrome-extension://${ID}/memory.html`);
   await page.locator('#facts .item').first().waitFor();
+  await page.locator('#bring[open]').waitFor();
+  await page.screenshot({ path: raw('bring') });
+  await page.locator('#bring > summary').click();
+  await page.evaluate(() => document.activeElement.blur());
   await page.screenshot({ path: raw('memory') });
   await ctx.close();
 }
@@ -157,7 +161,8 @@ async function alone(ext, raw) {
   await draw(frame('Your AI remembers, whichever one you use', uri(raw('panel')), 1120, 640), 'store-1-panel.png');
   await draw(frame('Tick what fits. It goes into your message', uri(raw('inserted')), 1120, 640), 'store-2-insert.png');
   await draw(frame('Everything it knows, yours to correct or delete', uri(raw('memory')), 1120, 640), 'store-3-memory.png');
-  await draw(frame('Off until you agree', uri(raw('welcome')), 779, 640), 'store-4-agree.png');
+  await draw(frame('Bring in your old chats', uri(raw('bring')), 1120, 640), 'store-4-bring.png');
+  await draw(frame('Off until you agree', uri(raw('welcome')), 779, 640), 'store-5-agree.png');
   await draw(tile(440, 280, 1), 'store-promo-440x280.png', 440, 280);
   await draw(tile(1400, 560, 2.2), 'store-marquee-1400x560.png', 1400, 560);
   await art.close();

@@ -18,6 +18,7 @@ Tell one assistant that you're vegetarian, how your project is set up or when yo
 
 HOW IT WORKS
 • Saves the messages you send in ChatGPT, Claude and Gemini, and the replies if you want them.
+• Brings in your old chats: drop in the export file from ChatGPT, Claude or Gemini.
 • Finds related memories while you type.
 • Keeps history: when something changes, the new fact replaces the old one, and you can see both.
 • Shows why it believes a fact, and lets you correct or delete it.
@@ -28,7 +29,7 @@ YOURS, ON YOUR COMPUTER
 • Pause it, switch off a site, or tell it not to remember a chat.
 
 WANT IT IN MORE APPS?
-Nothing else is needed for ChatGPT, Claude and Gemini. The free, open-source Keptello program for macOS, Windows and Linux adds Claude Code, Cursor and other apps, search by meaning, your old chats, encryption and sync. If you install it later, your memory moves into it.
+Nothing else is needed for ChatGPT, Claude and Gemini. The free, open-source Keptello program for macOS, Windows and Linux adds Claude Code, Cursor and other apps, search by meaning, encryption and sync. If you install it later, your memory moves into it.
 
 GOOD TO KNOW
 Your memory is kept in this browser. Removing the extension deletes it, so download a backup now and then. Search is by words, and facts are found in plain English sentences.
@@ -38,7 +39,7 @@ Keptello is an independent project, not made or endorsed by OpenAI, Anthropic or
 Source code, guide and help: https://github.com/ganeshuppula02/keptello
 ```
 
-**Images**, all in [images](images): `store-1-panel.png` to `store-4-agree.png` (screenshots, 1280×800, in this order),
+**Images**, all in [images](images): `store-1-panel.png` to `store-5-agree.png` (screenshots, 1280×800, in this order),
 `store-promo-440x280.png` (small promo tile), `store-marquee-1400x560.png` (marquee, optional). Make them again with
 `node scripts/store_images.js`.
 

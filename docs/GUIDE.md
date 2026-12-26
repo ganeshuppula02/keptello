@@ -353,10 +353,13 @@ everything below about saving, suggesting and controls is the same. The differen
 | Works in | ChatGPT, Claude, Gemini | those, and Claude Code, Cursor and other MCP apps |
 | Search | by words | by words and meaning, with a ranking model |
 | Facts | plain English sentences about you, found by fixed rules | drawn out by an AI, in any language |
-| Old chats, encryption, sync, daily backups | no | yes |
+| Old chats from ChatGPT, Claude and Gemini | yes, from the export file | yes, and past Claude Code sessions |
+| Encryption, sync, daily backups | no | yes |
 | Backups | a file you download from the memory page | automatic |
 
-Click the Keptello icon and **Open your memory** to search, correct, delete, back up and restore. **Removing the extension deletes a memory
+Click the Keptello icon and **Open your memory** to search, correct, delete, back up and restore. To **bring in your old chats**, drop the
+export file there (how to get it is explained on the page and [above](#setup)). The browser reads the file itself, shows what it found, and saves
+nothing until you say so. Bringing in the same file again adds nothing, here or later in the program. **Removing the extension deletes a memory
 kept in the browser.** The backup file isn't encrypted. When you install the program and connect the browser, messages move into it oldest first, with
 their facts and your corrections; each leaves the browser only after the program has saved it. If you later remove the program, the popup
 offers to go on in the browser. The code is in [`extension/local.js`](../extension/local.js).

@@ -49,3 +49,4 @@ ask("getSettings").then((r) => {
   if (r.result.agreed) done();
 });
 $("open-memory").addEventListener("click", () => ask("openInbox"));
+$("bring").addEventListener("click", () => ask("openInbox", { bring: true }));

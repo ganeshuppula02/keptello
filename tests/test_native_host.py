@@ -150,6 +150,8 @@ def test_a_memory_kept_in_the_browser_moves_in_with_its_facts(tmp_path):
     assert move(2, "I moved to Goa", home("Goa"))["duplicate"]
     move(3, "You live in Delhi", home("Delhi"), role="assistant")  # a reply can't state facts about you
     move(4, "Odd ones", [{"predicate": 5}, "x", None, {"predicate": "p"}])
+    h.handle({"id": 1, "method": "remember", "params": {"site": "chatgpt-memory", "role": "assistant", "content": "User is vegetarian."}})
+    assert st.db.execute("SELECT source_app, origin, needs_extraction FROM episodes ORDER BY rowid DESC LIMIT 1").fetchone()[:] == ("chatgpt-memory", "assistant", 1)
     got = st.db.execute("SELECT subject, value, status FROM facts ORDER BY valid_from").fetchall()
     assert [tuple(r) for r in got] == [("user", "Pune", "superseded"), ("user", "Goa", "active")]
 

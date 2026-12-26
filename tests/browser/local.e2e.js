@@ -119,6 +119,7 @@ const SECRETS = [
     await waitFor(async () => (await kept()).facts[0].helpful === 1, 'counted as helpful');
     await page.locator('button[aria-label="Send message"]').click();
     await waitFor(async () => (await kept()).episodes.some((e) => e.content === 'Which tea do I like best?'), 'question kept without the block');
+    await waitFor(async () => (await kept()).episodes.some((e) => e.app === 'claude-web' && e.role === 'assistant'), 'and its reply', 12000);
   });
 
   await step('Finds facts about you, and leaves questions, passing remarks and code alone', async () => {
@@ -245,6 +246,81 @@ const SECRETS = [
     assert.deepEqual(is, was);
   });
 
+  const exportsDir = path.join(tmp, 'exports');
+  const bring = async (...names) => {
+    await mem.locator('#export').setInputFiles(names.map((n) => path.join(exportsDir, n)));
+    await mem.locator('#go').click();
+    await mem.locator('#said', { hasText: /^(Done|Everything)/ }).waitFor({ timeout: 90000 });
+    return mem.locator('#said').textContent();
+  };
+  await step('Old chats: shows what is in the files first, then brings them in', async () => {
+    python(`
+import json, sys, zipfile, pathlib
+sys.path.insert(0, "tests")
+import test_import as t
+d = pathlib.Path(sys.argv[1]); d.mkdir()
+t.chatgpt_zip(d)
+with zipfile.ZipFile(d / "claude.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("users.json", "[]"); z.writestr("conversations.json", "\\ufeff" + json.dumps(t.CLAUDE))
+with zipfile.ZipFile(d / "takeout.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("Takeout/Mi actividad/Gemini Apps/MiActividad.json", json.dumps(t.GEMINI))
+with zipfile.ZipFile(d / "html.zip", "w") as z:
+    z.writestr("Takeout/My Activity/Gemini Apps/MyActivity.html", "<html></html>")
+(d / "cut.zip").write_bytes((d / "chatgpt-export.zip").read_bytes()[:900])
+(d / "photo.json").write_text("not json")
+with zipfile.ZipFile(d / "many-files.zip", "w") as z:  # more files than an ordinary zip can count
+    for i in range(65600): z.writestr(f"p{i}.png", b"")
+    z.writestr("conversations.json", json.dumps(t.CLAUDE))
+big = [{"uuid": f"big{c}", "name": f"Chat {c}", "chat_messages": [
+    {"uuid": f"b{c}-{m}", "sender": ("human", "assistant")[m % 2], "text": f"Chat {c}, message {m}: notes about gardening, invoices and piano lessons. " * (1 + m % 2 * 8),
+     "created_at": f"2024-0{1 + c % 9}-1{m % 10}T0{m % 10}:00:00Z"} for m in range(20)]} for c in range(300)]
+(d / "big.json").write_text(json.dumps(big))
+print("0")`, exportsDir);
+    const before = (await kept()).episodes.length;
+    for (const [bad, words] of [['html.zip', /choose JSON/], ['cut.zip', /damaged/], ['photo.json', /isn't an export/]]) {
+      await mem.locator('#export').setInputFiles(path.join(exportsDir, bad));
+      await mem.locator('#said.err', { hasText: words }).waitFor();
+    }
+    await mem.locator('#export').setInputFiles(path.join(tmp, 'backup.json'));
+    await mem.locator('#said.err', { hasText: 'Restore a backup' }).waitFor();
+    if (!(await mem.locator('#bring').getAttribute('open') !== null)) await mem.locator('#bring > summary').click();
+    await mem.locator('#export').setInputFiles(['chatgpt-export.zip', 'claude.zip', 'takeout.zip'].map((n) => path.join(exportsDir, n)));
+    await mem.locator('#go').waitFor();
+    assert.match(await mem.locator('#found-text').textContent(), /^Found 13 messages in 2 chats from ChatGPT, Claude, and Gemini, .* You wrote 7 of them\. Nothing is saved yet\.$/);
+    if (SHOTS) await mem.screenshot({ path: path.join(SHOTS, 'bring.png') });
+    assert.equal((await kept()).episodes.length, before);
+    await mem.locator('#not-now').click();
+    assert.match(await bring('chatgpt-export.zip', 'claude.zip', 'takeout.zip'), /^Done\. 13 messages brought in and \d+ facts found/);
+    const all = await kept(), texts = all.episodes.map((e) => e.content).join('\n');
+    assert.equal(all.episodes.length, before + 13);
+    assert.ok(!/Rex|hunter22|sailing|weather/.test(texts), 'edited away, secret, switched off and not Gemini: all left out');
+    assert.ok(/I won't store passwords\./.test(texts) && /How about Biscuit\?/.test(texts), 'formatting turned into text');
+    assert.ok(all.facts.some((f) => f.value === 'User is vegetarian.' && f.app === 'chatgpt-memory'));
+    assert.equal(all.facts.find((f) => f.predicate === 'dog').value, 'Max');
+  });
+
+  await step('The same export again adds nothing, a deleted message stays deleted, and a chat saved live is not doubled', async () => {
+    assert.match(await bring('chatgpt-export.zip'), /^Everything in this file was already here/);
+    await sw.evaluate(() => Local.forget({ ids: ['ep_c-1:m1'], confirm: true }));
+    assert.match(await bring('claude.zip'), /^Everything/);
+    assert.ok(!(await kept()).episodes.some((e) => e.id === 'ep_c-1:m1'));
+    await sw.evaluate(async () => {
+      await Local.forget({ ids: ['ep_c-1:m2'], confirm: true });
+      await Local.handedOver('ep_c-1:m3');
+      await Local.remember({ site: 'claude', role: 'user', content: '**Thanks**', at: '2025-03-01T10:01:02.000Z', chat: 'c-1', message_id: 'live' });
+    });
+    const n = (await kept()).episodes.length;
+    assert.match(await bring('many-files.zip'), /^Everything/); // and a zip with 65,601 files is read
+    assert.equal((await kept()).episodes.length, n);
+  });
+
+  await step('A big export: 6,000 messages', async () => {
+    const t = Date.now();
+    assert.match(await bring('big.json'), /^Done\. 6,000 messages/);
+    console.log(`     brought in in ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    await sw.evaluate(async () => Local.forget({ ids: (await Local.exportAll()).episodes.filter((e) => e.id.startsWith('ep_big')).map((e) => e.id), confirm: true }));
+  });
+
   await step('Stays quick with 5,000 messages', async () => {
     const ms = await sw.evaluate(async () => {
       const topics = 'garden router invoice piano visa kitchen marathon compiler mortgage telescope'.split(' ');
@@ -269,9 +345,13 @@ const SECRETS = [
     assert.equal((await kept()).facts.length, 0);
     assert.equal(rows('SELECT count(*) FROM episodes')[0][0], before.episodes.length);
     const active = rows("SELECT predicate, value FROM facts WHERE status='active'").map((r) => r.join(' ')).sort();
-    assert.deepEqual(active, before.facts.filter((f) => !f.until).map((f) => `${f.predicate} ${f.value}`).sort());
+    assert.deepEqual(active, before.facts.filter((f) => !f.until && f.app !== 'chatgpt-memory').map((f) => `${f.predicate} ${f.value}`).sort());
     assert.ok(active.includes('is allergic to cashews') && active.includes('lives in Delhi'));
-    assert.equal(rows("SELECT value FROM facts WHERE status='superseded' AND predicate='lives in'").flat().join(), 'Agra');
+    assert.equal(rows("SELECT value FROM facts WHERE status='superseded' AND predicate='lives in' ORDER BY valid_from").flat().join(), 'Agra,Pune'); // Pune came with the old chats
+    // The program reads the same export: it knows every message it got from the browser. Two were deleted here, or saved live.
+    const again = python('import json,sys; from keptello import importers; from keptello.store import MemoryStore; s=MemoryStore(sys.argv[1], embedder=None); print(json.dumps([importers.import_parsed(s, importers.parse(p)) for p in sys.argv[2:]]))',
+      db, ...['chatgpt-export.zip', 'takeout.zip'].map((n) => path.join(exportsDir, n)));
+    assert.deepEqual(again.map((r) => [r.messages + r.replies + r.saved_memories + r.custom_instructions, r.already_imported]), [[0, 6], [0, 4]]);
     await waitFor(async () => (await popup.locator('#review').isVisible()), 'the popup shows the program');
     await page.goto('https://gemini.google.com/app');
     await send(page, '.ql-editor', 'Straight into the program now.');

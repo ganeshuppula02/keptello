@@ -29,11 +29,11 @@ The extension works by itself in ChatGPT, Claude and Gemini, with nothing else t
 3. Click **Load unpacked** and choose the `keptello-extension` folder.
 
 Your memory stays in that browser, on your computer. **Removing the extension deletes it**, so download a backup now and then from its
-memory page. It searches by words, not by meaning, and finds facts only in plain English sentences like "I live in Pune".
+memory page. You can bring in your old chats there too, from the export file of ChatGPT, Claude or Gemini. It searches by words, not by meaning, and finds facts only in plain English sentences like "I live in Pune".
 
 ### Everywhere
 
-The full program adds Claude Code, Cursor and other apps, search by meaning, your old chats, Hindi, encryption, daily backups and sync. If you
+The full program adds Claude Code, Cursor and other apps, search by meaning, Hindi, encryption, daily backups and sync. If you
 started with the extension, your memory moves into it by itself.
 
 macOS and Linux:

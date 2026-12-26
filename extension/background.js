@@ -254,9 +254,9 @@ const handlers = {
       return { connected: false, gone: NOT_THERE.test(error), error, queued: q.length, dropped };
     }
   },
-  async openInbox() {
+  async openInbox(msg) {
     if (!(await usesProgram())) {
-      await chrome.tabs.create({ url: chrome.runtime.getURL("memory.html") });
+      await chrome.tabs.create({ url: chrome.runtime.getURL("memory.html") + (msg.bring ? "#bring" : "") });
       return { opened: true };
     }
     const r = await call("inbox", {}, 30000);
@@ -282,9 +282,10 @@ const handlers = {
   // For the memory page. It shows what this browser keeps; the program has its own inbox.
   async memory(msg) {
     const program = await usesProgram();
-    const can = ["listFacts", "listMessages", "recall", "correct", "add", "forget", "exportAll", "importAll", "clear", "status"];
+    const can = ["listFacts", "listMessages", "recall", "correct", "add", "forget", "exportAll", "importAll", "clear", "status", "saveMany", "savedLive"];
     if (!can.includes(msg.what)) throw new Error("unknown request");
-    if (msg.what === "add" && !(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    if (["add", "saveMany"].includes(msg.what) && !(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    if (msg.what === "saveMany" && program) throw new Error("Your memory is in the Keptello program now. Open it there and use “Start here” to bring in chats.");
     const result = await Local[msg.what](msg.with || {});
     if (program && msg.what === "importAll") moveIn(); // an old backup goes where the rest is
     return { program, result };

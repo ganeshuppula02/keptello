@@ -276,7 +276,7 @@ function start(A) {
   addEventListener("scroll", place, true);
 
   const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
-  const appName = (a) => ({ "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini" })[a] || a || "";
+  const appName = (a) => ({ "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "keptello-web": "Added by you", "chatgpt-memory": "ChatGPT's saved memory" })[a] || a || "";
 
   function render(state) {
     list.replaceChildren();

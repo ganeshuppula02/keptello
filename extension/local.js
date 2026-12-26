@@ -239,8 +239,10 @@ const Local = (() => {
   let opening = null;
   function open() {
     opening ??= new Promise((resolve, reject) => {
-      const r = indexedDB.open("keptello", 1);
-      r.onupgradeneeded = () => {
+      const r = indexedDB.open("keptello", 2);
+      r.onupgradeneeded = (ev) => {
+        if (ev.oldVersion < 2) r.result.createObjectStore("gone", { keyPath: "id" }); // IDs of imported messages you deleted
+        if (ev.oldVersion >= 1) return;
         const e = r.result.createObjectStore("episodes", { keyPath: "id" });
         e.createIndex("at", "at");
         e.createIndex("terms", "terms", { multiEntry: true });
@@ -260,7 +262,7 @@ const Local = (() => {
   });
   // Everything in one transaction: it is all saved, or none of it is.
   async function tx(mode, work) {
-    const t = (await open()).transaction(["episodes", "facts"], mode);
+    const t = (await open()).transaction(["episodes", "facts", "gone"], mode);
     const done = new Promise((resolve, reject) => {
       t.oncomplete = resolve;
       t.onabort = t.onerror = () => reject(t.error || new Error("the browser couldn't save this"));
@@ -268,7 +270,7 @@ const Local = (() => {
     done.catch(() => {});
     let out;
     try {
-      out = await work(t.objectStore("episodes"), t.objectStore("facts"));
+      out = await work(t.objectStore("episodes"), t.objectStore("facts"), t.objectStore("gone"));
     } catch (e) {
       try { t.abort(); } catch { /* already over */ }
       throw e;
@@ -277,7 +279,7 @@ const Local = (() => {
     return out;
   }
 
-  const appOf = (site) => `${site || "browser"}-web`;
+  const appOf = (site) => (site === "chatgpt-memory" ? site : `${site || "browser"}-web`);
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
   // Things with one answer at a time (where you live): each value holds until the next one starts.
@@ -294,7 +296,7 @@ const Local = (() => {
     const line = (await wait(facts.getAll())).filter((x) => x.predicate === f.predicate);
     // Already known at that time? Saying it again adds nothing.
     const known = f.exclusive ? line.filter((x) => x.since <= row.since).sort((a, b) => (a.since < b.since ? 1 : -1)).slice(0, 1) : line.filter((x) => !x.until);
-    if (known.some((x) => same(x.value, f.value))) return;
+    if (known.some((x) => same(x.value, f.value))) return false;
     const opposite = { likes: "dislikes", dislikes: "likes" }[f.predicate];
     if (opposite) {
       for (const x of await wait(facts.getAll())) {
@@ -303,11 +305,12 @@ const Local = (() => {
     }
     await wait(facts.put(row));
     if (f.exclusive) await setTimeline(facts, f.predicate);
+    return true;
   }
 
-  async function remember(p, given = null) {
+  function episode(p) {
     const content = redact(String(p.content || "").trim());
-    if (content.length < 2) return { skipped: "empty" };
+    if (content.length < 2) return null;
     const ep = {
       id: `ep_${p.message_id || crypto.randomUUID()}`, message_id: p.message_id || null, app: appOf(p.site), site: p.site || "browser",
       role: p.role === "assistant" ? "assistant" : "user", content, chat: p.chat || null, title: p.title ? redact(p.title).slice(0, 300) : null,
@@ -315,13 +318,59 @@ const Local = (() => {
     };
     ep.flagged = ep.role === "assistant" && INJECTION.test(content);
     ep.terms = termsOf(content).slice(0, 3000);
-    const found = given || (ep.role === "user" ? findFacts(content) : []);
+    return ep;
+  }
+  // ChatGPT's own notes about you ("User is vegetarian") are short facts already.
+  const note = (value) => ({ predicate: "note", value, exclusive: false, mine: false });
+  function factsIn(ep) {
+    if (ep.app === "chatgpt-memory") return ep.flagged || ep.content.length > 300 ? [] : [note(ep.content)];
+    return ep.role === "user" ? findFacts(ep.content) : [];
+  }
+
+  async function remember(p, given = null) {
+    const ep = episode(p);
+    if (!ep) return { skipped: "empty" };
+    const found = given || factsIn(ep);
     return tx("readwrite", async (episodes, facts) => {
       if (await wait(episodes.getKey(ep.id))) return { episode_id: ep.id, duplicate: true };
       await wait(episodes.put(ep));
       for (const f of found) await placeFact(facts, f, ep);
       return { episode_id: ep.id, facts: found.map((f) => ({ text: factText(f) })) };
     });
+  }
+
+  /** Messages from an export, many at a time. Ones that are here, or that you deleted, are left alone. */
+  async function saveMany({ items }) {
+    const eps = items.map(episode).filter(Boolean);
+    return tx("readwrite", async (episodes, facts, gone) => {
+      const out = { added: 0, known: 0, deleted: 0, facts: 0 };
+      const there = await Promise.all(eps.map((e) => Promise.all([wait(episodes.getKey(e.id)), wait(gone.getKey(e.id))])));
+      const inBatch = new Set();
+      for (const [i, ep] of eps.entries()) {
+        if (there[i][0] || inBatch.has(ep.id)) { out.known++; continue; }
+        if (there[i][1]) { out.deleted++; continue; }
+        inBatch.add(ep.id);
+        episodes.put(ep);
+        out.added++;
+        for (const f of factsIn(ep)) out.facts += await placeFact(facts, f, ep) ? 1 : 0;
+      }
+      return out;
+    });
+  }
+  /** What was saved while you chatted, so an export that holds the same messages doesn't add them again. */
+  async function savedLive() {
+    return tx("readonly", (episodes) => new Promise((resolve, reject) => {
+      const out = [];
+      const r = episodes.openCursor();
+      r.onerror = () => reject(r.error);
+      r.onsuccess = () => {
+        const c = r.result;
+        if (!c) return resolve(out);
+        const e = c.value;
+        if (!e.message_id?.includes(":")) out.push([e.app.replace(/-web$/, ""), e.role, e.content.slice(0, 1000), Date.parse(e.at)]);
+        c.continue();
+      };
+    }));
   }
 
   const source = (x) => ({ app: x.app, at: x.at || x.since, episode_id: x.episode_id || x.id });
@@ -416,7 +465,7 @@ const Local = (() => {
       const e = await wait(episodes.get(f.episode_id));
       const { previously } = factItem(f, all);
       return {
-        why: [APPS[f.app] ? `You said it in ${APPS[f.app]} on ${day(f.since)}.` : `You added it yourself on ${day(f.since)}.`,
+        why: [f.app === "chatgpt-memory" ? `ChatGPT had it in its saved memories (${day(f.since)}).` : APPS[f.app] ? `You said it in ${APPS[f.app]} on ${day(f.since)}.` : `You added it yourself on ${day(f.since)}.`,
               ...(previously ? [`It replaced: ${previously}.`] : []), ...(f.edited ? ["You corrected it since."] : [])],
         quote: e ? excerpt(e.content, new Set(termsOf(f.value))) : null,
       };
@@ -445,7 +494,7 @@ const Local = (() => {
     return 1;
   }
   async function forget(p) {
-    return tx("readwrite", async (episodes, facts) => {
+    return tx("readwrite", async (episodes, facts, gone) => {
       let n = 0;
       for (const id of p.ids) {
         if (id.startsWith("fa_")) {
@@ -456,6 +505,7 @@ const Local = (() => {
         if (p.confirm) {
           for (const k of made) await dropFact(facts, k);
           await wait(episodes.delete(id));
+          if (id.includes(":")) await wait(gone.put({ id })); // bringing in the same export again won't bring it back
         }
         n += 1 + made.length;
       }
@@ -479,7 +529,7 @@ const Local = (() => {
     const text = redact(String(p.text || "").trim()).slice(0, 1000);
     if (text.length < 2) throw new Error("Write something to remember.");
     const found = findFacts(text);
-    return remember({ content: text, site: "keptello", role: "user" }, found.length ? found : [{ predicate: "note", value: text, exclusive: false, mine: false }]);
+    return remember({ content: text, site: "keptello", role: "user" }, found.length ? found : [note(text)]);
   }
 
   async function listFacts() {
@@ -517,7 +567,7 @@ const Local = (() => {
     const text = (v, max = 300) => (typeof v === "string" ? v.slice(0, max) : null);
     const time = (v) => (typeof v === "string" && !isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
     const known = new Set();
-    return tx("readwrite", async (episodes, facts) => {
+    return tx("readwrite", async (episodes, facts, gone) => {
       let added = 0;
       for (const x of data.episodes) {
         const id = text(x?.id, 100), content = text(x?.content, 250000), at = time(x?.at);
@@ -525,6 +575,7 @@ const Local = (() => {
         known.add(id);
         if (await wait(episodes.getKey(id))) continue;
         const clean = redact(content);
+        await wait(gone.delete(id));
         await wait(episodes.put({
           id, message_id: text(x.message_id, 100), app: text(x.app, 60) || "browser-web", site: text(x.site, 40) || "browser",
           role: x.role === "assistant" ? "assistant" : "user", content: clean, chat: text(x.chat, 200), title: text(x.title), at,
@@ -543,8 +594,8 @@ const Local = (() => {
     });
   }
   async function clear() {
-    return tx("readwrite", async (episodes, facts) => {
-      await Promise.all([wait(episodes.clear()), wait(facts.clear())]);
+    return tx("readwrite", async (episodes, facts, gone) => {
+      await Promise.all([wait(episodes.clear()), wait(facts.clear()), wait(gone.clear())]);
       return { cleared: true };
     });
   }
@@ -581,5 +632,5 @@ const Local = (() => {
     });
   }
 
-  return { remember, recall, status, why, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
+  return { remember, saveMany, savedLive, recall, status, why, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
 })();

@@ -18,7 +18,7 @@ from typing import Any, BinaryIO, Callable
 
 MAX_IN = 1024 * 1024  # Chrome caps messages to the host at 4 GB; we accept far less
 MAX_OUT = 1024 * 1024  # Chrome caps messages from the host at 1 MB
-SITES = {"chatgpt": "chatgpt-web", "claude": "claude-web", "gemini": "gemini-web"}
+SITES = {"chatgpt": "chatgpt-web", "claude": "claude-web", "gemini": "gemini-web", "chatgpt-memory": "chatgpt-memory"}
 MAX_FACTS = 20
 
 
@@ -111,7 +111,7 @@ class Handler:
             role=role,
             origin=role,  # what you typed is yours; replies are the assistant's
             scope=_str(p, "scope", "personal", 80) or "personal",
-            extract_later=role == "user",  # only your own words become facts
+            extract_later=role == "user" or p.get("site") == "chatgpt-memory",  # your own words, and ChatGPT's notes about you
             conversation_id=f"{_app(p)}:{chat}" if (chat := _str(p, "chat", None, 200)) else None,
             conversation_title=_str(p, "title", None, 300),
             external_id=_str(p, "message_id", None, 100),  # sending the same message again saves it once

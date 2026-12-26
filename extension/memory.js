@@ -2,7 +2,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "keptello-web": "Added by you" };
+const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "keptello-web": "Added by you", "chatgpt-memory": "ChatGPT's saved memory" };
 const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const make = (tag, props = {}, ...kids) => {
   const el = Object.assign(document.createElement(tag), props);
@@ -14,6 +14,7 @@ async function memory(what, params = {}) {
   const r = await chrome.runtime.sendMessage({ type: "memory", what, with: params });
   if (!r?.ok) throw new Error(r?.error || "Keptello didn't answer. Reload this page.");
   $("moved").hidden = !r.result.program;
+  $("bring").hidden = r.result.program;
   return r.result.result;
 }
 function say(text, wrong = false) {
@@ -124,6 +125,91 @@ async function load() {
   if (!$("msgs").childNodes.length) $("msgs").append(make("p", { className: "none", textContent: found ? "No message matches." : "None yet." }));
 }
 
+// --- old chats, from an export file
+
+let ready = null; // what was read and is waiting for your yes
+let busy = false;
+function resetImport() {
+  ready = null;
+  $("found").hidden = $("bar").hidden = true;
+  $("pick").disabled = $("go").disabled = $("with-replies").disabled = false;
+  $("decide").hidden = false;
+}
+async function readFiles(files) {
+  if (!files.length || busy) return;
+  busy = true;
+  resetImport();
+  $("pick").disabled = true;
+  say("Reading the file… a big one can take a minute.");
+  try {
+    await new Promise((r) => setTimeout(r, 50)); // let the words above appear
+    ready = await readExport(files);
+    const mine = ready.items.filter((i) => i.role === "user").length;
+    const chats = new Set(ready.items.filter((i) => i.chat && i.chat !== "takeout").map((i) => i.site + i.chat)).size;
+    const n = (x, one) => `${x.toLocaleString()} ${one}${x === 1 ? "" : "s"}`;
+    $("found-text").textContent = `Found ${n(ready.items.length, "message")}${chats ? ` in ${n(chats, "chat")}` : ""} from ${new Intl.ListFormat("en").format(ready.found)}, ${fmtDate(ready.items[0].at)} to ${fmtDate(ready.items.at(-1).at)}. You wrote ${mine.toLocaleString()} of them. Nothing is saved yet.`;
+    $("found").hidden = false;
+    say("");
+    $("go").focus();
+  } finally {
+    busy = false;
+    $("pick").disabled = false;
+  }
+}
+async function bringIn() {
+  if (!ready || busy) return;
+  busy = true;
+  for (const id of ["pick", "go", "with-replies"]) $(id).disabled = true;
+  $("decide").hidden = true;
+  $("bar").hidden = false;
+  const sum = { added: 0, known: 0, deleted: 0, facts: 0 };
+  try {
+    // Saved while you chatted, within a day of the export's time: the same message.
+    // Page and export differ in spaces and formatting marks, so only letters and digits are compared.
+    const key = (site, role, text) => `${site}|${role}|${(text.slice(0, 1000).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 150)}`;
+    const live = new Map();
+    for (const [site, role, text, at] of await memory("savedLive")) live.set(key(site, role, text), [...(live.get(key(site, role, text)) || []), at]);
+    let items = ready.items.filter((i) => $("with-replies").checked || i.role === "user" || i.site === "chatgpt-memory");
+    const all = items.length;
+    if (live.size) items = items.filter((i) => !live.get(key(i.site, i.role, i.content))?.some((at) => Math.abs(at - Date.parse(i.at)) < 864e5));
+    sum.known = all - items.length;
+    for (let i = 0; i < items.length; ) {
+      let to = i, size = 0;
+      while (to < items.length && to - i < 250 && size < 2e6) size += items[to++].content.length;
+      const r = await memory("saveMany", { items: items.slice(i, to) });
+      for (const k of Object.keys(sum)) sum[k] += r[k];
+      i = to;
+      $("bar").value = i / items.length;
+      say(`${i.toLocaleString()} of ${items.length.toLocaleString()}. Keep this page open.`);
+    }
+  } finally {
+    busy = false;
+    resetImport();
+    await load();
+  }
+  const n = (x, one) => `${x.toLocaleString()} ${one}${x === 1 ? "" : "s"}`;
+  say(sum.added ? `Done. ${n(sum.added, "message")} brought in and ${n(sum.facts, "fact")} found. Check the facts below and delete any that are wrong.`
+    + (sum.known ? ` ${n(sum.known, "message")} were already here.` : "") : "Everything in this file was already here, or you deleted it earlier.");
+}
+$("pick").addEventListener("click", () => $("export").click());
+$("export").addEventListener("change", run(async () => {
+  const files = [...$("export").files];
+  $("export").value = "";
+  await readFiles(files);
+}));
+$("drop").addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+$("drop").addEventListener("dragleave", () => $("drop").classList.remove("over"));
+$("drop").addEventListener("drop", run(async (e) => {
+  e.preventDefault();
+  $("drop").classList.remove("over");
+  await readFiles([...e.dataTransfer.files]);
+}));
+// A file dropped beside the box would otherwise replace this page.
+for (const t of ["dragover", "drop"]) addEventListener(t, (e) => e.preventDefault());
+$("go").addEventListener("click", run(bringIn));
+$("not-now").addEventListener("click", () => { resetImport(); $("pick").focus(); });
+addEventListener("beforeunload", (e) => busy && e.preventDefault());
+
 let typing;
 $("q").addEventListener("input", () => {
   clearTimeout(typing);
@@ -169,4 +255,8 @@ $("clear").addEventListener("click", run(async () => {
   say("Everything in this browser was deleted.");
 }));
 
-run(load)();
+run(async () => {
+  await load();
+  // A new memory is nearly empty: this is the quickest way to fill it.
+  if (location.hash === "#bring" || (await memory("status")).stats.episodes < 20) $("bring").open = true;
+})();

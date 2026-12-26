@@ -21,8 +21,33 @@
     <input id="new" type="text" maxlength="1000" placeholder="Tell it something: I'm allergic to peanuts" aria-label="Something to remember" autocomplete="off">
     <button type="submit" class="primary">Remember</button>
   </form>
-  <input id="q" type="search" placeholder="Search your memory" aria-label="Search your memory" autocomplete="off">
   <p id="said" role="status"></p>
+  <details id="bring">
+    <summary>Bring in your old chats</summary>
+    <div id="drop">
+      <p><b>Drop your export file here</b>, or choose it. It is read on this computer and not uploaded anywhere.</p>
+      <p class="actions"><button id="pick" type="button" class="primary">Choose file</button>
+        <input id="export" type="file" accept=".zip,.json,application/zip,application/json" multiple hidden></p>
+      <div id="found" role="status" hidden>
+        <p id="found-text"></p>
+        <label class="row"><span>Also bring in the AI's replies</span><input id="with-replies" type="checkbox" checked></label>
+        <progress id="bar" max="1" value="0" hidden aria-label="Bringing in your chats"></progress>
+        <p class="actions" id="decide"><button id="go" type="button" class="primary">Bring them in</button> <button id="not-now" type="button" class="ghost">Cancel</button></p>
+      </div>
+    </div>
+    <details><summary>How to get your ChatGPT chats</summary><ol>
+      <li>In ChatGPT, open <b>Settings</b>, then <b>Data controls</b>, then <b>Export data</b>.</li>
+      <li>Wait for the email with the download link. It can take from minutes to a day or more.</li>
+      <li>Download the .zip file and drop it here.</li></ol></details>
+    <details><summary>How to get your Claude chats</summary><ol>
+      <li>On claude.ai, open <b>Settings</b>, then <b>Privacy</b>, then <b>Export data</b>.</li>
+      <li>Wait for the email with the download link, download the .zip file and drop it here.</li></ol></details>
+    <details><summary>How to get your Gemini chats</summary><ol>
+      <li>On <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a>, choose only <b>My Activity</b>, and in it only <b>Gemini Apps</b>.</li>
+      <li>Change the format from HTML to <b>JSON</b>.</li>
+      <li>Download the .zip file when it is ready and drop it here.</li></ol></details>
+  </details>
+  <input id="q" type="search" placeholder="Search your memory" aria-label="Search your memory" autocomplete="off">
 
   <section aria-labelledby="h-facts">
     <h2 id="h-facts">Facts</h2>
@@ -53,6 +78,7 @@
     <p class="actions"><button value="no" class="ghost" autofocus>Cancel</button> <button value="yes" class="primary danger">Delete</button></p>
   </form>
 </dialog>
+<script src="importers.js"></script>
 <script src="memory.js"></script>
 </body>
 </html>

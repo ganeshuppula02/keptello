@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const ask = (type, data = {}) => chrome.runtime.sendMessage({ type, ...data });
-const appName = (a) => ({ "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini" })[a] || a || "";
+const appName = (a) => ({ "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "keptello-web": "Added by you", "chatgpt-memory": "ChatGPT's saved memory" })[a] || a || "";
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 let settings = null;
 let agreed = false;
