@@ -15,3 +15,7 @@ fieldset .line { flex-basis: 100%; }
 .actions button { height: 44px; padding: 0 20px; font-size: 16px; }
 .small { font-size: 14px; }
 pre { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+ol { padding-left: 22px; } li { margin: 6px 0; }
+.note { background: var(--soft); border-radius: 12px; padding: 12px 16px; }
+details { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 14px; }
+summary { font-weight: 650; cursor: pointer; min-height: 32px; }

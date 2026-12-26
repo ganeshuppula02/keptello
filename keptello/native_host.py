@@ -19,6 +19,7 @@ from typing import Any, BinaryIO, Callable
 MAX_IN = 1024 * 1024  # Chrome caps messages to the host at 4 GB; we accept far less
 MAX_OUT = 1024 * 1024  # Chrome caps messages from the host at 1 MB
 SITES = {"chatgpt": "chatgpt-web", "claude": "claude-web", "gemini": "gemini-web"}
+MAX_FACTS = 20
 
 
 def read_message(stream: BinaryIO) -> dict[str, Any] | None:
@@ -99,8 +100,13 @@ class Handler:
         content = (_str(p, "content", limit=MAX_MESSAGE) or "").strip()
         if len(content) < 2:
             return {"skipped": "empty"}
+        # Facts the extension found or you wrote while it kept your memory in the browser (extension/local.js).
+        facts = [{"subject": "user", "predicate": f["predicate"][:100], "value": f["value"][:1000], "exclusive": bool(f.get("exclusive"))}
+                 for f in (p.get("facts") if isinstance(p.get("facts"), list) else [])[:MAX_FACTS]
+                 if isinstance(f, dict) and isinstance(f.get("predicate"), str) and isinstance(f.get("value"), str)]
         out = self.store().remember(
             content,
+            facts=facts if role == "user" else [],
             source_app=_app(p),
             role=role,
             origin=role,  # what you typed is yours; replies are the assistant's

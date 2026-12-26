@@ -345,7 +345,23 @@ To run it on a schedule outside the server instead, for example from cron at 3:1
 
 The extension in [`extension/`](../extension) works in Chrome, Edge, Brave, Arc and Chromium.
 
-**Set it up**
+**Without the program.** The extension also works by itself. It then keeps your memory in the browser's own database (IndexedDB), and
+everything below about saving, suggesting and controls is the same. The differences:
+
+| | Extension only | With the program |
+|---|---|---|
+| Works in | ChatGPT, Claude, Gemini | those, and Claude Code, Cursor and other MCP apps |
+| Search | by words | by words and meaning, with a ranking model |
+| Facts | plain English sentences about you, found by fixed rules | drawn out by an AI, in any language |
+| Old chats, encryption, sync, daily backups | no | yes |
+| Backups | a file you download from the memory page | automatic |
+
+Click the Keptello icon and **Open your memory** to search, correct, delete, back up and restore. **Removing the extension deletes a memory
+kept in the browser.** The backup file isn't encrypted. When you install the program and connect the browser, messages move into it oldest first, with
+their facts and your corrections; each leaves the browser only after the program has saved it. If you later remove the program, the popup
+offers to go on in the browser. The code is in [`extension/local.js`](../extension/local.js).
+
+**Set it up with the program**
 
 1. Run `keptello setup` and say yes to connecting the browser extension.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose
@@ -380,7 +396,7 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
 
 **Limits**
 
-- The extension saves messages only; facts are extracted from them afterwards (see below).
+- With the program, the extension saves messages only; facts are extracted from them afterwards (see below).
 - Chat sites change their page structure often. Everything site-specific is in
   [`extension/adapters.js`](../extension/adapters.js); if saving stops on one site, that's the file to update.
   The automated test checks the extension against stand-in pages built to match those selectors, not

@@ -54,6 +54,9 @@ async function status() {
   $("meta").hidden = !st.connected;
   $("search").hidden = !st.connected;
   $("open-inbox").hidden = !st.connected;
+  $("gone").hidden = !st.gone;
+  $("review").hidden = $("where").hidden = !!st.browser;
+  $("where-browser").hidden = !st.browser;
   if (!st.connected) {
     $("err").textContent = st.queued ? `${st.queued} message(s) waiting to be saved. ` : "";
     if (st.dropped) $("err").textContent += `${st.dropped} of the oldest could not be kept: too many were waiting. `;
@@ -65,6 +68,10 @@ async function status() {
   $("n-facts").textContent = s.facts_active.toLocaleString();
   $("n-review").textContent = s.awaiting_review.toLocaleString();
   const devices = st.sync?.devices?.length || 1;
+  if (st.browser) {
+    $("meta").textContent = s.episodes ? "" : "Send a message in ChatGPT, Claude or Gemini and it appears here.";
+    return;
+  }
   const meaning = s.search.startsWith("keyword + meaning") ? "Search by meaning is on" : "Search by meaning is off";
   const waiting = s.awaiting_extraction
     ? `${s.awaiting_extraction.toLocaleString()} message${s.awaiting_extraction === 1 ? "" : "s"} waiting for facts to be extracted`
@@ -140,6 +147,11 @@ $("open-inbox").addEventListener("click", async () => {
   const r = await ask("openInbox");
   if (!r.ok) $("open-inbox").textContent = "Couldn't open it: " + r.error;
   else window.close();
+});
+$("use-browser").addEventListener("click", async () => {
+  await ask("useBrowser");
+  await loadSettings();
+  await status();
 });
 $("welcome").addEventListener("click", async () => {
   await ask("openWelcome");

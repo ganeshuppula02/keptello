@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 APPS = {"chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "claude-code": "Claude Code",
         "chatgpt-memory": "ChatGPT's saved memory", "cursor": "Cursor", "claude-desktop": "Claude Desktop",
         "windsurf": "Windsurf", "vscode": "VS Code", "codex": "Codex",
-        "inbox": "your memory inbox"}
+        "inbox": "your memory inbox", "keptello-web": "Keptello in your browser"}
 UNDONE = "undone; "
 
 

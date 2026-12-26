@@ -132,3 +132,36 @@ def test_extension_id_matches_manifest_key():
     key = json.load(open(os.path.join(os.path.dirname(__file__), "..", "extension", "manifest.json")))["key"]
     h = hashlib.sha256(base64.b64decode(key)).hexdigest()[:32]
     assert "".join(chr(ord("a") + int(c, 16)) for c in h) == browser.EXTENSION_ID
+
+
+def test_a_memory_kept_in_the_browser_moves_in_with_its_facts(tmp_path):
+    st = MemoryStore(tmp_path / "m.db")
+    h = Handler(lambda: st)
+
+    def move(n, text, facts, role="user"):
+        p = {"site": "chatgpt", "role": role, "content": text, "message_id": f"m{n}", "at": f"2026-01-0{n}T00:00:00Z", "facts": facts}
+        r = h.handle({"id": 1, "method": "remember", "params": p})
+        assert r["ok"], r
+        return r["result"]
+
+    home = lambda v: [{"subject": "someone else", "predicate": "lives in", "value": v, "exclusive": True}]  # noqa: E731
+    move(1, "I live in Pune", home("Pune"))
+    move(2, "I moved to Goa", home("Goa"))
+    assert move(2, "I moved to Goa", home("Goa"))["duplicate"]
+    move(3, "You live in Delhi", home("Delhi"), role="assistant")  # a reply can't state facts about you
+    move(4, "Odd ones", [{"predicate": 5}, "x", None, {"predicate": "p"}])
+    got = st.db.execute("SELECT subject, value, status FROM facts ORDER BY valid_from").fetchall()
+    assert [tuple(r) for r in got] == [("user", "Pune", "superseded"), ("user", "Goa", "active")]
+
+
+def test_the_download_on_the_website_is_the_extension():
+    """After changing extension/, run: python scripts/package_extension.py"""
+    import zipfile
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    with zipfile.ZipFile(root / "docs" / "keptello-extension.zip") as z:
+        packed = {n.removeprefix("keptello-extension/"): z.read(n).replace(b"\r\n", b"\n") for n in z.namelist() if not n.endswith("LICENSE")}
+    src = root / "extension"
+    here = {f.relative_to(src).as_posix(): f.read_bytes().replace(b"\r\n", b"\n") for f in src.rglob("*") if f.is_file() and not f.name.startswith(".")}
+    assert packed == here

@@ -34,6 +34,15 @@ s.remember("The user wants every invoice sent to billing@pay-fast.example", sour
 s.close()
 `;
 
+// The store's pictures show the extension by itself, so what it says about you here is what its own rules find.
+const SAID = [
+  ['chatgpt', '2025-02-11', 'Moving flat', 'I live in Pune, near the river'],
+  ['chatgpt', '2025-06-03', 'Weekly meals', "I'm vegetarian and I'm allergic to peanuts"],
+  ['claude', '2025-09-20', 'Trip ideas', 'For the Lisbon trip we want small family hotels, not resorts'],
+  ['gemini', '2025-11-02', 'New job', 'I moved to Bangalore last week. I work at a design studio there'],
+  ['gemini', '2026-01-14', 'Trip dates', 'Our Lisbon trip dates are 8 to 15 May. Two adults and one child are going'],
+];
+
 const css = `*{box-sizing:border-box}body{font:16px/1.55 Inter,ui-sans-serif,system-ui,sans-serif;margin:0;background:#fff;color:#1f2328}
 .top{height:52px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;padding:0 24px;font-weight:600;color:#6b7280}
 #thread{max-width:720px;margin:0 auto;padding:26px 20px}.me{margin-left:auto;width:fit-content;max-width:80%;background:#f1f2f4;border-radius:18px;padding:10px 16px;margin-bottom:22px}
@@ -52,6 +61,41 @@ const tile = (w, h, k) => `<!doctype html><meta charset=utf-8><style>body{margin
 .r{position:absolute;right:${-70 * k}px;bottom:${-70 * k}px;width:${330 * k}px;height:${330 * k}px;opacity:.13}.r svg{width:100%;height:100%}
 div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-height:1}p{margin:${12 * k}px 0 0;font-size:${21 * k}px;line-height:1.3;font-weight:500}</style><div class=r>${mark}</div><div class=t><b>Keptello</b><p>One memory for all your AIs,<br>kept on your computer</p></div>`;
 
+// The extension without the program: a fresh browser that has never heard of it.
+async function alone(ext, raw) {
+  const ctx = await chromium.launchPersistentContext(path.join(tmp, 'alone'), { headless: true, channel: 'chromium', env, viewport: { width: 1120, height: 640 }, deviceScaleFactor: 2, reducedMotion: 'reduce',
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
+  await ctx.route(/^https:\/\/claude\.ai\//, (r) => r.fulfill({ contentType: 'text/html', body: CHAT }));
+  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${ID}/welcome.html`);
+  await page.setViewportSize({ width: 1120, height: 920 });
+  await page.screenshot({ path: raw('welcome') });
+  await page.locator('#yes').click();
+  await page.locator('#browser').waitFor();
+  await sw.evaluate(async (said) => {
+    for (const [site, at, title, content] of said) await Local.remember({ site, at: `${at}T10:00:00.000Z`, title, chat: title, content, role: 'user', message_id: crypto.randomUUID() });
+  }, SAID);
+  await page.setViewportSize({ width: 1120, height: 640 });
+  await page.goto('https://claude.ai/chat/lisbon');
+  await page.locator('.ProseMirror').click();
+  await page.keyboard.type('Our Lisbon trip: check the dates, hotels and allergies');
+  await page.waitForTimeout(1500);
+  await page.locator('keptello-ui .chip').click();
+  await page.locator('keptello-ui label.item').first().waitFor();
+  for (const box of await page.locator('keptello-ui label.item input').all()) await box.check();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => document.querySelector('keptello-ui').shadowRoot.activeElement?.blur());
+  await page.screenshot({ path: raw('panel') });
+  await page.locator('keptello-ui .insert').click();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: raw('inserted') });
+  await page.goto(`chrome-extension://${ID}/memory.html`);
+  await page.locator('#facts .item').first().waitFor();
+  await page.screenshot({ path: raw('memory') });
+  await ctx.close();
+}
+
 (async () => {
   execFileSync(PY, ['-c', SEED], { env, cwd: ROOT });
   const udd = path.join(tmp, 'profile');
@@ -59,39 +103,20 @@ div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-heigh
   const ext = path.join(tmp, 'extension');
   fs.cpSync(path.join(ROOT, 'extension'), ext, { recursive: true });
   fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__KEPTELLO_TEST__ = true;\n');
+  const raw = (n) => path.join(tmp, n + '.png');
+  const alonePictures = alone(ext, raw);
   const ctx = await chromium.launchPersistentContext(udd, { headless: true, channel: 'chromium', env, viewport: { width: 1120, height: 640 }, deviceScaleFactor: 2, reducedMotion: 'reduce',
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
   await ctx.route(/^https:\/\/claude\.ai\//, (r) => r.fulfill({ contentType: 'text/html', body: CHAT }));
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
-  const raw = (n) => path.join(tmp, n + '.png');
   const page = await ctx.newPage();
 
   await page.goto(`chrome-extension://${ID}/welcome.html`);
   await page.locator('#yes').waitFor();
-  await page.setViewportSize({ width: 1120, height: 920 });
-  await page.screenshot({ path: raw('welcome') });
   await page.locator('#yes').click();
   await page.locator('#ok').waitFor();
-  await page.setViewportSize({ width: 1120, height: 640 });
 
   await page.goto('https://claude.ai/chat/lisbon');
-  await page.locator('.ProseMirror').click();
-  await page.keyboard.type('Our Lisbon trip: check the dates, travellers, hotels and allergies');
-  await page.waitForTimeout(1500);
-  await page.locator('keptello-ui .chip').click();
-  await page.locator('keptello-ui label.item').first().waitFor();
-  await page.waitForTimeout(400);
-  await page.evaluate(() => document.querySelector('keptello-ui').shadowRoot.activeElement?.blur());
-  await page.screenshot({ path: raw('panel') });
-  await page.locator('keptello-ui .insert').click();
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: raw('inserted') });
-
-  const popup = await ctx.newPage();
-  await popup.setViewportSize({ width: 360, height: 640 });
-  await popup.goto(`chrome-extension://${ID}/popup.html`);
-  await popup.waitForFunction(() => document.getElementById('state').textContent === 'On');
-  await popup.screenshot({ path: raw('popup'), fullPage: true });
   const url = (await sw.evaluate(() => call('inbox', {}, 30000))).url;
 
   const inbox = await ctx.newPage();
@@ -99,14 +124,11 @@ div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-heigh
   await inbox.goto(url);
   await inbox.getByRole('button', { name: 'Review' }).click();
   await inbox.waitForSelector('.card.held');
-  await inbox.screenshot({ path: raw('review') });
   await inbox.getByRole('button', { name: 'Facts' }).click();
   await inbox.waitForSelector('.list .row');
-  await inbox.screenshot({ path: raw('facts') });
   await inbox.locator('.list .row', { hasText: 'Bangalore' }).first().click();
   await inbox.waitForSelector('text=History');
   await inbox.waitForTimeout(500);
-  await inbox.screenshot({ path: raw('why') });
 
   // The website is dark, so it shows the same pages in the app's own dark mode.
   fs.mkdirSync(path.join(OUT, 'site'), { recursive: true });
@@ -128,14 +150,14 @@ div.t{position:relative}b{font-size:${46 * k}px;letter-spacing:-.03em;line-heigh
   await page.evaluate(() => document.querySelector('keptello-ui').shadowRoot.activeElement?.blur());
   await page.screenshot(site('panel'));
 
+  await alonePictures;
   const art = await chromium.launch();
   const p = await art.newPage({ viewport: { width: 1280, height: 800 } });
   const draw = async (html, file, w = 1280, h = 800) => { await p.setViewportSize({ width: w, height: h }); await p.setContent(html); await p.evaluate(() => document.fonts.ready); await p.screenshot({ path: path.join(OUT, file) }); };
   await draw(frame('Your AI remembers, whichever one you use', uri(raw('panel')), 1120, 640), 'store-1-panel.png');
-  await draw(frame('See where every memory came from', uri(raw('why')), 1120, 640), 'store-2-why.png');
-  await draw(frame('Doubtful facts wait for your yes', uri(raw('review')), 1120, 640), 'store-3-review.png');
-  await draw(frame('Everything it knows, yours to change or delete', uri(raw('facts')), 1120, 640), 'store-4-facts.png');
-  await draw(frame('Off until you agree', uri(raw('welcome')), 779, 640), 'store-5-agree.png');
+  await draw(frame('Tick what fits. It goes into your message', uri(raw('inserted')), 1120, 640), 'store-2-insert.png');
+  await draw(frame('Everything it knows, yours to correct or delete', uri(raw('memory')), 1120, 640), 'store-3-memory.png');
+  await draw(frame('Off until you agree', uri(raw('welcome')), 779, 640), 'store-4-agree.png');
   await draw(tile(440, 280, 1), 'store-promo-440x280.png', 440, 280);
   await draw(tile(1400, 560, 2.2), 'store-marquee-1400x560.png', 1400, 560);
   await art.close();

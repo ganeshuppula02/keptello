@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your memory - Keptello</title>
+<link rel="icon" href="icons/32.png">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="memory.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="icons/48.png" alt="" width="32" height="32">
+    <h1>Your memory</h1>
+  </header>
+  <p class="small" id="count" aria-live="polite"></p>
+  <p class="note" id="moved" hidden>Your memory is in the Keptello program now. <button id="inbox" type="button" class="link">Open it there</button></p>
+
+  <form id="add">
+    <input id="new" type="text" maxlength="1000" placeholder="Tell it something: I'm allergic to peanuts" aria-label="Something to remember" autocomplete="off">
+    <button type="submit" class="primary">Remember</button>
+  </form>
+  <input id="q" type="search" placeholder="Search your memory" aria-label="Search your memory" autocomplete="off">
+  <p id="said" role="status"></p>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Facts</h2>
+    <p class="small">Short facts found in what you wrote. Edit or delete any that are wrong.</p>
+    <div id="facts"></div>
+  </section>
+  <section aria-labelledby="h-msgs">
+    <h2 id="h-msgs">Messages</h2>
+    <div id="msgs"></div>
+    <button id="more" type="button" class="ghost" hidden>Show older messages</button>
+  </section>
+
+  <section aria-labelledby="h-keep" class="keep">
+    <h2 id="h-keep">Keep it safe</h2>
+    <p>This memory is only in this browser. Removing the extension deletes it. A backup is a file on your computer that anyone
+      who opens it can read, so keep it somewhere private.</p>
+    <p class="actions">
+      <button id="backup" type="button" class="primary">Download a backup</button>
+      <button id="restore" type="button" class="ghost">Restore a backup</button>
+      <button id="clear" type="button" class="ghost danger">Delete everything</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </p>
+  </section>
+</main>
+<dialog id="sure" aria-labelledby="sure-text">
+  <form method="dialog">
+    <p id="sure-text"></p>
+    <p class="actions"><button value="no" class="ghost" autofocus>Cancel</button> <button value="yes" class="primary danger">Delete</button></p>
+  </form>
+</dialog>
+<script src="memory.js"></script>
+</body>
+</html>

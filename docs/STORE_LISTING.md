@@ -20,22 +20,25 @@ HOW IT WORKS
 • Saves the messages you send in ChatGPT, Claude and Gemini, and the replies if you want them.
 • Finds related memories while you type.
 • Keeps history: when something changes, the new fact replaces the old one, and you can see both.
-• Shows why it believes a fact, with one click to correct, undo or delete it.
+• Shows why it believes a fact, and lets you correct or delete it.
 
 YOURS, ON YOUR COMPUTER
 • Off until you agree. The first page shows exactly what is saved and where.
 • The extension sends nothing over the internet. No account, no Keptello server, no tracking, no ads.
 • Pause it, switch off a site, or tell it not to remember a chat.
 
-YOU ALSO NEED THE FREE KEPTELLO PROGRAM
-This extension works with Keptello, an open-source program for macOS, Windows and Linux that keeps your memory on your computer. After you add the extension, a page shows the one command that installs it. Without it, the extension can't store or find memories.
+WANT IT IN MORE APPS?
+Nothing else is needed for ChatGPT, Claude and Gemini. The free, open-source Keptello program for macOS, Windows and Linux adds Claude Code, Cursor and other apps, search by meaning, your old chats, encryption and sync. If you install it later, your memory moves into it.
+
+GOOD TO KNOW
+Your memory is kept in this browser. Removing the extension deletes it, so download a backup now and then. Search is by words, and facts are found in plain English sentences.
 
 Keptello is an independent project, not made or endorsed by OpenAI, Anthropic or Google.
 
 Source code, guide and help: https://github.com/ganeshuppula02/keptello
 ```
 
-**Images**, all in [images](images): `store-1-panel.png` to `store-5-agree.png` (screenshots, 1280×800, in this order),
+**Images**, all in [images](images): `store-1-panel.png` to `store-4-agree.png` (screenshots, 1280×800, in this order),
 `store-promo-440x280.png` (small promo tile), `store-marquee-1400x560.png` (marquee, optional). Make them again with
 `node scripts/store_images.js`.
 
@@ -53,8 +56,9 @@ Remember the user's own AI chats on their computer, and show related memories ne
 
 | Permission | Reason to paste |
 |---|---|
-| `nativeMessaging` | Talks to the Keptello program the user installed on this computer. It stores and searches the memory; the extension makes no network requests. |
-| `storage` | Keeps the user's settings and consent, and messages waiting to be saved while the Keptello program can't be reached. |
+| `nativeMessaging` | Optional companion: if the user has installed the free Keptello program on this computer, the extension keeps the memory there instead of in the browser. It works without it, and makes no network requests. |
+| `storage` | Keeps the user's settings and consent, and messages waiting to be saved. |
+| `unlimitedStorage` | The user's saved chats are kept in the browser (IndexedDB). Without this, the browser may delete them when disk space is low. |
 | `alarms` | Tries again once a minute to save waiting messages. |
 | Host access (content scripts on chatgpt.com, chat.openai.com, claude.ai, gemini.google.com) | Reads the message box and the replies on these chat sites only, after the user agrees, to save the chat, suggest related memories, and insert the ones the user picks. |
 
@@ -68,26 +72,15 @@ for anything else, not used for credit).
 
 ## Test instructions tab
 
-Short, in case the box has a limit:
-
 ```text
-1. Add the extension; click "Agree and turn on". 2. Install its free companion program (no account). macOS/Linux Terminal: curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh -s -- --yes  Windows: use the command on that page. 3. In ChatGPT, Claude or Gemini send: My favourite tea is ginger tea. 4. In a new chat type: which tea do I like best? Click the Memory button above the box, tick a memory, Insert.
-```
-
-In full:
-
-```text
-No account with us is needed. The extension works with a free, open-source program on the same computer (native messaging).
+No account with us and nothing else to install.
 
 1. Add the extension. A page opens; click "Agree and turn on". Until then the extension reads and saves nothing.
-2. Install the program (no admin rights). macOS/Linux, in Terminal:
-   curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh -s -- --yes
-   Windows, in PowerShell:
-   $env:KEPTELLO_SETUP_ARGS='--yes'; (irm https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.ps1) -join [char]10 | iex
-3. The page from step 1 changes to "connected" within a few seconds.
-4. Sign in to ChatGPT, Claude or Gemini and send: My favourite tea is ginger tea
-5. In a new chat, type: which tea do I like best?  The Memory button above the message box shows a number. Click it, tick a memory, and click "Insert into message".
-6. Click the toolbar icon to search, pause, or open the memory inbox.
+2. Sign in to ChatGPT, Claude or Gemini and send: My favourite tea is ginger tea
+3. In a new chat, type: which tea do I like best?  The Memory button above the message box shows a number. Click it, then "Insert 1 into message".
+4. Click the toolbar icon to search or pause, and "Open your memory" to correct, delete or back up.
+
+The nativeMessaging permission is for an optional companion program (free, open source). Without it, everything above works.
 ```
 
 ## Distribution tab

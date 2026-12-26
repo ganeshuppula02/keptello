@@ -16,6 +16,7 @@ function load(host) {
     };
   };
   const local = area();
+  local.data.program = true; // the program has answered before, so this browser waits for it
   const ev = { addListener() {} };
   const chrome = {
     storage: { local, session: area(), onChanged: ev },
@@ -34,7 +35,7 @@ function load(host) {
       },
     },
   };
-  const ctx = vm.createContext({ chrome, crypto, TextEncoder, setTimeout, clearTimeout, console, structuredClone });
+  const ctx = vm.createContext({ chrome, crypto, TextEncoder, setTimeout, clearTimeout, console, structuredClone, importScripts() {} });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../extension/background.js'), 'utf8'), ctx);
   return { ctx, local };
 }

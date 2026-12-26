@@ -1,5 +1,7 @@
-// Talks to the Keptello helper on this computer (native messaging) for the chat pages and the popup.
+// Answers the chat pages, the popup and the memory page. Memory lives in one of two places on this computer:
+// in the Keptello program (reached over native messaging) or, without it, in this browser (local.js).
 "use strict";
+importScripts("local.js");
 
 const HOST = "com.keptello.host";
 const DEFAULTS = {
@@ -66,14 +68,64 @@ function call(method, params = {}, timeoutMs = 60000) {
   });
 }
 
+// --- the program or this browser
+
+const NOT_THERE = /native messaging host.*(not found|forbidden)/i;
+let probing = null;
+let probedAt = 0;
+
+/** Is the Keptello program here? Once it has answered, it holds the memory for good, even while it can't be reached. */
+async function usesProgram(lookAgain = false) {
+  if ((await chrome.storage.local.get("program")).program) return true;
+  if (!lookAgain && Date.now() - probedAt < 60000) return false;
+  probing ??= call("status", {}, 8000)
+    .then(async () => {
+      await chrome.storage.local.set({ program: true });
+      moveIn();
+      return true;
+    }, () => false)
+    .finally(() => { probing = null; probedAt = Date.now(); });
+  return probing;
+}
+
+async function ask(method, params = {}, timeoutMs) {
+  return (await usesProgram()) ? call(method, params, timeoutMs) : Local[method](params);
+}
+
+// The program is here: what this browser kept moves into it, oldest first. Each message leaves the browser only after
+// the program has saved it, and the program recognises one it already has, so stopping halfway loses nothing.
+let moving = null;
+function moveIn() {
+  moving ??= (async () => {
+    const stuck = new Set();
+    for (;;) {
+      const batch = await Local.oldest(stuck);
+      if (!batch.length) return;
+      for (const { id, item } of batch) {
+        try {
+          await call("remember", item);
+        } catch {
+          if (!port) return; // the program stopped: go on later
+          stuck.add(id);
+          continue;
+        }
+        await Local.handedOver(id);
+      }
+    }
+  })().catch(() => {}).finally(() => { moving = null; });
+  return moving;
+}
+
 async function settings() {
   const { settings: s } = await chrome.storage.local.get("settings");
   return { ...DEFAULTS, ...(s || {}), sites: { ...DEFAULTS.sites, ...(s?.sites || {}) } };
 }
 
 // Nothing is read or saved before you agree on the welcome page.
+// "agreedTo" 2 says that memory may stay in this browser. Someone who agreed before that, and has no program, is asked again.
 async function agreed() {
-  return !!(await chrome.storage.local.get("agreed")).agreed;
+  const s = await chrome.storage.local.get(["agreed", "agreedTo"]);
+  return !!s.agreed && (s.agreedTo >= 2 || (await usesProgram()));
 }
 
 async function ignoredChats() {
@@ -130,9 +182,9 @@ async function flushOnce() {
   let sent = 0;
   for (const item of q) {
     try {
-      await call("remember", item);
+      await ask("remember", item);
     } catch {
-      if (!port) break; // the helper is gone: keep the rest for later
+      if (!port && (await usesProgram())) break; // the helper is gone: keep the rest for later
       continue;
     }
     sent++;
@@ -151,13 +203,13 @@ async function remember(msg) {
   if (s.paused || !s.sites[msg.site]) return { skipped: "off" };
   if (msg.role === "assistant" && !s.saveReplies) return { skipped: "replies off" };
   if (msg.chatId && (await ignoredChats())[`${msg.site}:${msg.chatId}`]) return { skipped: "chat not remembered" };
-  const content = String(msg.content || "").trim();
+  const content = String(msg.content || "").trim().slice(0, 250000); // the browser passes on about 1 MB at most
   if (content.length < 2) return { skipped: "empty" };
   if (await seenRecently(await hashText(`${msg.site}|${msg.chatId || ""}|${msg.role}|${content}`))) return { skipped: "duplicate" };
   const item = { site: msg.site, role: msg.role, content, scope: s.scope, chat: msg.chatId || null,
                  title: msg.title || null, message_id: crypto.randomUUID(), at: new Date().toISOString() };
   try {
-    const r = await call("remember", item);
+    const r = await ask("remember", item);
     flushQueue();
     return r;
   } catch (e) {
@@ -181,25 +233,32 @@ const handlers = {
   async recall(msg) {
     const s = await settings();
     if (!(await agreed()) || s.paused || !s.sites[msg.site]) return { facts: [], evidence: [], off: true };
-    return call("recall", { query: msg.query, site: msg.site, limit: 6, max_tokens: 1200, draft: true });
+    return ask("recall", { query: msg.query, site: msg.site, chat: msg.chatId || null, limit: 6, max_tokens: 1200, draft: true });
   },
   async search(msg) {
-    return call("recall", { query: msg.query, site: "popup", limit: 12, max_tokens: 3000 });
+    return ask("recall", { query: msg.query, site: "popup", limit: 12, max_tokens: 3000 });
   },
   async why(msg) {
-    return call("why", { fact_id: msg.fact_id });
+    return ask("why", { fact_id: msg.fact_id });
   },
   async status() {
     try {
-      const st = await call("status", {}, 20000);
+      const program = await usesProgram(true);
+      const st = program ? await call("status", {}, 20000) : await Local.status();
       const sent = await flushQueue();
+      if (program) moveIn();
       return { connected: true, ...st, flushed: sent };
     } catch (e) {
       const { queue: q = [], dropped = 0 } = await chrome.storage.local.get(["queue", "dropped"]);
-      return { connected: false, error: e.message || lastError, queued: q.length, dropped };
+      const error = e.message || lastError;
+      return { connected: false, gone: NOT_THERE.test(error), error, queued: q.length, dropped };
     }
   },
   async openInbox() {
+    if (!(await usesProgram())) {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("memory.html") });
+      return { opened: true };
+    }
     const r = await call("inbox", {}, 30000);
     await chrome.tabs.create({ url: r.url });
     return { opened: true };
@@ -207,10 +266,28 @@ const handlers = {
   async feedback(msg) {
     const s = await settings();
     if (s.paused) return { skipped: "paused" };
-    return call("feedback", { site: msg.site, recall_id: msg.recall_id, items: msg.items });
+    return ask("feedback", { site: msg.site, recall_id: msg.recall_id, items: msg.items });
   },
   async forget(msg) {
-    return call("forget", { ids: msg.ids, confirm: !!msg.confirm });
+    return ask("forget", { ids: msg.ids, confirm: !!msg.confirm });
+  },
+  // The program was removed, and its owner wants to go on without it.
+  async useBrowser() {
+    await chrome.storage.local.remove("program");
+    if (!(await agreed())) await handlers.openWelcome();
+    else await flushQueue();
+    await updateBadge();
+    return { browser: !(await usesProgram()) };
+  },
+  // For the memory page. It shows what this browser keeps; the program has its own inbox.
+  async memory(msg) {
+    const program = await usesProgram();
+    const can = ["listFacts", "listMessages", "recall", "correct", "add", "forget", "exportAll", "importAll", "clear", "status"];
+    if (!can.includes(msg.what)) throw new Error("unknown request");
+    if (msg.what === "add" && !(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    const result = await Local[msg.what](msg.with || {});
+    if (program && msg.what === "importAll") moveIn(); // an old backup goes where the rest is
+    return { program, result };
   },
   async getSettings(msg) {
     const s = await settings();
@@ -225,7 +302,7 @@ const handlers = {
   },
   async agree(msg) {
     await handlers.setSettings({ settings: msg.settings || {} });
-    await chrome.storage.local.set({ agreed: new Date().toISOString() });
+    await chrome.storage.local.set({ agreed: new Date().toISOString(), agreedTo: 2 });
     await updateBadge();
     return { agreed: true };
   },
@@ -253,7 +330,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 chrome.alarms.create("flush", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "flush") flushQueue().catch(() => {});
+  if (a.name !== "flush") return;
+  flushQueue().catch(() => {});
+  agreed().then(async (yes) => yes && (await usesProgram()) && moveIn()).catch(() => {});
 });
 chrome.runtime.onInstalled.addListener(async () => {
   await updateBadge();

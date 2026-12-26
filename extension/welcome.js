@@ -9,9 +9,9 @@ function show(id) {
 
 async function connected() {
   const r = await ask("status");
-  const ok = !!(r.ok && r.result.connected);
+  const ok = !!(r.ok && r.result.connected && !r.result.browser);
   $("ok").hidden = !ok;
-  $("install").hidden = ok;
+  $("browser").hidden = ok;
   return ok;
 }
 
@@ -48,3 +48,4 @@ ask("getSettings").then((r) => {
   $("saveReplies").checked = r.result.settings.saveReplies;
   if (r.result.agreed) done();
 });
+$("open-memory").addEventListener("click", () => ask("openInbox"));

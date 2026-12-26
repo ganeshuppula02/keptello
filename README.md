@@ -20,6 +20,22 @@ Keptello is new. It installs on Windows, Mac and Linux test machines, but few pe
 
 ## Install
 
+### Just your browser
+
+The extension works by itself in ChatGPT, Claude and Gemini, with nothing else to install. It isn't in the Chrome Web Store yet, so:
+
+1. [Download it](https://ganeshuppula02.github.io/keptello/keptello-extension.zip) and extract the zip into a folder you will keep.
+2. In Chrome, Edge or Brave, open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `keptello-extension` folder.
+
+Your memory stays in that browser, on your computer. **Removing the extension deletes it**, so download a backup now and then from its
+memory page. It searches by words, not by meaning, and finds facts only in plain English sentences like "I live in Pune".
+
+### Everywhere
+
+The full program adds Claude Code, Cursor and other apps, search by meaning, your old chats, Hindi, encryption, daily backups and sync. If you
+started with the extension, your memory moves into it by itself.
+
 macOS and Linux:
 
 ```bash
@@ -71,7 +87,7 @@ In our own tests, 0 of 120 planted texts (from web pages, tools and wrong AI gue
 - Keptello needs facts to be drawn from your chats. An AI app you connect does it as you use it, or you can turn on an
   extractor that uses your own API key. Until then it still finds the messages themselves.
 - Your AI apps see the memories they look up, under their own privacy rules.
-- The browser extension isn't in the Chrome Web Store yet, so you load it by hand once; setup shows how. It is off until
+- The browser extension isn't in the Chrome Web Store yet, so you load it by hand once. It is off until
   you agree to what it saves.
 - It works by finding things you said. It can miss some, so check what matters.
 

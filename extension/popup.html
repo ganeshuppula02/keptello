@@ -18,22 +18,25 @@
 </section>
 
 <section id="connect" hidden>
-  <p><b>Not connected to Keptello on this computer.</b></p>
-  <p>The extension needs the free Keptello program. <a href="https://github.com/ganeshuppula02/keptello#install" target="_blank" rel="noopener">How to install it</a>.
-  Already installed? Run this in a terminal:</p>
+  <p><b>The Keptello program isn't answering.</b> It keeps your memory on this computer.</p>
+  <p>To connect it again, run this in a terminal:</p>
   <pre><code>keptello setup</code></pre>
   <button id="copy" type="button" class="ghost">Copy command</button>
+  <div id="gone" hidden>
+    <p>Did you remove it? You can go on without it. What the program saved stays in its own folder.</p>
+    <button id="use-browser" type="button" class="ghost">Keep new memories in this browser</button>
+  </div>
   <p class="small" id="err"></p>
 </section>
 
 <section id="stats" class="stats" hidden>
   <div><b id="n-msgs">0</b><span>messages</span></div>
   <div><b id="n-facts">0</b><span>facts</span></div>
-  <div><b id="n-review">0</b><span>to review</span></div>
+  <div id="review"><b id="n-review">0</b><span>to review</span></div>
 </section>
 <p id="meta" class="small" hidden></p>
 
-<button id="open-inbox" type="button" class="ghost wide" hidden>Open memory inbox</button>
+<button id="open-inbox" type="button" class="ghost wide" hidden>Open your memory</button>
 <form id="search" role="search">
   <input id="q" type="search" placeholder="Search your memory" aria-label="Search your memory" autocomplete="off">
 </form>
@@ -53,7 +56,8 @@
   <label class="row"><span>Suggest memories while I type</span><input type="checkbox" id="suggest"></label>
 </section>
 
-<footer class="small">Stored only on your computer<span id="enc"></span>. Facts are extracted from your messages by an AI app connected to Keptello, or by an extractor you turn on.</footer>
+<footer class="small"><span id="where">Stored only on your computer<span id="enc"></span>. Facts are extracted from your messages by an AI app connected to Keptello, or by an extractor you turn on.</span>
+<span id="where-browser" hidden>Stored only in this browser, on your computer. Removing the extension deletes it, so download a backup now and then.</span></footer>
 <script src="popup.js"></script>
 </body>
 </html>

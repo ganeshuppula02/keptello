@@ -229,6 +229,17 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     await waitFor(() => rows("SELECT content FROM episodes").flat().some((c) => c.includes('Saved later')), 'queued message saved');
   });
 
+  await step('Someone who used the program before 0.4 keeps going, without being asked again', async () => {
+    await sw.evaluate(async () => { await chrome.storage.local.remove(['program', 'agreedTo']); probedAt = 0; });
+    await page.goto('https://chatgpt.com/');
+    await page.locator('keptello-ui .chip').waitFor({ state: 'attached' });
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('Still in the program after the update.');
+    await page.keyboard.press('Enter');
+    await waitFor(() => rows("SELECT content FROM episodes").flat().some((c) => c.includes('after the update')), 'saved in the program');
+    assert.equal(await sw.evaluate(async () => (await Local.status()).stats.episodes), 0);
+  });
+
   await ctx.close();
   console.log(`\n${results.length} browser checks passed`);
 })().catch((e) => {

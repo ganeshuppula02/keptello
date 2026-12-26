@@ -25,9 +25,9 @@
       <dt>What it reads</dt>
       <dd>The message you are typing, to look for related memories. It is looked up on your computer and not saved until you send it.</dd>
       <dt>Where it goes</dt>
-      <dd>To the Keptello program on this computer. This extension sends nothing over the internet: there is no Keptello
-        server, account or tracking. In that program you can turn on features that do send text out, such as sync; they
-        are off unless you choose them.</dd>
+      <dd>It stays on this computer, in this browser. If you also install the free Keptello program, your memory moves into it.
+        This extension sends nothing over the internet: there is no Keptello server, account or tracking. In the program you
+        can turn on features that do send text out, such as sync; they are off unless you choose them.</dd>
       <dt>Your control</dt>
       <dd>Pause it, leave out a chat, or delete any memory whenever you like.</dd>
     </dl>
@@ -57,9 +57,21 @@
       <p>It is connected to Keptello on this computer. Open one of your AI chats and send a message, then look for the
         <b>Memory</b> button by the message box.</p>
     </div>
-    <div id="install" hidden>
-      <p><b>One step left: install the free Keptello program.</b> It keeps your memory on this computer. Until then,
-        messages you send wait inside your browser and are moved over once it is there.</p>
+    <div id="browser" hidden>
+      <p>Nothing else to install. Try it now:</p>
+      <ol>
+        <li>In ChatGPT, Claude or Gemini, send: <b>My favourite tea is ginger tea</b></li>
+        <li>In a new chat, or another of these apps, type: <b>Which tea do I like best?</b></li>
+        <li>Click the <b>Memory</b> button above the message box, then <b>Insert</b>.</li>
+      </ol>
+      <p>Chats that were already open before you added Keptello need a refresh first.</p>
+      <p><button id="open-memory" type="button" class="ghost">See your memory</button></p>
+      <p class="note"><b>Good to know:</b> your memory is in this browser. Removing the extension deletes it, so download a backup
+        now and then from the memory page.</p>
+      <details>
+      <summary>Want it in Claude Code, Cursor and other apps too?</summary>
+      <p>Add the free Keptello program. It also searches by meaning, brings in your old chats, can encrypt your memory, and syncs
+        between computers. What this browser has kept moves into it by itself.</p>
       <h3>macOS and Linux: paste this in Terminal</h3>
       <pre><code id="cmd-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh</code></pre>
       <button type="button" class="ghost" data-copy="cmd-sh">Copy</button>
@@ -68,6 +80,7 @@
       <button type="button" class="ghost" data-copy="cmd-ps">Copy</button>
       <p>Say yes when it asks about the browser extension. This page notices when Keptello is ready.
         <a href="https://github.com/ganeshuppula02/keptello#install" target="_blank" rel="noopener">Read about the installer first</a></p>
+      </details>
     </div>
   </section>
 </main>

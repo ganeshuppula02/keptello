@@ -12,10 +12,15 @@
   globalThis.__keptelloLoaded = true;
 
   const store = chrome.storage.local;
-  store.get("agreed").then(({ agreed }) => {
-    if (agreed) return start(A);
-    const wait = (c) => {
-      if (!c.agreed?.newValue) return;
+  // Agreed to what it does now, or to an earlier version whose promise still holds because the program is there.
+  const yes = async () => {
+    const s = await store.get(["agreed", "agreedTo", "program"]);
+    return s.agreed && (s.agreedTo >= 2 || s.program);
+  };
+  yes().then((on) => {
+    if (on) return start(A);
+    const wait = async (c) => {
+      if (!(c.agreed || c.program) || !(await yes()) || !store.onChanged.hasListener(wait)) return;
       store.onChanged.removeListener(wait);
       start(A);
     };
@@ -282,7 +287,7 @@ function start(A) {
     if (state && state.error) {
       const d = Object.assign(document.createElement("div"), { className: "empty err" });
       d.textContent = /native messaging host not found|Specified native messaging host/i.test(state.error)
-        ? "Keptello isn't connected. On this computer, run: keptello setup"
+        ? "The Keptello program can't be found on this computer. Click the Keptello icon to see what to do."
         : state.error;
       list.append(d);
       insertBtn.disabled = true;
@@ -346,7 +351,7 @@ function start(A) {
       return results;
     }
     render("loading");
-    const r = await ask("recall", { site: A.site, query: q });
+    const r = await ask("recall", { site: A.site, query: q, chatId: A.chatId() });
     if (!r.ok) {
       render({ error: r.error });
       return null;
@@ -430,7 +435,7 @@ function start(A) {
     if (!items.length) return;
     insertBtn.disabled = true; // a second click must not add it again
     const block = `${BLOCK_START}\n${items.map((i) => i.block).join("\n")}\n${BLOCK_END}\n\n`;
-    if (insertIntoComposer(block)) {
+    if (await insertIntoComposer(block)) {
       // You chose these, so they were useful: they'll rank higher next time. Ones you skipped aren't penalised.
       ask("feedback", { site: A.site, recall_id: results.recall_id || null,
                         items: items.map((i) => ({ id: i.id, verdict: "helpful" })) });
@@ -469,7 +474,7 @@ function start(A) {
           chip.classList.remove("has");
           return;
         }
-        const r = await ask("recall", { site: A.site, query: d.slice(0, 500) });
+        const r = await ask("recall", { site: A.site, query: d.slice(0, 500), chatId: A.chatId() });
         if (!clean(readText(composer()))) return; // sent while we were looking
         const n = r.ok ? (r.result.facts || []).length + (r.result.evidence || []).length : 0;
         $(".count").textContent = n ? String(n) : "";

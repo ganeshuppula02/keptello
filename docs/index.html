@@ -92,16 +92,27 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
     <span class="rock d"><img src="images/site/rock-1.webp" width="560" height="560" alt=""></span>
   </div>
   <section class="in setup" id="install">
-    <div><h2>Install it with one command</h2>
-      <p>Paste it in <span id="where">Terminal</span>. It asks before connecting each app and needs no administrator rights.</p>
-      <p>Keptello is new. It installs on Windows, Mac and Linux test machines, but few people have used it yet.</p></div>
+    <div><h2>Start in your browser, or everywhere</h2>
+      <p id="about">The browser extension works by itself in ChatGPT, Claude and Gemini. Your memory stays in your browser, on your computer.</p>
+      <p>You can add the full program later, and your memory moves into it. Keptello is new, and few people have used it yet.</p></div>
     <div class="cmd">
       <div class="tabs" role="tablist" aria-label="Your computer">
-        <button role="tab" id="t-sh" aria-selected="true" aria-controls="cmd">Mac and Linux</button>
-        <button role="tab" id="t-ps" aria-selected="false" aria-controls="cmd" tabindex="-1">Windows</button>
+        <button role="tab" id="t-ext" aria-selected="true" aria-controls="ext">Browser only</button>
+        <button role="tab" id="t-ps" aria-selected="false" aria-controls="full" tabindex="-1">Windows</button>
+        <button role="tab" id="t-sh" aria-selected="false" aria-controls="full" tabindex="-1">Mac and Linux</button>
       </div>
-      <pre id="cmd" role="tabpanel" aria-labelledby="t-sh">curl -LsSf https://raw.githubusercontent.com/ganeshuppula02/keptello/main/install.sh | sh</pre>
-      <button class="btn" id="copy" type="button">Copy command</button>
+      <div id="ext" role="tabpanel" aria-labelledby="t-ext">
+        <ol>
+          <li>Download it, then extract the zip into a folder you will keep.</li>
+          <li>In Chrome or Edge, open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>
+          <li>Click <b>Load unpacked</b> and choose the <b>keptello-extension</b> folder.</li>
+        </ol>
+        <a class="btn" href="keptello-extension.zip" download>Download the extension</a>
+      </div>
+      <div id="full" role="tabpanel" aria-labelledby="t-ps" hidden>
+        <pre id="cmd"></pre>
+        <button class="btn" id="copy" type="button">Copy command</button>
+      </div>
     </div>
   </section>
 </header>
@@ -129,13 +140,14 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
     <div class="bar now"><span>Keptello today <b>89%</b></span><i style="--w:89%"></i></div>
     <div class="bar"><span>Without its ranking model <b>71%</b></span><i style="--w:71%"></i></div>
     <div class="bar"><span>Keptello before December 2026 <b>42%</b></span><i style="--w:42%"></i></div>
-    <p>This measures finding, not how well an AI then answers. <a href="https://github.com/ganeshuppula02/keptello/blob/main/docs/RESULTS.md">All results, Hindi included, with the weak spots</a>.</p></div>
+    <p>This is the full program; the browser-only version hasn't been measured. It is about finding, not how well an AI then answers. <a href="https://github.com/ganeshuppula02/keptello/blob/main/docs/RESULTS.md">All results, Hindi included, with the weak spots</a>.</p></div>
 </div></section>
 <section class="band" id="know" style="padding-top:0"><div class="in">
   <h2>Good to know before you install</h2>
   <ul class="know">
     <li><b>No account, server or tracking</b>Sync between your devices goes through a folder you choose, encrypted first.</li>
     <li><b>The browser extension waits for your yes</b>It is off until you agree to what it saves. It isn't in the Chrome Web Store yet, so you load it by hand once.</li>
+    <li><b>Browser only means a simpler search</b>It searches by words, not by meaning, and finds facts in plain English sentences. Removing the extension deletes its memory, so download a backup now and then.</li>
     <li><b>Your AI apps see what they look up</b>Their own privacy rules apply to those memories.</li>
     <li><b>It can be wrong</b>It can miss things or keep something wrong. Check what matters.</li>
   </ul>
@@ -143,27 +155,30 @@ nav{grid-template-columns:1fr;justify-items:center;padding:0 12px}.notch{order:-
 </main>
 <div class="band end"><div class="in">
   <div class="go"><h2>Give your AIs one memory</h2>
-    <a class="btn" href="#install">Get the command <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15V3M4 8l5-5 5 5"/></svg></a></div>
+    <a class="btn" href="#install">Get Keptello <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15V3M4 8l5-5 5 5"/></svg></a></div>
   <footer><a href="https://github.com/ganeshuppula02/keptello/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/ganeshuppula02/keptello/blob/main/SECURITY.md">Security</a><a href="https://github.com/ganeshuppula02/keptello/issues">Get help</a>
     <span>Free and open source, Apache 2.0. An independent project, not made or endorsed by OpenAI, Anthropic, Google or the makers of the other apps it works with. The people and memories in the pictures are invented.</span></footer>
 </div></div>
 <script>
 {
   const $ = (id) => document.getElementById(id), base = "https://raw.githubusercontent.com/ganeshuppula02/keptello/main/";
-  const cmds = { "t-sh": [`curl -LsSf ${base}install.sh | sh`, "Terminal"],
-                 "t-ps": [`powershell -ExecutionPolicy Bypass -c "(irm ${base}install.ps1) -join [char]10 | iex"`, "PowerShell"] };
+  const full = (where) => `The full program adds Claude Code, Cursor and other apps, search by meaning, your old chats, encryption and sync. Paste this in ${where}. It asks before connecting each app and needs no administrator rights.`;
+  const cmds = { "t-ext": ["", $("about").textContent],
+                 "t-ps": [`powershell -ExecutionPolicy Bypass -c "(irm ${base}install.ps1) -join [char]10 | iex"`, full("PowerShell")],
+                 "t-sh": [`curl -LsSf ${base}install.sh | sh`, full("Terminal")] };
   const tabs = Object.keys(cmds).map($);
   const pick = (t) => {
     for (const x of tabs) { x.setAttribute("aria-selected", x === t); x.tabIndex = x === t ? 0 : -1; }
-    [$("cmd").textContent, $("where").textContent] = cmds[t.id];
-    $("cmd").setAttribute("aria-labelledby", t.id);
+    [$("cmd").textContent, $("about").textContent] = cmds[t.id];
+    $("ext").hidden = t.id !== "t-ext";
+    $("full").hidden = !$("ext").hidden;
+    if (t.id !== "t-ext") $("full").setAttribute("aria-labelledby", t.id);
     $("copy").textContent = "Copy command";
   };
   for (const t of tabs) {
     t.addEventListener("click", () => pick(t));
-    t.addEventListener("keydown", (e) => { if (/^Arrow(Left|Right)$/.test(e.key)) { const n = tabs[1 - tabs.indexOf(t)]; pick(n); n.focus(); } });
+    t.addEventListener("keydown", (e) => { if (/^Arrow(Left|Right)$/.test(e.key)) { const n = tabs[(tabs.indexOf(t) + (e.key === "ArrowLeft" ? tabs.length - 1 : 1)) % tabs.length]; pick(n); n.focus(); } });
   }
-  if (/Windows/.test(navigator.userAgent)) pick($("t-ps"));
   $("copy").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; }
     catch { getSelection().selectAllChildren($("cmd")); $("copy").textContent = "Selected: press Ctrl+C or ⌘C"; }
