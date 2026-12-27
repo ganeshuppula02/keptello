@@ -314,6 +314,28 @@ print("0")`, exportsDir);
     assert.equal((await kept()).episodes.length, n);
   });
 
+  await step('A question you asked before comes with its answer, which can be read whole', async () => {
+    const r = await sw.evaluate(async () => {
+      const say = (role, content, at, chat, site = 'chatgpt') => Local.remember({ site, role, content, at, chat, message_id: at + role });
+      await say('user', 'how can ai reduce financial paperwork for shops', '2026-01-05T10:00:00.000Z', null);
+      await say('assistant', 'Let me look.', '2026-01-05T10:00:05.000Z', 'r1');
+      await say('user', 'something else in another app', '2026-01-05T10:00:30.000Z', null, 'claude');
+      await say('assistant', 'Full report. ' + 'Invoices take hours. '.repeat(3000), '2026-01-05T10:01:00.000Z', 'r1');
+      await say('user', 'thanks', '2026-01-05T10:02:00.000Z', 'r1');
+      await say('assistant', 'Not the answer to that. '.repeat(4000), '2026-01-05T10:02:10.000Z', 'r1');
+      const { evidence } = await Local.recall({ query: 'ai for financial paperwork', draft: true, site: 'claude', limit: 6 });
+      const { answer } = evidence.find((e) => e.excerpt.startsWith('how can ai'));
+      const whole = await Local.message({ id: answer.episode_id });
+      const again = [await Local.remember({ site: 'chatgpt', role: 'user', content: 'How can AI reduce financial paperwork for shops?', chat: 'r1', once: true }),
+                     await Local.remember({ site: 'chatgpt', role: 'user', content: 'thanks', chat: 'r2', once: true })];
+      await Local.forget({ ids: (await Local.exportAll()).episodes.filter((e) => e.at.startsWith('2026-01-05') || e.chat === 'r2').map((e) => e.id), confirm: true });
+      return { answer, size: whole.content.length, again };
+    });
+    assert.ok(r.answer.excerpt.startsWith('Full report.') && r.answer.words === 9002 && r.size > 30000 && r.size < 30100, JSON.stringify(r));
+    assert.equal(r.again[0].skipped, 'already saved');
+    assert.ok(!r.again[1].skipped, 'the same words in another chat are kept');
+  });
+
   await step('A big export: 6,000 messages', async () => {
     const t = Date.now();
     assert.match(await bring('big.json'), /^Done\. 6,000 messages/);

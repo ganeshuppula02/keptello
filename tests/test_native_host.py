@@ -156,6 +156,32 @@ def test_a_memory_kept_in_the_browser_moves_in_with_its_facts(tmp_path):
     assert [tuple(r) for r in got] == [("user", "Pune", "superseded"), ("user", "Goa", "active")]
 
 
+def test_a_question_comes_with_its_answer_and_nothing_is_saved_twice(tmp_path):
+    from keptello.store import MemoryStore
+
+    st = MemoryStore(tmp_path / "a.db", embedder=None)
+    h = Handler(lambda: st)
+
+    def say(role, content, at, chat=None, **more):
+        return h.handle({"id": 1, "method": "remember", "params": {"site": "chatgpt", "role": role, "content": content, "at": at, "chat": chat, **more}})["result"]
+
+    say("user", "how can ai reduce financial paperwork for shops", "2026-01-05T10:00:00Z")
+    say("assistant", "Let me look.", "2026-01-05T10:00:05Z", "r1")
+    say("assistant", "Full report. " + "Invoices take hours. " * 3000, "2026-01-05T10:01:00Z", "r1")
+    say("user", "thanks", "2026-01-05T10:02:00Z", "r1")
+    say("assistant", "Not the answer to that. " * 4000, "2026-01-05T10:02:10Z", "r1")
+    ask = {"site": "claude", "query": "ai for financial paperwork", "limit": 6}
+    got = h.handle({"id": 2, "method": "recall", "params": {**ask, "draft": True}})["result"]["evidence"]
+    q = next(e for e in got if e["said_by"] == "user")
+    assert q["answer"]["excerpt"].startswith("Full report.") and q["answer"]["words"] == 9002
+    assert q["answer"]["episode_id"] not in [e["episode_id"] for e in got]  # shown once, with its question
+    whole = h.handle({"id": 3, "method": "message", "params": {"id": q["answer"]["episode_id"]}})["result"]["content"]
+    assert 30_000 < len(whole) < 30_100
+    assert not any("answer" in e for e in h.handle({"id": 4, "method": "recall", "params": ask})["result"]["evidence"])
+    assert say("user", "How can AI reduce financial paperwork, for shops?", "2026-01-06T10:00:00Z", "r1", once=True) == {"skipped": "already saved"}
+    assert "skipped" not in say("user", "thanks", "2026-01-06T10:00:00Z", "r2", once=True)
+
+
 def test_the_download_on_the_website_is_the_extension():
     """After changing extension/, run: python scripts/package_extension.py"""
     import zipfile

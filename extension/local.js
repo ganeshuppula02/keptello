@@ -233,6 +233,8 @@ function findFacts(text) {
 }
 const factText = (f) => (f.predicate === "note" ? f.value : f.mine ? `user's ${f.predicate}: ${f.value}` : `user ${f.predicate} ${f.value}`);
 
+const MAX_WHOLE = 30000; // how much of one answer is inserted into a message
+
 // ---------------------------------------------------------------- the database
 
 const Local = (() => {
@@ -330,6 +332,7 @@ const Local = (() => {
   async function remember(p, given = null) {
     const ep = episode(p);
     if (!ep) return { skipped: "empty" };
+    if (p.once && await saved(ep)) return { skipped: "already saved" };
     const found = given || factsIn(ep);
     return tx("readwrite", async (episodes, facts) => {
       if (await wait(episodes.getKey(ep.id))) return { episode_id: ep.id, duplicate: true };
@@ -337,6 +340,18 @@ const Local = (() => {
       for (const f of found) await placeFact(facts, f, ep);
       return { episode_id: ep.id, facts: found.map((f) => ({ text: factText(f) })) };
     });
+  }
+
+  /** The same words, from the same side, in this chat (or saved before the chat had an address). Spaces and marks may differ. */
+  const plainWords = (s) => (s.slice(0, 2000).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 1000);
+  async function saved(ep) {
+    const want = plainWords(ep.content);
+    const rows = await tx("readonly", (episodes) => wait(episodes.getAll()));
+    return rows.some((e) => e.app === ep.app && e.role === ep.role && (!e.chat || !ep.chat || e.chat === ep.chat) && plainWords(e.content) === want);
+  }
+  async function message(p) {
+    const e = await tx("readonly", (episodes) => wait(episodes.get(String(p.id))));
+    return e && !e.flagged ? { content: e.content.length > MAX_WHOLE ? `${e.content.slice(0, MAX_WHOLE)} …[the rest is left out]` : e.content } : null;
   }
 
   /** Messages from an export, many at a time. Ones that are here, or that you deleted, are left alone. */
@@ -443,6 +458,18 @@ const Local = (() => {
         const text = excerpt(e.content, wanted);
         if ((room -= text.length + 80) < 0) break;
         evidence.push({ episode_id: e.id, excerpt: text, said_by: e.role, app: e.app, at: e.at, ...(e.title && { conversation: e.title }) });
+      }
+      // While you type, a question you asked before comes with the answer it got: that is usually what you want.
+      for (const q of p.draft ? evidence.filter((e) => e.said_by === "user") : []) {
+        const asked = rows.find((r) => r.e.id === q.episode_id).e;
+        const next = (await wait(episodes.index("at").getAll(IDBKeyRange.lowerBound(asked.at), 60)))
+          .filter((e) => e.id !== asked.id && e.app === asked.app && (asked.chat && e.chat ? e.chat === asked.chat : Date.parse(e.at) - Date.parse(asked.at) < 45 * 60000));
+        const stop = next.findIndex((e) => e.role === "user");
+        const a = next.slice(0, stop < 0 ? 6 : stop).filter((e) => !e.flagged).sort((x, y) => y.content.length - x.content.length)[0];
+        if (!a) continue;
+        const twice = evidence.findIndex((e) => e.episode_id === a.id);
+        if (twice >= 0) evidence.splice(twice, 1);
+        q.answer = { episode_id: a.id, excerpt: a.content.slice(0, 200) + (a.content.length > 200 ? "…" : ""), said_by: "assistant", app: a.app, at: a.at, words: a.content.split(/\s+/).length };
       }
       return { facts: gotFacts.map((f) => factItem(f, allFacts)), evidence, search: "keyword only" };
     });
@@ -632,5 +659,5 @@ const Local = (() => {
     });
   }
 
-  return { remember, saveMany, savedLive, recall, status, why, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
+  return { remember, message, saveMany, savedLive, recall, status, why, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
 })();

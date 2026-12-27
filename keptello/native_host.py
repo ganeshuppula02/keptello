@@ -56,6 +56,7 @@ def _app(p: dict[str, Any]) -> str:
 
 
 MAX_MESSAGE = 5_000_000
+MAX_WHOLE = 30_000  # how much of one answer is inserted into a message
 
 
 class Handler:
@@ -100,10 +101,13 @@ class Handler:
         content = (_str(p, "content", limit=MAX_MESSAGE) or "").strip()
         if len(content) < 2:
             return {"skipped": "empty"}
+        chat = _str(p, "chat", None, 200)
         # Facts the extension found or you wrote while it kept your memory in the browser (extension/local.js).
         facts = [{"subject": "user", "predicate": f["predicate"][:100], "value": f["value"][:1000], "exclusive": bool(f.get("exclusive"))}
                  for f in (p.get("facts") if isinstance(p.get("facts"), list) else [])[:MAX_FACTS]
                  if isinstance(f, dict) and isinstance(f.get("predicate"), str) and isinstance(f.get("value"), str)]
+        if p.get("once") and self.store().already_saved(content, _app(p), role, chat and f"{_app(p)}:{chat}"):
+            return {"skipped": "already saved"}
         out = self.store().remember(
             content,
             facts=facts if role == "user" else [],
@@ -112,7 +116,7 @@ class Handler:
             origin=role,  # what you typed is yours; replies are the assistant's
             scope=_str(p, "scope", "personal", 80) or "personal",
             extract_later=role == "user" or p.get("site") == "chatgpt-memory",  # your own words, and ChatGPT's notes about you
-            conversation_id=f"{_app(p)}:{chat}" if (chat := _str(p, "chat", None, 200)) else None,
+            conversation_id=f"{_app(p)}:{chat}" if chat else None,
             conversation_title=_str(p, "title", None, 300),
             external_id=_str(p, "message_id", None, 100),  # sending the same message again saves it once
             occurred_at=_str(p, "at", None, 40),  # a queued message keeps the time it was written
@@ -154,6 +158,13 @@ class Handler:
         if not url.startswith("http://127.0.0.1:"):
             raise RuntimeError("the memory inbox didn't start")
         return {"url": url}
+
+    def m_message(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        """One saved message in full, to insert an answer into another chat."""
+        text = self.store().whole_message(_str(p, "id", "", 40) or "")
+        if text is None:
+            return None
+        return {"content": text if len(text) <= MAX_WHOLE else text[:MAX_WHOLE] + " …[the rest is left out]"}
 
     def m_why(self, p: dict[str, Any]) -> dict[str, Any]:
         from . import why

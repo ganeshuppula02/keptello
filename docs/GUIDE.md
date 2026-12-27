@@ -405,6 +405,9 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
   The automated test checks the extension against stand-in pages built to match those selectors, not
   against the live sites.
 - Firefox and Safari aren't supported yet.
+- Only answers to messages you send from the message box are saved by themselves. For a chat from before Keptello, an edited message or a
+  regenerated answer, click **Memory**, then **Save this chat**: it adds what is on the page and leaves out what is already saved.
+- Ticking an AI's answer inserts all of it, up to 30,000 characters. A site may turn a long text into an attachment.
 - After the extension is updated or restarted, refresh chat pages that were already open (F5). Until then the button says *Refresh page*
   and nothing on that page is saved.
 

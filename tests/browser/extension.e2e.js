@@ -240,6 +240,61 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     assert.equal(await sw.evaluate(async () => (await Local.status()).stats.episodes), 0);
   });
 
+  const recent = () => rows("SELECT source_app, role, content, conversation_id FROM episodes ORDER BY rowid");
+  await step('Research in a new ChatGPT chat: the long answer is saved, found from Claude with its question, and inserted whole', async () => {
+    await page.goto('https://chatgpt.com/');
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('do a deep research how we can implement ai in financial side to decrease the work burden');
+    await page.keyboard.press('Enter');
+    await waitFor(() => recent().some((r) => r[2].includes('Last line of the report')), 'the long answer is saved', 9000);
+    const [q, a] = recent().slice(-2);
+    assert.deepEqual([q[1], a[1]], ['user', 'assistant']);
+    assert.ok(q[3] && q[3] === a[3], 'question and answer are in one conversation');
+    await page.goto('https://claude.ai/chat/abc123');
+    await page.addStyleTag({ content: 'form { bottom: 45vh !important }' }); // the box is in the middle on a new chat
+    await page.locator('div.ProseMirror').click();
+    await page.keyboard.type('ai in financial research');
+    const chip = page.locator('keptello-ui .chip');
+    await waitFor(async () => (await chip.locator('.count').textContent()) !== '', 'suggestion count');
+    await chip.click();
+    const answer = page.locator('keptello-ui label.answer', { hasText: 'How software can reduce' });
+    await answer.waitFor();
+    assert.match(await answer.textContent(), /AI reply, all 2,\d\d\d words · ChatGPT/);
+    assert.ok((await page.locator('keptello-ui .panel').boundingBox()).y >= 0, 'the panel stays inside the window');
+    if (SHOTS) { await sleep(300); await page.screenshot({ path: path.join(SHOTS, 'answer.png') }); }
+    await answer.locator('input').check();
+    await page.locator('keptello-ui .insert').click();
+    await waitFor(async () => (await page.locator('div.ProseMirror').innerText()).includes('Last line of the report'), 'the whole answer is in the message');
+    assert.equal((await page.locator('div.ProseMirror').innerText()).split('Last line of the report').length, 2, 'once');
+  });
+
+  await step('An answer that arrives after a refresh is saved; what was there before is not', async () => {
+    await page.goto('https://chatgpt.com/');
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('Please do deep research on tea exports');
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/c/**');
+    const before = recent().filter((r) => r[2].includes('Last line of the report')).length;
+    await page.reload();
+    await waitFor(() => recent().filter((r) => r[2].includes('Last line of the report')).length === before + 1, 'saved after the refresh', 9000);
+    assert.ok(!recent().some((r) => r[2].includes('An old reply')));
+  });
+
+  await step('Save this chat: adds what is on the page, leaves out what is here', async () => {
+    const n = recent().length;
+    await page.locator('keptello-ui .chip').click();
+    const save = page.locator('keptello-ui .save'), said = page.locator('keptello-ui .saved');
+    await save.click();
+    await said.filter({ hasText: 'Saved 1 message.' }).waitFor(); // the old reply; the question and its answer were saved live
+    assert.equal(recent().length, n + 1);
+    await page.locator('keptello-ui .close').click();
+    await page.locator('keptello-ui .chip').click();
+    await save.click();
+    await said.filter({ hasText: 'Already saved.' }).waitFor();
+    assert.equal(recent().length, n + 1);
+    await page.locator('keptello-ui .close').click();
+  });
+
   await step('A page left open while the extension restarts says to refresh, and works after it', async () => {
     const chip = page.locator('keptello-ui .chip');
     const settings = await ctx.newPage(); // as on a real computer: without Developer mode Chrome turns an unpacked extension off

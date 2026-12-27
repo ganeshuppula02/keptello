@@ -94,8 +94,40 @@ function start(A) {
     const now = Date.now();
     if (text === lastSent.text && now - lastSent.at < 3000) return; // Enter and click both fired
     lastSent = { text, at: now };
-    ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle() });
+    waitingFor(text);
+    // A new chat gets its address a moment after you send. Waiting for it keeps question and answer in one chat.
+    const at = new Date(now).toISOString();
+    let left = A.chatId() ? 0 : 16;
+    let done = false;
+    const save = () => {
+      if (done) return;
+      if (left-- > 0 && !A.chatId() && !document.hidden) return setTimeout(save, 250);
+      done = true;
+      removeEventListener("pagehide", hurry);
+      ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle(), at });
+    };
+    const hurry = () => { left = 0; save(); };
+    addEventListener("pagehide", hurry);
+    save();
     closePanel();
+  }
+
+  // The last thing you sent from this tab. Only answers to it are new; everything else on a page is history.
+  // Kept for the tab, so an answer still counts after a refresh or a visit to another chat.
+  const letters = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 150);
+  let waiting = "";
+  try { waiting = sessionStorage.getItem("keptello-sent") || ""; } catch {}
+  function waitingFor(text) {
+    waiting = letters(text);
+    try { sessionStorage.setItem("keptello-sent", waiting); } catch {}
+  }
+  /** Does this reply answer what you sent? Null when your messages can't be found on the page. */
+  function answersYou(el) {
+    const asked = every(A.asked);
+    if (!asked.length) return null;
+    const last = asked.at(-1);
+    return !!waiting && (last.innerText.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").includes(waiting)
+      && !!(last.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   }
 
   document.addEventListener(
@@ -121,9 +153,10 @@ function start(A) {
   const seenReplies = new WeakSet();
   const watching = new Map(); // element -> {text, timer}
 
-  function replies() {
+  const replies = () => every(A.reply);
+  function every(selectors) {
     const found = [];
-    for (const s of A.reply) {
+    for (const s of selectors) {
       for (const el of document.querySelectorAll(s)) {
         if (!found.some((f) => f.contains(el) || el.contains(f))) found.push(el);
       }
@@ -155,8 +188,9 @@ function start(A) {
   function scanReplies(initial) {
     for (const el of replies()) {
       if (seenReplies.has(el)) continue;
-      if (initial) seenReplies.add(el); // replies already on the page when it loaded are not new
-      else settle(el);
+      const yours = answersYou(el);
+      if (yours || (yours === null && !initial)) settle(el);
+      else if (initial) seenReplies.add(el); // replies already on the page when it loaded are not new
     }
   }
 
@@ -164,11 +198,11 @@ function start(A) {
   new MutationObserver(() => {
     if (scanQueued) return;
     scanQueued = true;
-    requestAnimationFrame(() => {
+    setTimeout(() => { // not an animation frame: those stop while the window is hidden
       scanQueued = false;
       scanReplies(false);
       place();
-    });
+    }, 50);
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   scanReplies(true);
 
@@ -177,7 +211,7 @@ function start(A) {
   setInterval(() => {
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
-      for (const el of replies()) seenReplies.add(el);
+      for (const el of replies()) if (!answersYou(el)) seenReplies.add(el);
       closePanel();
     }
   }, 500);
@@ -226,6 +260,9 @@ function start(A) {
     .primary { height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: var(--fill); color: #fff;
       font-weight: 650; font-size: 14px; cursor: pointer; }
     .primary:disabled { opacity: .45; cursor: default; }
+    label.answer { margin-left: 26px; border-left: 2px solid var(--line); border-radius: 0 9px 9px 0; }
+    .save { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    .save[hidden] { display: none; } .save:disabled { opacity: .6; cursor: default; } .saved { font-size: 12px; color: var(--mute); }
     .toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); margin-left: auto; cursor: pointer; }
     .toggle input { accent-color: var(--accent); }
     @media (prefers-color-scheme: light) { :host { --bg:#ffffff; --ink:#1f2328; --mute:#6b7280; --line:#e5e7eb; --soft:#f4f5f7; --accent:#6d28d9; --fill:#6d02df; --err:#b91c1c; } }
@@ -242,6 +279,7 @@ function start(A) {
     <footer>
       <button class="primary insert" type="button" disabled>Insert into message</button>
       <label class="toggle"><input type="checkbox" class="ignore" /> Don't remember this chat</label>
+      <button class="save" type="button" hidden>Save this chat</button><span class="saved" role="status"></span>
     </footer>
   </div>`;
   document.documentElement.appendChild(host);
@@ -253,6 +291,7 @@ function start(A) {
   const input = $(".q input");
   const insertBtn = $(".insert");
   const ignoreBox = $(".ignore");
+  const saveBtn = $(".save");
   let results = { facts: [], evidence: [] };
   let suggestOn = true;
 
@@ -272,7 +311,9 @@ function start(A) {
     if (panel.classList.contains("open")) {
       const pw = panel.offsetWidth || 380;
       panel.style.left = `${Math.max(12, Math.min(box.right - pw, innerWidth - pw - 12))}px`;
-      panel.style.bottom = `${Math.max(12, innerHeight - box.top + 44 + lift)}px`;
+      const bottom = Math.max(12, innerHeight - box.top + 44 + lift);
+      panel.style.bottom = `${bottom}px`;
+      panel.style.maxHeight = `${Math.max(220, Math.min(560, innerHeight - bottom - 12))}px`; // never past the top of the window
     }
   }
   addEventListener("resize", place);
@@ -320,7 +361,7 @@ function start(A) {
       list.append(Object.assign(document.createElement("div"), { className: "sec", textContent: title }));
       for (const it of items) {
         const row = document.createElement("label");
-        row.className = "item";
+        row.className = it.answer ? "item answer" : "item";
         const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: checked && !it.untrusted });
         cb.addEventListener("change", syncInsert);
         row._mem = it;
@@ -339,10 +380,14 @@ function start(A) {
       untrusted: f.untrusted,
       block: `- ${f.text} (since ${(f.since || "").slice(0, 10)})`,
     })), true);
-    section("From your conversations", evidence.map((e) => ({
+    const talks = evidence.flatMap((e) => (e.answer ? [e, e.answer] : [e]));
+    section("From your conversations", talks.map((e) => ({
       id: e.episode_id,
+      whole: e.said_by === "assistant", // an answer is inserted whole, not just the part shown
+      from: `${appName(e.app)}, ${(e.at || "").slice(0, 10)}`,
+      answer: !e.excerpt.startsWith("…") && talks.some((q) => q.answer === e),
       line: e.excerpt,
-      meta: [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at), e.untrusted && "not checked: read before inserting"].filter(Boolean).join(" · "),
+      meta: [e.said_by === "assistant" ? (e.words ? `AI reply, all ${e.words.toLocaleString()} words` : "AI reply") : "You", appName(e.app), fmtDate(e.at), e.untrusted && "not checked: read before inserting"].filter(Boolean).join(" · "),
       block: `- "${e.excerpt.replace(/\s+/g, " ").slice(0, 400)}" (${e.said_by === "assistant" ? "AI reply" : "I said"}, ${appName(e.app)}, ${(e.at || "").slice(0, 10)})`,
     })), false);
     syncInsert();
@@ -381,6 +426,9 @@ function start(A) {
     const s = await ask("getSettings", { chatKey: key });
     ignoreBox.checked = !!(s.ok && s.result.chatIgnored);
     ignoreBox.disabled = !key;
+    saveBtn.hidden = !every(A.asked).length || cutOff();
+    saveBtn.disabled = false;
+    $(".saved").textContent = "";
     ignoreBox.parentElement.title = key ? "" : "Available once the chat has started";
     input.value = clean(readText(composer())).slice(0, 500);
     place();
@@ -411,6 +459,29 @@ function start(A) {
   });
   ignoreBox.addEventListener("change", () => ask("ignoreChat", { chatKey: chatKey(), ignored: ignoreBox.checked }));
 
+  // ---------------------------------------------------------------- saving a chat that is already on the page
+
+  saveBtn.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    const said = $(".saved");
+    const mine = new Set(every(A.asked));
+    const all = [...mine, ...replies()].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const start = Date.now() - all.length;
+    let saved = 0, here = 0, why = "";
+    for (const [i, el] of all.entries()) {
+      const content = clean(el.innerText);
+      if (content.length < 2) continue;
+      said.textContent = `${i + 1} of ${all.length}…`;
+      const r = await ask("remember", { site: A.site, role: mine.has(el) ? "user" : "assistant", content, chatId: A.chatId(), title: chatTitle(),
+                                        at: new Date(start + i).toISOString(), once: true, message: A.messageId?.(el) || null });
+      if (!r.ok) why = r.error;
+      else if (r.result?.skipped === "already saved" || r.result?.skipped === "duplicate" || r.result?.duplicate) here++;
+      else if (r.result?.skipped) why = { off: "Memory is off for this site.", "chat not remembered": "This chat is set to not be remembered.", "replies off": "Saving AI replies is turned off." }[r.result.skipped] || "";
+      else saved++;
+    }
+    said.textContent = [saved ? `Saved ${saved} message${saved === 1 ? "" : "s"}.` : here ? "Already saved." : "", why].filter(Boolean).join(" ") || "Nothing to save.";
+  });
+
   // ---------------------------------------------------------------- inserting into the message box
 
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -439,6 +510,7 @@ function start(A) {
     const taken = !c.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
     // A site that took the paste may add the text a moment later. Inserting it as well would add it twice.
     for (let i = 0; taken && c.innerText === before && i < 40; i++) await wait(50);
+    if (taken && c.innerText === before && text.length > 1500) return "attached"; // sites turn a long paste into a file
     if (c.innerText === before) document.execCommand("insertText", false, text);
     return c.innerText !== before;
   }
@@ -448,13 +520,22 @@ function start(A) {
     const items = chosen();
     if (!items.length) return;
     insertBtn.disabled = true; // a second click must not add it again
-    const block = `${BLOCK_START}\n${items.map((i) => i.block).join("\n")}\n${BLOCK_END}\n\n`;
-    if (await insertIntoComposer(block)) {
+    const lines = await Promise.all(items.map(async (i) => {
+      const r = i.whole ? await ask("message", { id: i.id }) : null;
+      return r?.ok && r.result?.content ? `- AI reply (${i.from}):\n${r.result.content.replace(/\[(\/?memory context)/g, "($1")}` : i.block;
+    }));
+    const block = `${BLOCK_START}\n${lines.join("\n")}\n${BLOCK_END}\n\n`;
+    const done = await insertIntoComposer(block);
+    if (done) {
       // You chose these, so they were useful: they'll rank higher next time. Ones you skipped aren't penalised.
       ask("feedback", { site: A.site, recall_id: results.recall_id || null,
                         items: items.map((i) => ({ id: i.id, verdict: "helpful" })) });
-      closePanel();
-      syncInsert();
+      if (done === "attached") {
+        list.replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: "It is long, so this site may add it as an attachment. Check that it is there before you send." }));
+      } else {
+        closePanel();
+        syncInsert();
+      }
     }
     else render({ error: "Couldn't insert into this page's message box. Copy the text instead." });
   });

@@ -35,6 +35,7 @@ Keptello also downloads its search models once, from Hugging Face. That sends no
 - It runs only on chatgpt.com, chat.openai.com, claude.ai and gemini.google.com.
 - It handles **website content**: the messages you send there, the AI's replies, and each chat's title, ID and time. To
   suggest memories it also reads the message you are typing, which is looked up on your computer and not saved until you send it.
+- If you click **Save this chat**, it saves the messages that are already on that page, yours and the AI's.
 - If you choose an export file of your old chats, it reads the messages in it on your computer, shows you what it found, and saves them only
   when you say so. The file isn't uploaded.
 - It keeps these in the browser's own storage on your computer. If the Keptello program is installed, it passes them to the program

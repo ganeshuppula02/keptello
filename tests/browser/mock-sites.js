@@ -10,14 +10,25 @@ const replyHtml = ${replyHtml.toString()};
 const box = () => document.querySelector('[contenteditable=true], textarea');
 const text = () => box().tagName === 'TEXTAREA' ? box().value : box().innerText;
 function clear(){ if (box().tagName === 'TEXTAREA') box().value=''; else box().innerHTML=''; }
+const report = 'How software can reduce money paperwork\\n' + Array.from({ length: 200 }, (_, i) => 'Point ' + i + ': shops lose hours to invoices, reminders and tax returns.').join('\\n') + '\\nLast line of the report.';
+function asked(t){ const u = document.createElement('user-query'); u.style.display = 'block'; u.className='user'; u.dataset.messageAuthorRole = 'user'; u.dataset.testid = 'user-message'; u.textContent = t; thread.append(u); }
+if (location.pathname.startsWith('/c/') && sessionStorage.getItem('mock')) {   // an open chat after a refresh
+  asked(sessionStorage.getItem('mock'));
+  const wrap = document.createElement('div'); wrap.innerHTML = replyHtml('', false); thread.append(wrap);
+  setTimeout(() => { wrap.querySelector('.reply-text').innerText = report; }, 500);
+}
 function send(){
   const t = text().trim(); if (!t) return;
   setTimeout(() => {               // like the real sites: the box clears after the key/click handlers run
     clear();
-    const u = document.createElement('div'); u.className='user'; u.textContent = t; thread.append(u);
+    asked(t);
+    // like the real site: a new chat gets its address a moment later, when its answer is already on the page
+    if (location.hostname === 'chatgpt.com' && location.pathname === '/') setTimeout(() => history.pushState({}, '', '/c/chat-' + Date.now()), 300);
+    sessionStorage.setItem('mock', t);
     const wrap = document.createElement('div'); wrap.innerHTML = replyHtml('', true); thread.append(wrap);
-    const words = ('Sure. Here is a considered answer about: ' + t).split(' ');
     let i = 0; const target = wrap.querySelector('.reply-text');
+    if (/deep research/i.test(t)) { setTimeout(() => { target.innerText = report; ${finish} }, 2500); return; }
+    const words = ('Sure. Here is a considered answer about: ' + t).split(' ');
     const tick = setInterval(() => { target.textContent += (i ? ' ' : '') + words[i++]; if (i >= words.length) { clearInterval(tick); ${finish} } }, 40);
   }, 0);
 }
@@ -29,7 +40,7 @@ if (document.querySelector('.late-paste')) box().addEventListener('paste', e => 
 });
 </script></body></html>`;
 
-module.exports = {
+const pages = {
   'https://chatgpt.com/': common(
     `<button type="button" class="idea" style="position:absolute;right:0;top:-44px;height:36px;width:220px">An idea from the site</button><div id="prompt-textarea" class="ProseMirror" contenteditable="true"></div>`,
     `<button type="button" data-testid="send-button">Send</button>`,
@@ -46,3 +57,6 @@ module.exports = {
     (t) => `<model-response><message-content><div class="reply-text">${t}</div></message-content></model-response>`,
     ``),
 };
+
+pages['https://chatgpt.com/c/'] = pages['https://chatgpt.com/'];
+module.exports = pages;

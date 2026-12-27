@@ -713,6 +713,8 @@ class MemoryStore:
             kept_e.append(item)
             used += size
 
+        if draft:
+            kept_e = self._with_answers(kept_e)
         ids = [f["fact_id"] for f in kept_f] + [e["episode_id"] for e in kept_e]
         at = now_iso()
         with self.db:
@@ -734,6 +736,51 @@ class MemoryStore:
             out["note"] = ("Only weak matches: these may be about something else. Use one only if it clearly "
                            "answers the question; otherwise say nothing is stored about it.")
         return out
+
+    def _with_answers(self, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """While you type, a question you asked before comes with the answer it got: that is usually what you want."""
+        used: set[str] = set()
+        for item in evidence:
+            if item["said_by"] != "user":
+                continue
+            q = self.db.execute("SELECT rowid, * FROM episodes WHERE id=?", (item["episode_id"],)).fetchone()
+            until = "9999"
+            if not q["conversation_id"]:
+                try:
+                    until = (datetime.fromisoformat(q["occurred_at"].replace("Z", "+00:00")) + timedelta(minutes=45)).isoformat()
+                except ValueError:
+                    continue
+            replies = []
+            for r in self.db.execute(
+                    "SELECT * FROM episodes WHERE source_app=? AND (occurred_at>? OR (occurred_at=? AND rowid>?)) AND occurred_at<=?"
+                    " AND (?='' OR conversation_id=?) ORDER BY occurred_at, rowid LIMIT 6",
+                    (q["source_app"], q["occurred_at"], q["occurred_at"], q["rowid"], until,
+                     q["conversation_id"] or "", q["conversation_id"] or "")):
+                if r["role"] == "user":
+                    break
+                if r["role"] == "assistant" and not r["flagged"]:
+                    replies.append(r)
+            if replies:
+                a = max(replies, key=lambda r: len(r["content"]))
+                used.add(a["id"])
+                text = a["content"]
+                item["answer"] = {"episode_id": a["id"], "excerpt": text[:200] + ("…" if len(text) > 200 else ""),
+                                  "said_by": "assistant", "app": a["source_app"], "at": a["occurred_at"], "words": len(text.split())}
+        return [e for e in evidence if e["episode_id"] not in used]
+
+    def whole_message(self, episode_id: str) -> str | None:
+        r = self.db.execute("SELECT content FROM episodes WHERE id=? AND flagged=0 AND origin IN ('user','assistant')", (episode_id,)).fetchone()
+        return r[0] if r else None
+
+    def already_saved(self, content: str, app: str, role: str, conversation: str | None) -> bool:
+        """The same words, from the same side, in this chat (or saved before the chat had an address). Spaces and marks may differ."""
+        def plain(s: str) -> str:
+            return "".join(re.findall(r"[^\W_]+", s[:2000].lower()))[:1000]
+
+        want = plain(redact(content)[0])
+        return any(plain(r[0]) == want for r in self.db.execute(
+            "SELECT content FROM episodes WHERE source_app=? AND role=? AND (conversation_id IS NULL OR ? IS NULL OR conversation_id=?)",
+            (app, role, conversation, conversation)))
 
     last_lookup: str | None = None
 

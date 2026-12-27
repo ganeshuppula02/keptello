@@ -207,7 +207,11 @@ async function remember(msg) {
   if (content.length < 2) return { skipped: "empty" };
   if (await seenRecently(await hashText(`${msg.site}|${msg.chatId || ""}|${msg.role}|${content}`))) return { skipped: "duplicate" };
   const item = { site: msg.site, role: msg.role, content, scope: s.scope, chat: msg.chatId || null,
-                 title: msg.title || null, message_id: crypto.randomUUID(), at: new Date().toISOString() };
+                 title: msg.title || null, message_id: crypto.randomUUID(), at: msg.at || new Date().toISOString() };
+  if (msg.once) { // "Save this chat": leave out what is here already
+    item.once = true;
+    if (msg.message && msg.chatId) item.message_id = `${msg.chatId}:${msg.message}`;
+  }
   try {
     const r = await ask("remember", item);
     flushQueue();
@@ -237,6 +241,11 @@ const handlers = {
   },
   async search(msg) {
     return ask("recall", { query: msg.query, site: "popup", limit: 12, max_tokens: 3000 });
+  },
+  async message(msg) {
+    const s = await settings();
+    if (!(await agreed()) || s.paused) return null;
+    return ask("message", { id: msg.id });
   },
   async why(msg) {
     return ask("why", { fact_id: msg.fact_id });
