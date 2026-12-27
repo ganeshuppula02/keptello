@@ -184,6 +184,23 @@ def test_a_question_comes_with_its_answer_and_nothing_is_saved_twice(tmp_path):
     assert "skipped" not in say("user", "thanks", "2026-01-06T10:00:00Z", "r2", once=True)
 
 
+def test_the_latest_chats_of_your_other_ais(tmp_path):
+    from keptello.store import MemoryStore
+
+    st = MemoryStore(tmp_path / "l.db", embedder=None)
+    h = Handler(lambda: st)
+    for site, role, content, at, chat in [
+        ("chatgpt", "user", "write a script for my video", "10:00:00", "a"), ("chatgpt", "assistant", "Scene one. " * 200, "10:01:00", "a"),
+        ("chatgpt", "user", "thanks", "10:02:00", "a"), ("gemini", "user", "plan a garden", "11:00:00", "g"),
+        ("claude", "user", "something asked here", "12:00:00", "c"),
+    ]:
+        h.handle({"id": 1, "method": "remember", "params": {"site": site, "role": role, "content": content, "at": f"2026-01-05T{at}Z", "chat": chat}})
+    r = h.handle({"id": 2, "method": "recall", "params": {"site": "claude", "query": "", "latest": True}})["result"]
+    assert r["latest"] and [e["excerpt"] for e in r["evidence"]] == ["plan a garden", "write a script for my video"]
+    assert r["evidence"][1]["answer"]["words"] == 400
+    assert h.handle({"id": 3, "method": "recall", "params": {"site": "claude", "query": ""}})["result"]["evidence"] == []
+
+
 def test_an_answer_is_never_hidden_without_a_word(tmp_path, monkeypatch):
     from keptello.store import MemoryStore
 

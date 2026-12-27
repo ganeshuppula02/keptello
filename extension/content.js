@@ -209,7 +209,10 @@ function start(A) {
     seenReplies.set(el, w.text.length);
     const reply = clean(w.text); // a reply that quotes an inserted memory block mustn't store it again
     if (reply.length < 2) return;
-    const send = () => ask("remember", { site: A.site, role: "assistant", content: reply, chatId: w.chat || A.chatId(), title: chatTitle() || w.title, at: w.at });
+    const send = async () => {
+      const r = await ask("remember", { site: A.site, role: "assistant", content: reply, chatId: w.chat || A.chatId(), title: chatTitle() || w.title, at: w.at });
+      if (!cutOff()) tell(!r.ok ? "Not saved" : r.result?.episode_id ? "Saved ✓" : "");
+    };
     if (w.chat || leaving) send();
     else withAddress(send);
   }
@@ -299,6 +302,10 @@ function start(A) {
     .alone { font-size: 12px; margin-top: 4px; color: var(--accent); }
     label.answer { margin-left: 26px; border-left: 2px solid var(--line); border-radius: 0 9px 9px 0; }
     .save, .plain { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    .carry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 14px 10px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 13px; }
+    .carry[hidden] { display: none; } .carry .to { display: contents; } .carry .plain { padding: 5px 10px; font-weight: 600; background: var(--bg); }
+    .carry label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); cursor: pointer; } .carry input { accent-color: var(--accent); }
+    .carried { flex-basis: 100%; font-size: 12px; color: var(--mute); } .carried:empty { display: none; }
     .get { margin-top: 5px; font-weight: 600; }
     .save[hidden], .plain[hidden] { display: none; } .save:disabled { opacity: .6; cursor: default; } .saved { font-size: 12px; color: var(--mute); }
     .toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); margin-left: auto; cursor: pointer; }
@@ -313,6 +320,7 @@ function start(A) {
   <div class="panel" role="dialog" aria-label="Keptello memories">
     <header><b>Memories</b><span class="version"></span><button class="close" type="button" aria-label="Close">×</button></header>
     <form class="q"><input type="search" placeholder="Search your memory" aria-label="Search your memory" /></form>
+    <div class="carry" hidden><b>Continue this chat in</b><span class="to"></span><label><input type="checkbox" class="last" /> Only the last answer</label><span class="carried" role="status"></span></div>
     <div class="list" aria-live="polite"></div>
     <footer>
       <button class="primary insert" type="button" disabled>Insert into message</button>
@@ -395,7 +403,7 @@ function start(A) {
     if (!facts.length && !evidence.length) {
       list.append(Object.assign(document.createElement("div"), {
         className: "empty",
-        textContent: input.value.trim() ? "Nothing in your memory matches this yet." : "Type a message or search to see related memories.",
+        textContent: input.value.trim() ? "Nothing in your memory matches this yet." : "Nothing from your other AIs yet. Chat in one of them, and it shows up here.",
       }));
       insertBtn.disabled = true;
       return;
@@ -444,7 +452,8 @@ function start(A) {
       block: `- ${f.text} (since ${(f.since || "").slice(0, 10)})`,
     })), true);
     const talks = evidence.flatMap((e) => (e.answer ? [e, e.answer] : [e]));
-    section("From your conversations", talks.map((e) => ({
+    if (results.latest && input.value.trim()) list.append(Object.assign(document.createElement("div"), { className: "sec none", textContent: "Nothing matches these words." }));
+    section(results.latest ? "Latest from your other AIs" : "From your conversations", talks.map((e) => ({
       id: e.episode_id,
       asked: !!e.answer,
       alone: e.said_by === "user" && !e.answer && ["ChatGPT", "Claude", "Gemini"].includes(appName(e.app)) ? appName(e.app) : null,
@@ -496,7 +505,7 @@ function start(A) {
   async function answerCame() {
     const f = fetching;
     if (!f || cutOff() || !panel.classList.contains("open") || input.value !== f.query) return;
-    const r = await ask("recall", { site: A.site, query: f.query, chatId: A.chatId() });
+    const r = await look(f.query);
     const q = r.ok && (r.result?.evidence || []).find((e) => e.excerpt === f.line);
     if (!q?.answer || fetching !== f) return; // not yet: what it says stays
     fetching = null;
@@ -514,14 +523,23 @@ function start(A) {
   document.addEventListener("visibilitychange", () => document.hidden || answerCame());
   chrome.runtime.onMessage.addListener((m) => { if (m?.type === "answerSaved") answerCame(); });
 
+  /** What matches, or, with nothing to go by, what you did last in your other AIs. */
+  async function look(q) {
+    const from = { site: A.site, query: q, chatId: A.chatId() };
+    const r = q.trim() ? await ask("recall", from) : null;
+    if (r && (!r.ok || r.result?.off || r.result?.facts?.length || r.result?.evidence?.length)) return r;
+    return ask("recall", { ...from, latest: true });
+  }
+
   async function search(q) {
-    if (!q.trim() || cutOff()) {
+    if (cutOff()) {
       results = { facts: [], evidence: [] };
       render();
       return results;
     }
     render("loading");
-    const r = await ask("recall", { site: A.site, query: q, chatId: A.chatId() });
+    const r = await look(q);
+    if (input.value !== q) return null; // you typed on: the next search shows its own
     if (!r.ok) {
       render({ error: r.error });
       return null;
@@ -542,6 +560,8 @@ function start(A) {
     saveBtn.disabled = false;
     $(".details").hidden = true;
     $(".saved").textContent = "";
+    $(".carry").hidden = !replies().length || cutOff();
+    $(".carried").textContent = "";
     ignoreBox.parentElement.title = key ? "" : "Available once the chat has started";
     input.value = clean(readText(composer())).slice(0, 500);
     place();
@@ -553,7 +573,11 @@ function start(A) {
     chip.setAttribute("aria-expanded", "false");
   }
 
-  chip.addEventListener("click", () => (panel.classList.contains("open") ? closePanel() : openPanel()));
+  chip.addEventListener("click", () => {
+    if (panel.classList.contains("open")) return closePanel();
+    if (cutOff() && !readText(composer()).trim()) return location.reload(); // nothing unsent to lose
+    openPanel();
+  });
   $(".close").addEventListener("click", closePanel);
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -832,6 +856,93 @@ function start(A) {
     else render({ error: "Couldn't insert into this page's message box. Copy the text instead." });
   }
 
+  /** A word on the button for a moment. */
+  let told;
+  function tell(text) {
+    if (!text) return;
+    clearTimeout(told);
+    $(".name").textContent = text;
+    place();
+    told = setTimeout(() => {
+      $(".name").textContent = "Memory";
+      tidy();
+    }, 5000);
+  }
+
+  // ---------------------------------------------------------------- continue this chat in another AI
+
+  const CARRY_MAX = 60000;
+  const SITES = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+  /** The chat on this page as text. The last question and answer are always whole; of the rest, the oldest are left out first. */
+  function thisChat(onlyLast) { // what you brought here from a third AI stays in: this is where the work is now
+    const mine = every(A.asked), answers = replies();
+    let all = [...mine, ...answers].sort((a, b) => (isBefore(a, b) ? -1 : 1));
+    const last = answers.at(-1);
+    if (onlyLast) all = [mine.filter((m) => isBefore(m, last)).at(-1), last].filter(Boolean);
+    const said = all.map((el) => (mine.includes(el) ? `Me:\n${el.innerText.trim()}` : `${A.label}:\n${clean(replyText(el))}`).replace(/\[(\/?memory context)/g, "($1"));
+    const keep = [];
+    let size = 0;
+    for (const t of said.reverse()) {
+      if (keep.length >= 2 && size + t.length > CARRY_MAX) break;
+      keep.unshift(t);
+      size += t.length;
+    }
+    return { text: keep.join("\n\n"), left: said.length - keep.length };
+  }
+  for (const [site, name] of Object.entries(SITES)) {
+    if (site === A.site) continue;
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "plain", textContent: name });
+    let asked = false;
+    b.addEventListener("click", async () => {
+      const note = $(".carried");
+      if (replies().some(streaming)) return (note.textContent = "The answer is still being written. Wait until it is finished.");
+      const { text, left } = thisChat($(".last").checked);
+      if (!text) return (note.textContent = "Keptello can't find the messages on this page.");
+      const title = chatTitle();
+      const head = `My chat with ${A.label}${title ? `, "${title.replace(/[[\]]/g, "")}"` : ""}${left ? ` (${left} earlier messages left out)` : ""}:`;
+      const r = await ask("continueIn", { to: site, from: A.label, agree: asked, block: `${BLOCK_START}\n${head}\n\n${text}\n${BLOCK_END}\n\n` });
+      asked = !!r.result?.ask;
+      b.textContent = asked ? `Agree and open ${name}` : name;
+      note.textContent = asked ? `This opens ${name} and puts the text of this chat in its message box, as if you had pasted it. ${name} can read it there. You are asked this once.`
+        : r.ok ? `${name} is opening. Files and pictures don't go along.` : r.error;
+    });
+    $(".to").append(b);
+  }
+
+  // This tab was opened by one of those buttons: put the chat in the message box, and leave sending to you.
+  async function arrive() {
+    if (!(await ask("takeCarried", { site: A.site, look: true })).result) return;
+    for (let i = 0; i < 1200 && !composer(); i++) await wait(500); // you may have to sign in first
+    if (!composer()) return;
+    await wait(1200); // the page is still setting its box up
+    const c = (await ask("takeCarried", { site: A.site })).result;
+    if (!c) return;
+    let done = false;
+    for (let i = 0; i < 2 && !done; i++) {
+      await insertIntoComposer("Continue this work: ");
+      done = await insertIntoComposer(c.block);
+      if (done === true) {
+        await wait(1000);
+        if (!readText(composer()).trim()) done = false; // the page put a new, empty box there
+      }
+    }
+    // Only this message, and the cursor at the end of the message box, for what to do next.
+    const box = composer();
+    if (box) {
+      box.focus();
+      if ("value" in box) box.setSelectionRange(box.value.length, box.value.length);
+      else getSelection().selectAllChildren(box), getSelection().collapseToEnd();
+    }
+    const words = done === "attached" ? `Your chat from ${c.from} is long, so this site may add it as an attachment. Check that it is there, write what to do next, then send.`
+      : done ? `Your chat from ${c.from} is in the message box. Write what to do next, then send.` : `Your chat from ${c.from} couldn't be put in the message box. Copy it there instead.`;
+    list.replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: words }));
+    input.value = "";
+    insertBtn.disabled = true;
+    $(".carry").hidden = true;
+    panel.classList.add("open");
+    place();
+  }
+
   // ---------------------------------------------------------------- suggestions while typing
 
   async function refreshSettings() {
@@ -844,6 +955,8 @@ function start(A) {
   }
   refreshSettings();
   chrome.storage?.onChanged?.addListener(refreshSettings);
+
+  arrive().catch(() => {});
 
   let draftTimer;
   let lastDraft = "";

@@ -752,6 +752,18 @@ class MemoryStore:
                 top.append(rest.pop(0))
         return top
 
+    def latest_from_others(self, app: str, limit: int = 6) -> list[dict[str, Any]]:
+        """What you did last in your other AI chats, one row for each chat: the question that got the longest answer."""
+        rows = self.db.execute(
+            "SELECT * FROM episodes WHERE role='user' AND origin='user' AND flagged=0 AND source_app IN ('chatgpt-web','claude-web','gemini-web')"
+            " AND source_app<>? ORDER BY occurred_at DESC, rowid DESC LIMIT 60", (app,)).fetchall()
+        first: dict[str, dict[str, Any]] = {}
+        for e in self._with_answers([self._episode_item(r, None) for r in rows]):
+            key = e.get("conversation") or e["excerpt"]
+            if key not in first or e.get("answer", {}).get("words", 0) > first[key].get("answer", {}).get("words", 0):
+                first[key] = e  # a dict keeps the place of its first entry: chats stay in order of their last message
+        return list(first.values())[:limit]
+
     def _with_answers(self, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """While you type, a question you asked before comes with the answer it got: that is usually what you want."""
         used: set[str] = set()

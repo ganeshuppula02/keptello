@@ -22,7 +22,7 @@ function load(host) {
     storage: { local, session: area(), onChanged: ev },
     action: { async setBadgeText() {}, async setBadgeBackgroundColor() {} },
     alarms: { create() {}, onAlarm: ev },
-    tabs: { async create() {}, async query() { return []; }, onUpdated: ev },
+    tabs: { async create() {}, async query() { return []; }, onUpdated: ev, onRemoved: ev },
     runtime: {
       getManifest: () => ({ version: "0" }),
       onMessage: ev, onInstalled: ev, onStartup: ev, lastError: null,

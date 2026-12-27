@@ -438,8 +438,66 @@ const Local = (() => {
     return `${from ? "…" : ""}${text.slice(from, to).trim()}${to < text.length ? "…" : ""}`;
   }
 
+  async function withAnswers(episodes, evidence, rows) {
+    // While you type, a question you asked before comes with the answer it got: that is usually what you want.
+    for (const q of evidence.filter((e) => e.said_by === "user")) {
+      // The same question can be saved more than once: any copy may be the one that has the answer.
+      const found = [];
+      const words = rows.find((e) => e.id === q.episode_id).content;
+      for (const asked of rows.filter((e) => e.role === "user" && e.content === words).slice(0, 5)) {
+        const next = (await wait(episodes.index("at").getAll(IDBKeyRange.lowerBound(asked.at), 60)))
+          .filter((e) => e.id !== asked.id && e.app === asked.app && (asked.chat && e.chat ? e.chat === asked.chat : Date.parse(e.at) - Date.parse(asked.at) < 45 * 60000));
+        const stop = next.findIndex((e) => e.role === "user");
+        const until = stop < 0 ? next.length : stop;
+        const first = next.slice(0, until);
+        // "Before I start: which country?" is not the answer yet: that comes after you reply.
+        const asks = asked.chat && first.length && first.every((e) => e.content.length < 1500 && e.content.includes("?"));
+        const after = next.slice(until + 1), stop2 = after.findIndex((e) => e.role === "user");
+        found.push(...first, ...(asks ? after.slice(0, stop2 < 0 ? undefined : stop2) : []));
+      }
+      const a = found.sort((x, y) => y.content.length - x.content.length)[0];
+      if (!a) { // where to fetch the answer from: any copy of the question that knows its chat
+        const from = rows.find((e) => e.role === "user" && e.content === words && e.app === q.app && e.chat);
+        if (from) q.chat = from.chat;
+        continue;
+      }
+      const twice = evidence.findIndex((e) => e.episode_id === a.id);
+      if (twice >= 0) evidence.splice(twice, 1);
+      q.answer = { episode_id: a.id, excerpt: a.content.slice(0, 200) + (a.content.length > 200 ? "…" : ""), said_by: "assistant", app: a.app, at: a.at, words: a.content.split(/\s+/).length,
+                   ...(a.flagged && { untrusted: true, caution: suspicious(a.content) }) }; // never hidden without a word: you read it and decide
+    }
+  }
+
+  /** What you did last in your other AI chats, one row for each chat: the question that got the longest answer. */
+  async function latest(p) {
+    return tx("readonly", async (episodes) => {
+      const rows = [];
+      await new Promise((done, fail) => {
+        const go = episodes.index("at").openCursor(null, "prev");
+        let left = 2000;
+        go.onerror = () => fail(go.error);
+        go.onsuccess = () => {
+          const c = go.result;
+          if (!c || rows.length >= 60 || !left--) return done();
+          const e = c.value;
+          if (e.role === "user" && !e.flagged && APPS[e.app] && e.app !== appOf(p.site)) rows.push(e);
+          c.continue();
+        };
+      });
+      const items = rows.map((e) => ({ episode_id: e.id, excerpt: e.content.length > 400 ? e.content.slice(0, 400) + " …" : e.content, said_by: "user", app: e.app, at: e.at }));
+      await withAnswers(episodes, items, rows);
+      const first = new Map();
+      items.forEach((it, i) => {
+        const key = rows[i].chat ? `${it.app}:${rows[i].chat}` : it.excerpt;
+        if (!first.has(key) || (it.answer?.words || 0) > (first.get(key).answer?.words || 0)) first.set(key, it);
+      });
+      return { facts: [], evidence: [...first.values()].slice(0, p.limit || 6), latest: true };
+    });
+  }
+
   /** draft: you are typing a message, so only what is clearly about it is worth showing. Otherwise you are searching. */
   async function recall(p) {
+    if (p.latest) return latest(p);
     const asked = termsOf(String(p.query || ""));
     if (!asked.length) return { facts: [], evidence: [] };
     const core = asked.filter((t) => !FILLER_STEMS.has(t));
@@ -488,33 +546,7 @@ const Local = (() => {
         if ((room -= text.length + 80) < 0) break;
         evidence.push({ episode_id: e.id, excerpt: text, said_by: e.role, app: e.app, at: e.at, ...(e.title && { conversation: e.title }) });
       }
-      // While you type, a question you asked before comes with the answer it got: that is usually what you want.
-      for (const q of p.draft ? evidence.filter((e) => e.said_by === "user") : []) {
-        // The same question can be saved more than once: any copy may be the one that has the answer.
-        const found = [];
-        const words = rows.find((r) => r.e.id === q.episode_id).e.content;
-        for (const { e: asked } of rows.filter((r) => r.e.role === "user" && r.e.content === words).slice(0, 5)) {
-          const next = (await wait(episodes.index("at").getAll(IDBKeyRange.lowerBound(asked.at), 60)))
-            .filter((e) => e.id !== asked.id && e.app === asked.app && (asked.chat && e.chat ? e.chat === asked.chat : Date.parse(e.at) - Date.parse(asked.at) < 45 * 60000));
-          const stop = next.findIndex((e) => e.role === "user");
-          const until = stop < 0 ? next.length : stop;
-          const first = next.slice(0, until);
-          // "Before I start: which country?" is not the answer yet: that comes after you reply.
-          const asks = asked.chat && first.length && first.every((e) => e.content.length < 1500 && e.content.includes("?"));
-          const after = next.slice(until + 1), stop2 = after.findIndex((e) => e.role === "user");
-          found.push(...first, ...(asks ? after.slice(0, stop2 < 0 ? undefined : stop2) : []));
-        }
-        const a = found.sort((x, y) => y.content.length - x.content.length)[0];
-        if (!a) { // where to fetch the answer from: any copy of the question that knows its chat
-          const from = rows.find((r) => r.e.role === "user" && r.e.content === words && r.e.app === q.app && r.e.chat);
-          if (from) q.chat = from.e.chat;
-          continue;
-        }
-        const twice = evidence.findIndex((e) => e.episode_id === a.id);
-        if (twice >= 0) evidence.splice(twice, 1);
-        q.answer = { episode_id: a.id, excerpt: a.content.slice(0, 200) + (a.content.length > 200 ? "…" : ""), said_by: "assistant", app: a.app, at: a.at, words: a.content.split(/\s+/).length,
-                     ...(a.flagged && { untrusted: true, caution: suspicious(a.content) }) }; // never hidden without a word: you read it and decide
-      }
+      if (p.draft) await withAnswers(episodes, evidence, rows.map((r) => r.e));
       // Half the places are for other apps: what you asked about them here would fill the list.
       if (p.draft) {
         const rest = evidence.splice(limit).filter((e) => e.app !== appOf(p.site));

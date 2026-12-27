@@ -407,6 +407,10 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
 - Firefox and Safari aren't supported yet.
 - Only answers to messages you send from the message box are saved by themselves. For a chat from before Keptello, an edited message or a
   regenerated answer, click **Memory**, then **Save this chat**: it adds what is on the page and leaves out what is already saved.
+- **Continue this chat in** ChatGPT, Claude or Gemini (in the panel, once a chat has an answer) opens the other AI with this chat in its
+  message box, or only the last answer. You read it, write what to do next and send it yourself. It takes the messages that are loaded on
+  the page, up to about 60,000 characters, the newest first; files and pictures don't go along.
+- With an empty message box, or when nothing matches, the panel shows your latest chats from the other AIs.
 - When only your question was saved, the panel offers **Get the answer from ChatGPT** (or Claude, Gemini). It opens that chat, saves it
   and brings you back with both ticked. If you tick a question whose answer is missing or not ticked, the main button gets the answer first;
   **Insert only my question** is next to it.

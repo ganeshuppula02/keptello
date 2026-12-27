@@ -145,9 +145,11 @@ class Handler:
     def m_recall(self, p: dict[str, Any]) -> dict[str, Any]:
         self.tick()
         q = (_str(p, "query", "", 4000) or "").strip()
+        limit = int(p.get("limit", 6))
+        if p.get("latest"):
+            return {"facts": [], "evidence": self.store().latest_from_others(_app(p), max(1, min(limit, 20))), "latest": True}
         if not q:
             return {"facts": [], "evidence": []}
-        limit = int(p.get("limit", 6))
         return self.store().recall(
             q,
             scope=_str(p, "scope", None, 80),

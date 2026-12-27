@@ -239,7 +239,7 @@ const handlers = {
   async recall(msg) {
     const s = await settings();
     if (!(await agreed()) || s.paused || !s.sites[msg.site]) return { facts: [], evidence: [], off: true };
-    return ask("recall", { query: msg.query, site: msg.site, chat: msg.chatId || null, limit: 6, max_tokens: 1200, draft: true });
+    return ask("recall", { query: msg.query, site: msg.site, chat: msg.chatId || null, limit: 6, max_tokens: 1200, draft: true, latest: !!msg.latest });
   },
   async search(msg) {
     return ask("recall", { query: msg.query, site: "popup", limit: 12, max_tokens: 3000 });
@@ -273,6 +273,31 @@ const handlers = {
     const r = await call("inbox", {}, 30000);
     await chrome.tabs.create({ url: r.url });
     return { opened: true };
+  },
+  // "Continue in …": the chat you are in goes to the message box of another AI, in a new tab. It is held in memory for that tab
+  // alone, never on disk, and for ten minutes at most. Nothing is sent: you read it there and send it yourself.
+  async continueIn(msg) {
+    if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    const url = { chatgpt: "https://chatgpt.com/", claude: "https://claude.ai/new", gemini: "https://gemini.google.com/app" }[msg.to];
+    if (!url || typeof msg.block !== "string") throw new Error("unknown site");
+    // New in 0.8: the privacy page promises to ask before text goes anywhere new.
+    if (!(await chrome.storage.local.get("agreedCarry")).agreedCarry) {
+      if (!msg.agree) return { ask: true };
+      await chrome.storage.local.set({ agreedCarry: new Date().toISOString() });
+    }
+    const tab = await chrome.tabs.create({ url: "about:blank" });
+    await chrome.storage.session.set({ [`carry-${tab.id}`]: { to: msg.to, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block) } });
+    await chrome.tabs.update(tab.id, { url });
+    return { opened: true };
+  },
+  // look: only ask whether there is something for this tab.
+  async takeCarried(msg, sender) {
+    const key = `carry-${sender?.tab?.id}`;
+    const c = (await chrome.storage.session.get(key))[key];
+    if (!c || c.to !== msg.site) return null;
+    const late = Date.now() - c.at > 600000;
+    if (late || !msg.look) await chrome.storage.session.remove(key);
+    return late ? null : msg.look ? { waiting: true } : { block: c.block, from: c.from };
   },
   // "Get the answer": opens the chat your question was asked in. The page there saves itself (fetchAnswer in content.js).
   async getAnswer(msg, sender) {
@@ -396,3 +421,4 @@ chrome.runtime.onInstalled.addListener(async () => {
   if (!(await agreed())) await handlers.openWelcome();
 });
 chrome.runtime.onStartup.addListener(() => updateBadge());
+chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(`carry-${id}`).catch(() => {}));

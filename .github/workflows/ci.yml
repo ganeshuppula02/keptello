@@ -79,6 +79,8 @@ jobs:
         run: PYTHON=.venv/bin/python node tests/browser/extension.e2e.js
       - name: End-to-end test of the extension without the program
         run: PYTHON=.venv/bin/python node tests/browser/local.e2e.js
+      - name: End-to-end test of continuing a chat in another AI
+        run: node tests/browser/carry.e2e.js
       - name: End-to-end test of the memory inbox page
         run: PYTHON=.venv/bin/python node tests/browser/inbox.e2e.js
       - name: Test a new user's first minutes
