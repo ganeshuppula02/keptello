@@ -55,7 +55,7 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
   });
   // Keep every other request to these sites (icons and so on) off the network.
   // Registered first: in Playwright the route added last wins, so the pages below take priority.
-  await ctx.route(/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//, (r) => r.fulfill({ status: 204, body: '' }));
+  await ctx.route(/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com)\//, (r) => r.fulfill({ status: 204, body: '' }));
   for (const [url, html] of Object.entries(MOCKS)) {
     await ctx.route(url + '*', (r) => r.fulfill({ contentType: 'text/html', body: html }));
   }
@@ -73,7 +73,7 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
   await step('Nothing is read or saved before you agree on the welcome page', async () => {
     const welcome = ctx.pages().find((p) => p.url().endsWith('/welcome.html')) || (await ctx.waitForEvent('page', { predicate: (p) => p.url().endsWith('/welcome.html') }));
     await page.goto('https://chatgpt.com/');
-    await page.locator('#prompt-textarea').click();
+    await page.locator('div.ProseMirror').click();
     await page.keyboard.type('Typed before agreeing.');
     await page.keyboard.press('Enter');
     await sleep(2500);
@@ -96,7 +96,7 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
 
   await step('ChatGPT: a sent message is saved, an old reply is not, the new reply is', async () => {
     await page.goto('https://chatgpt.com/');
-    const box = page.locator('#prompt-textarea');
+    const box = page.locator('div.ProseMirror');
     await box.click();
     await waitFor(async () => {
       const [a, b] = [await page.locator('keptello-ui .chip').boundingBox(), await page.locator('.idea').boundingBox()];
@@ -219,7 +219,7 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     sw = ctx.serviceWorkers()[0];
     await sw.evaluate(() => { try { port && port.disconnect(); } catch {} port = null; });
     await page.goto('https://chatgpt.com/');
-    await page.locator('#prompt-textarea').click();
+    await page.locator('div.ProseMirror').click();
     await page.keyboard.type('Saved later, when Keptello is reachable again.');
     await page.keyboard.press('Enter');
     await waitFor(async () => (await sw.evaluate(async () => (await chrome.storage.local.get('queue')).queue?.length || 0)) >= 1, 'message queued');
@@ -233,7 +233,7 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     await sw.evaluate(async () => { await chrome.storage.local.remove(['program', 'agreedTo']); probedAt = 0; });
     await page.goto('https://chatgpt.com/');
     await page.locator('keptello-ui .chip').waitFor({ state: 'attached' });
-    await page.locator('#prompt-textarea').click();
+    await page.locator('div.ProseMirror').click();
     await page.keyboard.type('Still in the program after the update.');
     await page.keyboard.press('Enter');
     await waitFor(() => rows("SELECT content FROM episodes").flat().some((c) => c.includes('after the update')), 'saved in the program');
@@ -243,7 +243,7 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
   const recent = () => rows("SELECT source_app, role, content, conversation_id FROM episodes ORDER BY rowid");
   await step('Research in a new ChatGPT chat: the long answer is saved, found from Claude with its question, and inserted whole', async () => {
     await page.goto('https://chatgpt.com/');
-    await page.locator('#prompt-textarea').click();
+    await page.locator('div.ProseMirror').click();
     await page.keyboard.type('do a deep research how we can implement ai in financial side to decrease the work burden');
     await page.keyboard.press('Enter');
     await waitFor(() => recent().some((r) => r[2].includes('Last line of the report')), 'the long answer is saved', 9000);
@@ -261,9 +261,10 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     await answer.waitFor();
     assert.match(await answer.textContent(), /AI reply, all 2,\d\d\d words · ChatGPT/);
     assert.ok((await page.locator('keptello-ui .panel').boundingBox()).y >= 0, 'the panel stays inside the window');
-    if (SHOTS) { await sleep(300); await page.screenshot({ path: path.join(SHOTS, 'answer.png') }); }
+    if (SHOTS) { await page.bringToFront(); await sleep(400); await page.screenshot({ path: path.join(SHOTS, 'answer.png') }); }
     await page.locator('keptello-ui label.item', { hasText: 'do a deep research' }).first().locator('input').check();
     assert.ok(!(await answer.locator('input').isChecked()), 'an answer that reads like an order is yours to tick');
+    assert.equal(await page.locator('keptello-ui .insert').textContent(), 'Insert without the answer');
     assert.match(await answer.locator('.alone').textContent(), /Tick this yourself.*always ask you before it can transfer money/);
     await answer.locator('input').check();
     await page.locator('keptello-ui .insert').click();
@@ -273,7 +274,7 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
 
   await step('An answer that arrives after a refresh is saved; what was there before is not', async () => {
     await page.goto('https://chatgpt.com/');
-    await page.locator('#prompt-textarea').click();
+    await page.locator('div.ProseMirror').click();
     await page.keyboard.type('Please do deep research on tea exports');
     await page.keyboard.press('Enter');
     await page.waitForURL('**/c/**');
@@ -288,7 +289,7 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     execFileSync(PY, ['-c', `import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); a=c.execute("SELECT conversation_id FROM episodes WHERE content=?",(sys.argv[2],)).fetchone()[0]
 c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a,)); c.execute("UPDATE episodes SET conversation_id=NULL, occurred_at=? WHERE content=?",(sys.argv[3],sys.argv[2])); c.commit()`, db, said, day], { stdio: ['ignore', 'ignore', 'inherit'] });
     const look = async () => {
-      await page.locator('#prompt-textarea').click();
+      await page.locator('div.ProseMirror').click();
       await page.keyboard.type('research on tea exports');
       await page.locator('keptello-ui .chip').click();
       await page.locator('keptello-ui label.item', { hasText: said }).first().locator('input').check();
@@ -305,6 +306,20 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     await page.locator('keptello-ui label.answer', { hasText: 'How software can reduce' }).first().waitFor();
     await page.reload();
     await page.locator('keptello-ui .chip').waitFor();
+  });
+
+  await step("ChatGPT's older page still works, and nothing from a hidden chat was ever saved", async () => {
+    const back = page.url();
+    await page.goto('https://chat.openai.com/');
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('A question on the older page');
+    await page.keyboard.press('Enter');
+    await waitFor(() => recent().some((r) => r[1] === 'assistant' && r[2].endsWith('A question on the older page')), 'its answer is saved', 9000);
+    const all = recent().map((r) => r[2]).join('\n');
+    assert.ok(!/Hidden answer|Another chat|Worked for 1m/.test(all), 'only the words of the chat you see');
+    await page.goto(back);
+    await page.locator('keptello-ui .chip').waitFor();
+    await sleep(1000);
   });
 
   await step('Save this chat: adds what is on the page, leaves out what is here', async () => {
@@ -330,7 +345,7 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     await settings.close();
     await sw.evaluate(() => setTimeout(() => chrome.runtime.reload(), 50)).catch(() => {});
     await chip.filter({ hasText: 'Refresh page' }).waitFor({ timeout: 15000 });
-    await page.locator('#prompt-textarea').click();
+    await page.locator('div.ProseMirror').click();
     await page.keyboard.type('What do I like?');
     await chip.click();
     await page.locator('keptello-ui .list', { hasText: 'has to be refreshed' }).waitFor();
@@ -349,7 +364,7 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     await page.reload();
     await chip.filter({ hasText: 'Memory' }).waitFor({ timeout: 15000 });
     assert.equal(await page.locator('keptello-ui .version').textContent(), '99.0.0');
-    await page.locator('#prompt-textarea').click();
+    await page.locator('div.ProseMirror').click();
     await page.keyboard.type('Sent after the restart.');
     await page.keyboard.press('Enter');
     await waitFor(() => rows("SELECT content FROM episodes").flat().some((c) => c.includes('after the restart')), 'saved again');

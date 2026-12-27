@@ -176,7 +176,7 @@ def test_a_question_comes_with_its_answer_and_nothing_is_saved_twice(tmp_path):
     assert q["answer"]["excerpt"].startswith("Full report.") and q["answer"]["words"] == 9002
     assert q["answer"]["episode_id"] not in [e["episode_id"] for e in got]  # shown once, with its question
     whole = h.handle({"id": 3, "method": "message", "params": {"id": q["answer"]["episode_id"]}})["result"]["content"]
-    assert 30_000 < len(whole) < 30_100
+    assert len(whole) == 63_012
     assert not any("answer" in e for e in h.handle({"id": 4, "method": "recall", "params": ask})["result"]["evidence"])
     assert say("user", "How can AI reduce financial paperwork, for shops?", "2026-01-06T10:00:00Z", "r1", once=True) == {"skipped": "already saved", "at": "2026-01-05T10:00:00Z"}
     # The question was saved before the chat had an address. Now it has, so an answer added days later still belongs to it.
@@ -206,6 +206,19 @@ def test_an_answer_is_never_hidden_without_a_word(tmp_path):
     # Saved late, after the next question; saving the chat again puts it back with its own question.
     assert look(("user", q, "10:00:00", "c"), ("user", "pick one for me", "10:05:00", "c"), ("assistant", report, "12:00:00", "c"),
                 ("user", q, "13:00:00", "c", 1), ("assistant", report, "10:00:01", "c", 1), id="late")[1]["excerpt"].startswith("Report.")
+    # A question back is not the answer yet.
+    assert look(("user", q, "10:00:00", "c"), ("assistant", "Before I start: which country?", "10:01:00", "c"), ("user", "India", "10:02:00", "c"),
+                ("assistant", report, "10:05:00", "c"), ("user", "thanks", "10:06:00", "c"), ("assistant", "Any time. " * 900, "10:07:00", "c"), id="back")[1]["excerpt"].startswith("Report.")
+    # Saved while it was being written: saving the chat again adds the whole of it.
+    assert look(("user", q, "10:00:00", "c"), ("assistant", report[:900], "10:01:00", "c", 1), ("assistant", report, "10:01:00", "c", 1), id="part")[1]["words"] > 500
+    # Your own later messages here about it don't crowd it out.
+    from keptello.store import MemoryStore
+    h = Handler(lambda: st)
+    st = MemoryStore(tmp_path / "crowd.db", embedder=None)
+    for site, role, content in [("chatgpt", "user", q), ("chatgpt", "assistant", report)] + [("claude", "user", f"ai financial paperwork plan {i}") for i in range(12)]:
+        h.handle({"id": 1, "method": "remember", "params": {"site": site, "role": role, "content": content, "chat": site, "at": "2026-01-05T10:00:00.000Z"}})
+    found = h.handle({"id": 2, "method": "recall", "params": {"site": "claude", "query": "ai financial paperwork plan", "draft": True, "limit": 6}})["result"]["evidence"]
+    assert len(found) == 6 and any("answer" in e for e in found)
 
 
 def test_the_download_on_the_website_is_the_extension():

@@ -410,7 +410,7 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
 - An answer with a sentence that reads like an order to an AI ("always … send …") is shown with that sentence, below the question it
   answers, but isn't ticked for you. Nothing else suggests it.
 - After an update of the program, the extension starts again with its new files by itself, within about a minute.
-- Ticking an AI's answer inserts all of it, up to 30,000 characters. A site may turn a long text into an attachment.
+- Ticking an AI's answer inserts all of it, up to 100,000 characters. A site may turn a long text into an attachment.
 - After the extension is updated or restarted, refresh chat pages that were already open (F5). Until then the button says *Refresh page*
   and nothing on that page is saved.
 

@@ -663,6 +663,7 @@ class MemoryStore:
         max_tokens: int = 2000,
         client_app: str = "unknown",
         draft: bool = False,
+        chat: str | None = None,
     ) -> dict[str, Any]:
         """draft: the query is text the user is still typing. It is searched but never written down."""
         q, related = _recall_query(query)
@@ -678,7 +679,8 @@ class MemoryStore:
         qvec = self._query_vector(query)
         if q or qvec is not None:
             facts = self._search_facts(q, qvec, scope_n, as_of_iso, include_untrusted, limit, related)
-            evidence = self._search_episodes(q, qvec, scope_n, as_of_iso, include_untrusted, limit, related=related, query=None if draft else query)
+            evidence = self._search_episodes(q, qvec, scope_n, as_of_iso, include_untrusted, limit * 4 if draft else limit, related=related,
+                                             query=None if draft else query, flagged_replies=draft, not_chat=chat if draft else None)
             # The message each fact came from is evidence too, even if it shares no words with the query.
             seen = {e["episode_id"] for e in evidence}
             for f in facts:
@@ -698,6 +700,9 @@ class MemoryStore:
 
         facts, evidence = _limit_weak(facts), _limit_weak(evidence)
 
+        if draft:
+            evidence = self._draft_pick(self._with_answers(evidence), limit, client_app)
+
         # Fit to budget: facts first (dense), then evidence.
         used, kept_f, kept_e = 0, [], []
         for item in facts:
@@ -713,8 +718,6 @@ class MemoryStore:
             kept_e.append(item)
             used += size
 
-        if draft:
-            kept_e = self._with_answers(kept_e)
         ids = [f["fact_id"] for f in kept_f] + [e["episode_id"] for e in kept_e]
         at = now_iso()
         with self.db:
@@ -737,10 +740,23 @@ class MemoryStore:
                            "answers the question; otherwise say nothing is stored about it.")
         return out
 
+    @staticmethod
+    def _draft_pick(items: list[dict[str, Any]], limit: int, app: str) -> list[dict[str, Any]]:
+        """The best matches, with half the places kept for other apps: what you asked about them here would fill the list."""
+        top, rest = items[:limit], [e for e in items[limit:] if e["app"] != app]
+        for i in range(len(top) - 1, -1, -1):
+            if not rest or sum(e["app"] != app for e in top) >= (limit + 1) // 2:
+                break
+            if top[i]["app"] == app:
+                del top[i]
+                top.append(rest.pop(0))
+        return top
+
     def _with_answers(self, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """While you type, a question you asked before comes with the answer it got: that is usually what you want."""
         used: set[str] = set()
-        for item in evidence:
+        place = {e["episode_id"]: i for i, e in enumerate(evidence)}
+        for item in list(evidence):
             if item["said_by"] != "user":
                 continue
             # The same question can be saved more than once: any copy may be the one that has the answer.
@@ -753,13 +769,19 @@ class MemoryStore:
                 continue
             a = max(replies, key=lambda r: len(r["content"]))
             used.add(a["id"])
+            if place.get(a["id"], len(evidence)) < place[item["episode_id"]]:  # the answer matched better than its question
+                place[item["episode_id"]] = place[a["id"]] - 0.5
             text = a["content"]
             item["answer"] = {"episode_id": a["id"], "excerpt": text[:200] + ("…" if len(text) > 200 else ""),
                               "said_by": "assistant", "app": a["source_app"], "at": a["occurred_at"], "words": len(text.split())}
             if a["flagged"]:  # never hidden without a word: the user reads it and decides
                 item["answer"]["untrusted"] = True
                 item["answer"]["caution"] = suspicious_part(text)
-        return [e for e in evidence if e["episode_id"] not in used]
+        for e in evidence:
+            r = self.db.execute("SELECT content, flagged FROM episodes WHERE id=?", (e["episode_id"],)).fetchone()
+            if r["flagged"]:
+                e["untrusted"], e["caution"] = True, suspicious_part(r["content"])
+        return sorted((e for e in evidence if e["episode_id"] not in used), key=lambda e: place[e["episode_id"]])
 
     def _replies_to(self, q: sqlite3.Row) -> list[sqlite3.Row]:
         until, asked = "9999", q["occurred_at"].replace("Z", "")
@@ -772,10 +794,13 @@ class MemoryStore:
         for r in self.db.execute(
                 # Without the Z, "10:00:00" sorts before "10:00:00.001", as it should.
                 "SELECT *, replace(occurred_at,'Z','') AS t FROM episodes WHERE source_app=? AND (t>? OR (t=? AND rowid>?)) AND t<=?"
-                " AND (?='' OR conversation_id=?) ORDER BY t, rowid LIMIT 6",
+                " AND (?='' OR conversation_id=?) ORDER BY t, rowid LIMIT 60",
                 (q["source_app"], asked, asked, q["rowid"], until,
                  q["conversation_id"] or "", q["conversation_id"] or "")):
             if r["role"] == "user":
+                # "Before I start: which country?" is not the answer yet: that comes after you reply.
+                if q["conversation_id"] and replies and all(len(x["content"]) < CHUNK_MIN and "?" in x["content"] for x in replies):
+                    continue
                 break
             if r["role"] == "assistant":
                 replies.append(r)
@@ -790,14 +815,15 @@ class MemoryStore:
         Spaces and marks may differ. at: when it was said, going by the message before it on the page. An answer that was
         given a later time, after your next question, goes back to its own question."""
         def plain(s: str) -> str:
-            return "".join(re.findall(r"[^\W_]+", s[:2000].lower()))[:1000]
+            return "".join(re.findall(r"[^\W_]+", s.lower()))
 
         want = plain(redact(content)[0])
         for r in self.db.execute(
                 "SELECT id, content, occurred_at, conversation_id FROM episodes WHERE source_app=? AND role=?"
                 " AND (conversation_id IS NULL OR ? IS NULL OR conversation_id=?) ORDER BY conversation_id IS NULL, occurred_at DESC",
                 (app, role, conversation, conversation)).fetchall():
-            if plain(r["content"]) == want:
+            have = plain(r["content"])
+            if have[:1000] == want[:1000] and len(have) >= 0.98 * len(want):  # not a part of it, saved while it was being written
                 if conversation and not r["conversation_id"]:
                     with self.db:
                         self.db.execute("UPDATE episodes SET conversation_id=? WHERE id=?", (conversation, r["id"]))
@@ -904,11 +930,14 @@ class MemoryStore:
         return scored[:limit]
 
     def _search_episodes(self, q, qvec, scope, as_of, include_untrusted, limit, extra_where="", extra_args=(),
-                         rank_by_time=False, related=None, query=None):
+                         rank_by_time=False, related=None, query=None, flagged_replies=False, not_chat=None):
         qterms = set(query_terms(" ".join(re.findall(r'"([^"]+)"', q or ""))))
         where, args = "1=1", []
         if not include_untrusted:
-            where += " AND e.flagged=0 AND e.origin IN ('user','assistant')"
+            where += (" AND (e.flagged=0 OR e.origin='assistant')" if flagged_replies else " AND e.flagged=0") + " AND e.origin IN ('user','assistant')"
+        if not_chat:  # what is on the screen already
+            where += " AND e.conversation_id IS NOT ?"
+            args.append(not_chat)
         if scope:
             where += " AND e.scope=?"
             args.append(scope)

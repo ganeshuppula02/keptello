@@ -10,6 +10,7 @@ Response: {"id": 7, "ok": true, "result": {...}}  or  {"id": 7, "ok": false, "er
 
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import sys
@@ -56,7 +57,7 @@ def _app(p: dict[str, Any]) -> str:
 
 
 MAX_MESSAGE = 5_000_000
-MAX_WHOLE = 30_000  # how much of one answer is inserted into a message
+MAX_WHOLE = 100_000  # how much of one answer is inserted into a message
 
 
 class Handler:
@@ -121,6 +122,10 @@ class Handler:
             external_id=_str(p, "message_id", None, 100),  # sending the same message again saves it once
             occurred_at=_str(p, "at", None, 40),  # a queued message keeps the time it was written
         )
+        if p.get("once") and out.get("duplicate") and p.get("message_id"):
+            # The same message, longer: what is here was saved while it was still being written.
+            more = hashlib.sha256(content.encode("utf-8", "replace")).hexdigest()[:12]
+            return self.m_remember({**p, "once": False, "message_id": f"{p['message_id'][:80]}:{more}"})
         self.tick()  # after saving, so a configured extractor sees this message too
         return out
 
@@ -137,6 +142,7 @@ class Handler:
             max_tokens=max(200, min(int(p.get("max_tokens", 1200)), 4000)),
             client_app=_app(p),
             draft=bool(p.get("draft")),
+            chat=f"{_app(p)}:{c}" if (c := _str(p, "chat", None, 200)) else None,
         )
 
     def m_inbox(self, p: dict[str, Any]) -> dict[str, Any]:

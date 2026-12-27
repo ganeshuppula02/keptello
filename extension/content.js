@@ -66,13 +66,6 @@ function start(A) {
 
   // ---------------------------------------------------------------- finding things
 
-  const first = (sels, root = document) => {
-    for (const s of sels) {
-      const el = root.querySelector(s);
-      if (el) return el;
-    }
-    return null;
-  };
   const composer = () => {
     for (const s of A.composer) {
       for (const el of document.querySelectorAll(s)) {
@@ -90,11 +83,13 @@ function start(A) {
 
   function captureSend() {
     const text = clean(readText(composer()));
-    if (text.length < 2) return;
+    if (!text) return;
     const now = Date.now();
     if (text === lastSent.text && now - lastSent.at < 3000) return; // Enter and click both fired
     lastSent = { text, at: now };
     waitingFor(text);
+    closePanel();
+    if (text.length < 2) return; // "2" isn't worth keeping, but its answer may be
     // A new chat gets its address a moment after you send. Waiting for it keeps question and answer in one chat.
     const at = new Date(now).toISOString();
     let left = A.chatId() ? 0 : 16;
@@ -109,12 +104,14 @@ function start(A) {
     const hurry = () => { left = 0; save(); };
     addEventListener("pagehide", hurry);
     save();
-    closePanel();
   }
 
   // The last thing you sent from this tab. Only answers to it are new; everything else on a page is history.
   // Kept for the tab, so an answer still counts after a refresh or a visit to another chat.
-  const letters = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 150);
+  // Compared by letters only: message boxes turn "1." into a list and change spaces and marks.
+  const onlyLetters = (t) => (t.toLowerCase().match(/\p{L}+/gu) || t.match(/\S+/g) || []).join("");
+  const letters = (t) => onlyLetters(t).slice(0, 150);
+  const yours = new WeakSet();
   let waiting = "";
   try { waiting = sessionStorage.getItem("keptello-sent") || ""; } catch {}
   function waitingFor(text) {
@@ -123,11 +120,14 @@ function start(A) {
   }
   /** Does this reply answer what you sent? Null when your messages can't be found on the page. */
   function answersYou(el) {
+    if (yours.has(el)) return true; // your message may have been taken off the page since: long chats do that
     const asked = every(A.asked);
     if (!asked.length) return null;
     const last = asked.at(-1);
-    return !!waiting && (last.innerText.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").includes(waiting)
+    const is = !!waiting && onlyLetters(last.innerText).includes(waiting)
       && !!(last.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (is) yours.add(el);
+    return is;
   }
 
   document.addEventListener(
@@ -150,7 +150,7 @@ function start(A) {
 
   // ---------------------------------------------------------------- saving replies
 
-  const seenReplies = new WeakSet();
+  const seenReplies = new WeakMap(); // reply -> true for history, or how long it was when it was saved
   const watching = new Map(); // element -> {text, timer}
 
   const replies = () => every(A.reply);
@@ -158,6 +158,7 @@ function start(A) {
     const found = [];
     for (const s of selectors) {
       for (const el of document.querySelectorAll(s)) {
+        if (!el.getClientRects().length) continue; // chats you looked at before stay on the page, hidden
         if (!found.some((f) => f.contains(el) || el.contains(f))) found.push(el);
       }
       if (found.length) break;
@@ -165,32 +166,57 @@ function start(A) {
     return found;
   }
 
-  const streaming = (el) =>
-    el.closest("[data-is-streaming='true']") !== null || first(A.streaming) !== null;
+  // A site may keep its stop button on the page, hidden, so only one you can see counts.
+  const streaming = (el) => el.closest("[data-is-streaming='true']") !== null
+    || A.streaming.some((s) => [...document.querySelectorAll(s)].some((b) => b.getClientRects().length));
 
+  /** The words of a reply, without the buttons and notes the site puts around them. */
+  function replyText(el) {
+    const parts = A.text ? [...el.querySelectorAll(A.text)].filter((x) => !x.parentElement.closest(A.text) || !el.contains(x.parentElement.closest(A.text))) : [];
+    return parts.length ? parts.map((x) => x.innerText.trim()).filter(Boolean).join("\n\n") : el.innerText.trim();
+  }
+
+  // Saved once its text has stopped changing and the site has stopped writing. A site that never says it has stopped
+  // is believed for a minute. If the text goes on after that, the longer version is saved too.
   function settle(el) {
-    const text = el.innerText.trim();
+    const text = replyText(el);
     const w = watching.get(el);
     if (w && w.text === text) return;
     if (w) clearTimeout(w.timer);
-    const timer = setTimeout(() => {
-      if (streaming(el)) return settle(el);
-      const now = el.innerText.trim();
+    const since = Date.now();
+    const check = () => {
+      const now = replyText(el);
       if (now !== text) return settle(el);
-      watching.delete(el);
-      seenReplies.add(el);
-      const reply = clean(now); // a reply that quotes an inserted memory block mustn't store it again
-      if (reply.length >= 2) ask("remember", { site: A.site, role: "assistant", content: reply, chatId: A.chatId(), title: chatTitle() });
-    }, REPLY_SETTLE_MS);
-    watching.set(el, { text, timer });
+      if (streaming(el) && Date.now() - since < 60000) {
+        watching.get(el).timer = setTimeout(check, REPLY_SETTLE_MS);
+        return;
+      }
+      saveReply(el);
+    };
+    watching.set(el, { text, chat: w?.chat || A.chatId(), title: chatTitle(),
+                       at: w?.at || new Date().toISOString(), // when it began: your next question may come before it is saved
+                       timer: setTimeout(check, REPLY_SETTLE_MS) });
   }
+  function saveReply(el) {
+    const w = watching.get(el);
+    clearTimeout(w.timer);
+    watching.delete(el);
+    seenReplies.set(el, w.text.length);
+    const reply = clean(w.text); // a reply that quotes an inserted memory block mustn't store it again
+    if (reply.length >= 2) ask("remember", { site: A.site, role: "assistant", content: reply, chatId: w.chat || A.chatId(), title: chatTitle() || w.title, at: w.at });
+  }
+  // Leaving right after an answer is finished: don't wait for it to settle.
+  addEventListener("pagehide", () => {
+    for (const el of [...watching.keys()]) if (!streaming(el)) saveReply(el);
+  });
 
   function scanReplies(initial) {
     for (const el of replies()) {
-      if (seenReplies.has(el)) continue;
+      const saved = seenReplies.get(el);
+      if (saved === true || (saved && replyText(el).length <= saved * 1.02 + 10)) continue;
       const yours = answersYou(el);
       if (yours || (yours === null && !initial)) settle(el);
-      else if (initial) seenReplies.add(el); // replies already on the page when it loaded are not new
+      else if (initial) seenReplies.set(el, true); // replies already on the page when it loaded are not new
     }
   }
 
@@ -211,7 +237,7 @@ function start(A) {
   setInterval(() => {
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
-      for (const el of replies()) if (!answersYou(el)) seenReplies.add(el);
+      for (const el of replies()) if (!answersYou(el)) seenReplies.set(el, true);
       closePanel();
     }
   }, 500);
@@ -297,6 +323,7 @@ function start(A) {
   const saveBtn = $(".save");
   let results = { facts: [], evidence: [] };
   let suggestOn = true;
+  let inserting = false;
 
   let lift = 0; // how far to move the button up, so it doesn't cover one of the site's
   function place() {
@@ -314,9 +341,10 @@ function start(A) {
     if (panel.classList.contains("open")) {
       const pw = panel.offsetWidth || 380;
       panel.style.left = `${Math.max(12, Math.min(box.right - pw, innerWidth - pw - 12))}px`;
-      const bottom = Math.max(12, innerHeight - box.top + 44 + lift);
+      // On a new chat the box is in the middle: rather cover part of it than show a list too small to see the answer in.
+      const bottom = Math.max(12, Math.min(innerHeight - box.top + 44 + lift, innerHeight - 12 - Math.min(460, innerHeight - 24)));
       panel.style.bottom = `${bottom}px`;
-      panel.style.maxHeight = `${Math.max(220, Math.min(560, innerHeight - bottom - 12))}px`; // never past the top of the window
+      panel.style.maxHeight = `${Math.min(560, innerHeight - bottom - 12)}px`; // never past the top of the window
     }
   }
   addEventListener("resize", place);
@@ -419,8 +447,9 @@ function start(A) {
   }
   function syncInsert() {
     const n = chosen().length;
-    insertBtn.disabled = n === 0;
-    insertBtn.textContent = n ? `Insert ${n} into message` : "Insert into message";
+    insertBtn.disabled = n === 0 || inserting;
+    const left = [...list.querySelectorAll("label.answer")].some((a) => !a.querySelector("input").checked && a.previousElementSibling?.querySelector("input")?.checked);
+    insertBtn.textContent = n ? left ? "Insert without the answer" : `Insert ${n} into message` : "Insert into message";
   }
 
   async function search(q) {
@@ -447,7 +476,7 @@ function start(A) {
     const s = await ask("getSettings", { chatKey: key });
     ignoreBox.checked = !!(s.ok && s.result.chatIgnored);
     ignoreBox.disabled = !key;
-    saveBtn.hidden = !every(A.asked).length || cutOff();
+    saveBtn.hidden = !(A.chatId() || every(A.asked).length) || cutOff();
     saveBtn.disabled = false;
     $(".saved").textContent = "";
     ignoreBox.parentElement.title = key ? "" : "Available once the chat has started";
@@ -488,9 +517,12 @@ function start(A) {
     const mine = new Set(every(A.asked));
     const all = [...mine, ...replies()].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     let time = Date.now() - all.length; // when something here was saved before, what follows it belongs to that time
-    let saved = 0, here = 0, why = all.length === mine.size ? "No AI answer was found on this page. If it is still being written, wait and try again." : "";
+    const walled = A.walled && [...document.querySelectorAll(A.walled)].some((f) => f.getClientRects().length);
+    let saved = 0, here = 0, why = walled ? "The research report is in a frame that Keptello can't read. Copy it with the site's own copy button."
+      : !all.length ? "Keptello can't find the messages on this page. The site may have changed: please report it."
+        : all.length === mine.size ? "No AI answer was found on this page. If it is still being written, wait and try again." : "";
     for (const [i, el] of all.entries()) {
-      const content = clean(el.innerText);
+      const content = clean(mine.has(el) ? el.innerText : replyText(el));
       if (content.length < 2) continue;
       said.textContent = `${i + 1} of ${all.length}…`;
       const r = await ask("remember", { site: A.site, role: mine.has(el) ? "user" : "assistant", content, chatId: A.chatId(), title: chatTitle(),
@@ -541,13 +573,20 @@ function start(A) {
     if (insertBtn.classList.contains("refresh")) return location.reload();
     const items = chosen();
     if (!items.length) return;
-    insertBtn.disabled = true; // a second click must not add it again
+    inserting = insertBtn.disabled = true; // a second click must not add it again
+    let missing = false;
     const lines = await Promise.all(items.map(async (i) => {
       const r = i.whole ? await ask("message", { id: i.id }) : null;
+      if (i.whole && !r?.result?.content) missing = true; // never put a piece in as if it were the answer
       return r?.ok && r.result?.content ? `- AI reply (${i.from}):\n${r.result.content.replace(/\[(\/?memory context)/g, "($1")}` : i.block;
     }));
+    if (missing) {
+      inserting = false;
+      return render({ error: "The whole answer couldn't be read just now, so nothing was inserted. Search again and retry." });
+    }
     const block = `${BLOCK_START}\n${lines.join("\n")}\n${BLOCK_END}\n\n`;
     const done = await insertIntoComposer(block);
+    inserting = false;
     if (done) {
       // You chose these, so they were useful: they'll rank higher next time. Ones you skipped aren't penalised.
       ask("feedback", { site: A.site, recall_id: results.recall_id || null,

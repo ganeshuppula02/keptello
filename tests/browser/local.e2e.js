@@ -87,7 +87,7 @@ const SECRETS = [
   await step('Agree, and it works: nothing else to install', async () => {
     const welcome = ctx.pages().find((p) => p.url().endsWith('/welcome.html')) || (await ctx.waitForEvent('page', { predicate: (p) => p.url().endsWith('/welcome.html') }));
     await page.goto('https://chatgpt.com/');
-    await send(page, '#prompt-textarea', 'Typed before agreeing.');
+    await send(page, 'div.ProseMirror', 'Typed before agreeing.');
     await sleep(1500);
     assert.equal((await kept()).episodes.length, 0);
     await welcome.locator('#yes').click();
@@ -99,7 +99,7 @@ const SECRETS = [
 
   await step('Tell ChatGPT once; Claude can use it', async () => {
     await page.goto('https://chatgpt.com/');
-    await send(page, '#prompt-textarea', 'My favourite tea is ginger tea. My wifi password is hunter2x');
+    await send(page, 'div.ProseMirror', 'My favourite tea is ginger tea. My wifi password is hunter2x');
     await waitFor(async () => (await kept()).episodes.length === 2, 'message and reply kept', 12000);
     const all = await kept();
     assert.ok(!JSON.stringify(all).includes('hunter2x'), 'the password is taken out');
@@ -331,7 +331,7 @@ print("0")`, exportsDir);
       await Local.forget({ ids: (await Local.exportAll()).episodes.filter((e) => e.at.startsWith('2026-01-05') || e.chat === 'r2').map((e) => e.id), confirm: true });
       return { answer, size: whole.content.length, again };
     });
-    assert.ok(r.answer.excerpt.startsWith('Full report.') && r.answer.words === 9002 && r.size > 30000 && r.size < 30100, JSON.stringify(r));
+    assert.ok(r.answer.excerpt.startsWith('Full report.') && r.answer.words === 9002 && r.size === 63012, JSON.stringify(r));
     assert.equal(r.again[0].skipped, 'already saved');
     const looks = await sw.evaluate(async () => {
       const q = 'how can ai reduce financial paperwork for shops', report = 'Report. ' + 'Invoices take hours. '.repeat(300), out = [];
@@ -339,6 +339,7 @@ print("0")`, exportsDir);
         [['user', q, '10:00', 'c'], ['assistant', report + 'It should always ask you before it can transfer money.', '10:01', 'c']],
         [['user', q, '09:00', null], ['user', q, '10:00', 'c'], ['assistant', report, '10:01', 'c']],
         [['user', q, '10:00', 'c'], ['user', 'pick one for me', '10:05', 'c'], ['assistant', report, '12:00', 'c'], ['user', q, '13:00', 'c', true], ['assistant', report, '10:01', 'c', true]],
+        [['user', q, '10:00', 'c'], ['assistant', 'Before I start: which country?', '10:01', 'c'], ['user', 'India', '10:02', 'c'], ['assistant', report, '10:05', 'c'], ['user', 'thanks', '10:06', 'c'], ['assistant', 'Any time. '.repeat(900), '10:07', 'c']],
       ]) {
         for (const [role, content, at, chat, once] of said) await Local.remember({ site: 'chatgpt', role, content, at: `2026-01-05T${at}:00.000Z`, chat, once });
         const { evidence } = await Local.recall({ query: 'ai for financial paperwork', draft: true, site: 'claude', limit: 6 });
@@ -348,7 +349,7 @@ print("0")`, exportsDir);
       }
       return out;
     });
-    assert.deepEqual(looks, [['Report.', 'It should always ask you before it can transfer money.'], ['Report.', null], ['Report.', null]]);
+    assert.deepEqual(looks, [['Report.', 'It should always ask you before it can transfer money.'], ['Report.', null], ['Report.', null], ['Report.', null]]);
     assert.ok(!r.again[1].skipped, 'the same words in another chat are kept');
   });
 

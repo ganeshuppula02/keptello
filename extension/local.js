@@ -241,7 +241,7 @@ function findFacts(text) {
 }
 const factText = (f) => (f.predicate === "note" ? f.value : f.mine ? `user's ${f.predicate}: ${f.value}` : `user ${f.predicate} ${f.value}`);
 
-const MAX_WHOLE = 30000; // how much of one answer is inserted into a message
+const MAX_WHOLE = 100000; // how much of one answer is inserted into a message
 
 // ---------------------------------------------------------------- the database
 
@@ -344,7 +344,11 @@ const Local = (() => {
     if (before) return { skipped: "already saved", at: before.at };
     const found = given || factsIn(ep);
     return tx("readwrite", async (episodes, facts) => {
-      if (await wait(episodes.getKey(ep.id))) return { episode_id: ep.id, duplicate: true };
+      if (await wait(episodes.getKey(ep.id))) {
+        if (!p.once) return { episode_id: ep.id, duplicate: true };
+        ep.message_id = `${p.message_id}:${ep.content.length}`; // the same message, longer: what is here was saved while it was being written
+        ep.id = `ep_${ep.message_id}`;
+      }
       await wait(episodes.put(ep));
       for (const f of found) await placeFact(facts, f, ep);
       return { episode_id: ep.id, facts: found.map((f) => ({ text: factText(f) })) };
@@ -353,12 +357,14 @@ const Local = (() => {
 
   /** The same words, from the same side, saved in this chat, or before the chat had an address (then it gets it now).
       Spaces and marks may differ. */
-  const plainWords = (s) => (s.slice(0, 2000).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 1000);
+  const plainWords = (s) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("");
   async function saved(ep) {
     const want = plainWords(ep.content);
+    const whole = (have) => have.slice(0, 1000) === want.slice(0, 1000) && have.length >= 0.98 * want.length; // not a part, saved while it was being written
     return tx("readwrite", async (episodes) => {
       const same = (await wait(episodes.getAll())).filter((e) => e.app === ep.app && e.role === ep.role
-        && (!e.chat || !ep.chat || e.chat === ep.chat) && plainWords(e.content) === want);
+        && (!e.chat || !ep.chat || e.chat === ep.chat)
+        && whole(plainWords(e.content)));
       const e = same.find((x) => x.chat && x.chat === ep.chat) || same.at(-1);
       if (!e) return null;
       const now = { ...e, chat: e.chat || ep.chat };
@@ -473,7 +479,7 @@ const Local = (() => {
       let room = (p.max_tokens || 1200) * 4;
       for (const { e, s } of rows) {
         const key = e.content.toLowerCase().replace(/\s+/g, " ");
-        if (s < bar || evidence.length >= limit || seen.has(key) || (told.has(e.id) && e.content.length < 200)) continue; // the fact already says it
+        if (s < bar || evidence.length >= (p.draft ? limit * 4 : limit) || seen.has(key) || (told.has(e.id) && e.content.length < 200)) continue; // the fact already says it
         seen.add(key);
         const text = excerpt(e.content, wanted);
         if ((room -= text.length + 80) < 0) break;
@@ -488,7 +494,12 @@ const Local = (() => {
           const next = (await wait(episodes.index("at").getAll(IDBKeyRange.lowerBound(asked.at), 60)))
             .filter((e) => e.id !== asked.id && e.app === asked.app && (asked.chat && e.chat ? e.chat === asked.chat : Date.parse(e.at) - Date.parse(asked.at) < 45 * 60000));
           const stop = next.findIndex((e) => e.role === "user");
-          found.push(...next.slice(0, stop < 0 ? 6 : stop));
+          const until = stop < 0 ? next.length : stop;
+          const first = next.slice(0, until);
+          // "Before I start: which country?" is not the answer yet: that comes after you reply.
+          const asks = asked.chat && first.length && first.every((e) => e.content.length < 1500 && e.content.includes("?"));
+          const after = next.slice(until + 1), stop2 = after.findIndex((e) => e.role === "user");
+          found.push(...first, ...(asks ? after.slice(0, stop2 < 0 ? undefined : stop2) : []));
         }
         const a = found.sort((x, y) => y.content.length - x.content.length)[0];
         if (!a) continue;
@@ -496,6 +507,13 @@ const Local = (() => {
         if (twice >= 0) evidence.splice(twice, 1);
         q.answer = { episode_id: a.id, excerpt: a.content.slice(0, 200) + (a.content.length > 200 ? "…" : ""), said_by: "assistant", app: a.app, at: a.at, words: a.content.split(/\s+/).length,
                      ...(a.flagged && { untrusted: true, caution: suspicious(a.content) }) }; // never hidden without a word: you read it and decide
+      }
+      // Half the places are for other apps: what you asked about them here would fill the list.
+      if (p.draft) {
+        const rest = evidence.splice(limit).filter((e) => e.app !== appOf(p.site));
+        for (let i = evidence.length - 1; i >= 0 && rest.length && evidence.filter((e) => e.app !== appOf(p.site)).length < Math.ceil(limit / 2); i--) {
+          if (evidence[i].app === appOf(p.site)) evidence.splice(i, 1), evidence.push(rest.shift());
+        }
       }
       return { facts: gotFacts.map((f) => factItem(f, allFacts)), evidence, search: "keyword only" };
     });
