@@ -7,6 +7,8 @@ it reads or saves, change this, [PRIVACY.md](../PRIVACY.md) and `extension/welco
 
 **Title** and **summary** come from the extension's manifest.
 
+Google counts the same word more than five times as keyword spam: keep the AI names few.
+
 **Category:** Productivity (Tools). **Language:** English.
 
 **Description:**
@@ -20,7 +22,7 @@ HOW IT WORKS
 • Continue this chat in another AI: the whole chat on the page, or only the last answer. Very long chats lose their oldest messages, and it says how many.
 • Memory button by the message box: finds what you said before, with its source and date. Tick what you want and it goes into your message.
 • Saves the messages you send in ChatGPT, Claude and Gemini, and the replies if you want them.
-• Brings in your old chats: drop in the export file from ChatGPT, Claude or Gemini.
+• Brings in your old chats: drop in the export file from any of the three.
 • Keeps history: when something changes, the new fact replaces the old one, and you can see both. Correct or delete any of it.
 
 YOURS, ON YOUR COMPUTER
@@ -30,7 +32,7 @@ YOURS, ON YOUR COMPUTER
 • Pause it, switch off a site, or tell it not to remember a chat.
 
 WANT IT IN MORE APPS?
-Nothing else is needed for ChatGPT, Claude and Gemini. The free, open-source Keptello program for macOS, Windows and Linux adds Claude Code, Cursor and other apps, search by meaning, encryption and sync. If you install it later, your memory moves into it.
+Nothing else is needed for the three chat sites. The free, open-source Keptello program for macOS, Windows and Linux adds Claude Code, Cursor and other apps, search by meaning, encryption and sync. If you install it later, your memory moves into it.
 
 GOOD TO KNOW
 Files, pictures and reports in a frame of their own don't go along when you continue a chat. Your memory is kept in this browser. Removing the extension deletes it, so download a backup now and then. Search is by words, and facts are found in plain English sentences.
