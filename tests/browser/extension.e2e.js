@@ -240,6 +240,28 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     assert.equal(await sw.evaluate(async () => (await Local.status()).stats.episodes), 0);
   });
 
+  await step('A page left open while the extension restarts says to refresh, and works after it', async () => {
+    const chip = page.locator('keptello-ui .chip');
+    const settings = await ctx.newPage(); // as on a real computer: without Developer mode Chrome turns an unpacked extension off
+    await settings.goto('chrome://extensions');
+    await settings.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+    await settings.close();
+    await sw.evaluate(() => setTimeout(() => chrome.runtime.reload(), 50)).catch(() => {});
+    await chip.filter({ hasText: 'Refresh page' }).waitFor({ timeout: 15000 });
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('What do I like?');
+    await chip.click();
+    await page.locator('keptello-ui .list', { hasText: 'has to be refreshed' }).waitFor();
+    await sleep(1500); // the restarted extension is up
+    if (process.env.SHOTS_DIR) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, 'refresh.png') });
+    await page.locator('keptello-ui .insert').click();
+    await chip.filter({ hasText: 'Memory' }).waitFor({ timeout: 15000 });
+    await page.locator('#prompt-textarea').click();
+    await page.keyboard.type('Sent after the restart.');
+    await page.keyboard.press('Enter');
+    await waitFor(() => rows("SELECT content FROM episodes").flat().some((c) => c.includes('after the restart')), 'saved again');
+  });
+
   await ctx.close();
   console.log(`\n${results.length} browser checks passed`);
 })().catch((e) => {

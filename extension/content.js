@@ -37,6 +37,9 @@ function start(A) {
 
   // ---------------------------------------------------------------- messaging
 
+  // After the extension is updated or restarted, a page that was already open is cut off from it until it is refreshed.
+  const cutOff = () => !chrome.runtime?.id;
+
   function ask(type, data = {}) {
     return new Promise((resolve) => {
       try {
@@ -230,7 +233,7 @@ function start(A) {
     @media (prefers-reduced-motion: no-preference) { .panel.open { animation: pop .14s ease-out; } @keyframes pop { from { opacity:0; transform: translateY(6px);} } }
   </style>
   <button class="chip" type="button" aria-haspopup="dialog" aria-expanded="false" title="Keptello: your memories">
-    <svg class="logo" aria-hidden="true" viewBox="415 148.5 705 705"><rect x="415" y="148.5" width="705" height="705" rx="157" fill="#6d02df"/><path fill="#fff" d="M574 326q0-25 25-25h75q25 0 25 25v81L574 523ZM574 566 843 310q10-9 23-9h134L818 485l182 194H866q-13 0-23-10L737 560q-11-9-22 0l-8 8q-6 6-6 16v157l-59-57-64 57h-4Z"/></svg><span>Memory</span><span class="count"></span>
+    <svg class="logo" aria-hidden="true" viewBox="415 148.5 705 705"><rect x="415" y="148.5" width="705" height="705" rx="157" fill="#6d02df"/><path fill="#fff" d="M574 326q0-25 25-25h75q25 0 25 25v81L574 523ZM574 566 843 310q10-9 23-9h134L818 485l182 194H866q-13 0-23-10L737 560q-11-9-22 0l-8 8q-6 6-6 16v157l-59-57-64 57h-4Z"/></svg><span class="name">Memory</span><span class="count"></span>
   </button>
   <div class="panel" role="dialog" aria-label="Keptello memories">
     <header><b>Memories</b><button class="close" type="button" aria-label="Close">×</button></header>
@@ -269,7 +272,7 @@ function start(A) {
     if (panel.classList.contains("open")) {
       const pw = panel.offsetWidth || 380;
       panel.style.left = `${Math.max(12, Math.min(box.right - pw, innerWidth - pw - 12))}px`;
-      panel.style.bottom = `${Math.max(12, innerHeight - box.top + 44)}px`;
+      panel.style.bottom = `${Math.max(12, innerHeight - box.top + 44 + lift)}px`;
     }
   }
   addEventListener("resize", place);
@@ -282,6 +285,16 @@ function start(A) {
     list.replaceChildren();
     if (state === "loading") {
       list.append(Object.assign(document.createElement("div"), { className: "empty", textContent: "Searching…" }));
+      return;
+    }
+    insertBtn.classList.toggle("refresh", cutOff());
+    if (cutOff()) {
+      list.append(Object.assign(document.createElement("div"), {
+        className: "empty",
+        textContent: "Keptello was updated or restarted, so this page has to be refreshed before it can remember anything. Copy your unsent message first.",
+      }));
+      insertBtn.textContent = "Refresh this page";
+      insertBtn.disabled = false;
       return;
     }
     if (state && state.error) {
@@ -345,7 +358,7 @@ function start(A) {
   }
 
   async function search(q) {
-    if (!q.trim()) {
+    if (!q.trim() || cutOff()) {
       results = { facts: [], evidence: [] };
       render();
       return results;
@@ -431,6 +444,7 @@ function start(A) {
   }
 
   insertBtn.addEventListener("click", async () => {
+    if (insertBtn.classList.contains("refresh")) return location.reload();
     const items = chosen();
     if (!items.length) return;
     insertBtn.disabled = true; // a second click must not add it again
@@ -487,6 +501,11 @@ function start(A) {
   // Sites re-render the message box: keep the button next to it, off the site's own buttons, and drop an old count.
   function tidy() {
     lift = 0;
+    if (cutOff()) { // say so before a message goes unsaved
+      $(".name").textContent = "Refresh page";
+      chip.classList.remove("has");
+      chip.title = "Keptello was updated or restarted. Refresh this page to use it again.";
+    }
     place();
     const r = chip.getBoundingClientRect();
     const under = [r.left + 6, (r.left + r.right) / 2, r.right - 6]
