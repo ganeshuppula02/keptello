@@ -316,6 +316,7 @@ function start(A) {
     <div class="list" aria-live="polite"></div>
     <footer>
       <button class="primary insert" type="button" disabled>Insert into message</button>
+      <button class="plain only" type="button" hidden>Insert only my question</button>
       <label class="toggle"><input type="checkbox" class="ignore" /> Don't remember this chat</label>
       <button class="save" type="button" hidden>Save this chat</button><span class="saved" role="status"></span>
       <button class="plain details" type="button" hidden>Copy page details</button>
@@ -331,6 +332,7 @@ function start(A) {
   const input = $(".q input");
   const insertBtn = $(".insert");
   const ignoreBox = $(".ignore");
+  const onlyBtn = $(".only");
   const saveBtn = $(".save");
   let results = { facts: [], evidence: [] };
   let suggestOn = true;
@@ -422,10 +424,9 @@ function start(A) {
         }
         if (it.alone) {
           const get = Object.assign(document.createElement("button"), { type: "button", className: "plain get", textContent: `Get the answer from ${it.alone}` });
-          get.addEventListener("click", async (e) => {
+          get.addEventListener("click", (e) => {
             e.preventDefault(); // not a tick of the row it is in
-            const r = await ask("getAnswer", { from: it.alone, chat: it.chat, said: it.said });
-            get.replaceWith(r.ok ? `${it.alone} is opening. ${it.chat && it.chat !== "WEB" ? "" : "Keptello doesn't know which chat this was, so open the chat with this question there. "}When it says the answer is saved, come back here and search again.` : `That didn't work: ${r.error}`);
+            getAnswer(row);
           });
           const note = Object.assign(document.createElement("div"), { className: "alone", textContent: "The AI's answer is not saved yet." });
           note.append(document.createElement("br"), get);
@@ -464,13 +465,54 @@ function start(A) {
   function chosen() {
     return [...list.querySelectorAll("label.item")].filter((r) => r.querySelector("input").checked).map((r) => r._mem);
   }
+  /** What is missing from what you ticked: an answer that was never saved, or one that is here but not ticked. */
+  function missingAnswer() {
+    const rows = [...list.querySelectorAll("label.item")];
+    const on = (r) => r.querySelector("input").checked;
+    const lone = rows.find((r) => r._mem.alone && on(r));
+    if (lone) return { lone };
+    const answer = rows.find((r, i) => r.classList.contains("answer") && !on(r) && rows[i - 1] && on(rows[i - 1]));
+    return answer ? { answer } : null;
+  }
   function syncInsert() {
     const n = chosen().length;
+    const missing = missingAnswer();
     insertBtn.disabled = n === 0 || inserting;
-    const left = [...list.querySelectorAll("label.answer")].some((a) => !a.querySelector("input").checked && a.previousElementSibling?.querySelector("input")?.checked)
-      || chosen().some((i) => i.alone);
-    insertBtn.textContent = n ? left ? "Insert without the answer" : `Insert ${n} into message` : "Insert into message";
+    insertBtn.textContent = missing ? missing.lone ? "Get the answer first" : missing.answer._mem.untrusted ? "See the answer first" : "Insert with the answer"
+      : n ? `Insert ${n} into message` : "Insert into message";
+    onlyBtn.hidden = !missing;
+    onlyBtn.disabled = inserting;
   }
+
+  // The question whose answer is being fetched. Back here, the list is looked up again with both ticked, ready to insert.
+  let fetching = null;
+  async function getAnswer(row) {
+    const it = row._mem;
+    const ticked = [...new Set([...chosen(), it])].map((i) => i.line);
+    const r = await ask("getAnswer", { from: it.alone, chat: it.chat, said: it.said });
+    fetching = r.ok ? { ticked, line: it.line, query: input.value } : null;
+    row.querySelector(".alone").textContent = r.ok ? `${it.alone} is opening. ${it.chat && it.chat !== "WEB" ? "" : "Keptello doesn't know which chat this was, so open the chat with this question there. "}When the answer is saved, it appears here.` : `That didn't work: ${r.error}`;
+  }
+  async function answerCame() {
+    const f = fetching;
+    if (!f || cutOff() || !panel.classList.contains("open") || input.value !== f.query) return;
+    const r = await ask("recall", { site: A.site, query: f.query, chatId: A.chatId() });
+    const q = r.ok && (r.result?.evidence || []).find((e) => e.excerpt === f.line);
+    if (!q?.answer || fetching !== f) return; // not yet: what it says stays
+    fetching = null;
+    results = r.result;
+    render();
+    for (const row of list.querySelectorAll("label.item:not(.answer)")) {
+      if (!f.ticked.includes(row._mem.line)) continue;
+      const cb = row.querySelector("input");
+      cb.checked = true;
+      cb.dispatchEvent(new Event("change"));
+      if (row._mem.line === f.line) row.scrollIntoView({ block: "nearest" });
+    }
+  }
+  addEventListener("focus", answerCame);
+  document.addEventListener("visibilitychange", () => document.hidden || answerCame());
+  chrome.runtime.onMessage.addListener((m) => { if (m?.type === "answerSaved") answerCame(); });
 
   async function search(q) {
     if (!q.trim() || cutOff()) {
@@ -688,7 +730,11 @@ function start(A) {
     if (r.walled || !r.got.length) return; // it says why
     if (said && !answersTo(said, r.got).length) line.textContent = `The answer to your question isn't on the part of this chat that is loaded. Scroll to it, then click Save this chat. ${line.textContent}`;
     else if (r.guessed) line.textContent = `Keptello doesn't recognise this page, so it saved the text after your question. Check in your other chat that it is the answer. ${line.textContent}`;
-    else line.textContent = `The answer is saved. Go back to your other chat, click Memory and tick it. ${line.textContent}`;
+    else {
+      line.textContent = `The answer is saved. Go back to your other chat, click Memory and tick it. ${line.textContent}`;
+      await wait(1500); // so you see that it worked
+      ask("answerSaved");
+    }
   }
   /** Long chats keep only the messages near the screen on the page: go up until the one we want is there. */
   async function lookUp(found) {
@@ -738,11 +784,27 @@ function start(A) {
     return c.innerText !== before;
   }
 
-  insertBtn.addEventListener("click", async () => {
+  onlyBtn.addEventListener("click", () => insertChosen());
+  insertBtn.addEventListener("click", () => {
     if (insertBtn.classList.contains("refresh")) return location.reload();
+    const missing = missingAnswer();
+    if (missing?.lone) return getAnswer(missing.lone);
+    if (missing) {
+      const cb = missing.answer.querySelector("input");
+      if (missing.answer._mem.untrusted) { // part of it reads like an order to an AI: ticking it stays your decision
+        missing.answer.scrollIntoView({ block: "center" });
+        cb.focus();
+        return;
+      }
+      cb.checked = true;
+      syncInsert();
+    }
+    insertChosen();
+  });
+  async function insertChosen() {
     const items = chosen();
     if (!items.length) return;
-    inserting = insertBtn.disabled = true; // a second click must not add it again
+    inserting = insertBtn.disabled = onlyBtn.disabled = true; // a second click must not add it again
     let missing = false;
     const lines = await Promise.all(items.map(async (i) => {
       const r = i.whole ? await ask("message", { id: i.id }) : null;
@@ -768,7 +830,7 @@ function start(A) {
       }
     }
     else render({ error: "Couldn't insert into this page's message box. Copy the text instead." });
-  });
+  }
 
   // ---------------------------------------------------------------- suggestions while typing
 

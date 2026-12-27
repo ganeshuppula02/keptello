@@ -407,7 +407,9 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
 - Firefox and Safari aren't supported yet.
 - Only answers to messages you send from the message box are saved by themselves. For a chat from before Keptello, an edited message or a
   regenerated answer, click **Memory**, then **Save this chat**: it adds what is on the page and leaves out what is already saved.
-- When only your question was saved, the panel offers **Get the answer from ChatGPT** (or Claude, Gemini). It opens that chat and saves it.
+- When only your question was saved, the panel offers **Get the answer from ChatGPT** (or Claude, Gemini). It opens that chat, saves it
+  and brings you back with both ticked. If you tick a question whose answer is missing or not ticked, the main button gets the answer first;
+  **Insert only my question** is next to it.
   Long chats load only their last part: scroll up and click **Save this chat** again for the rest. A report that ChatGPT's *Deep research*
   tool shows in a frame of its own can't be read; use ChatGPT's copy button for it.
 - If no answer is found, **Copy page details** copies what the page is made of, without a word of your chat, for a bug report.

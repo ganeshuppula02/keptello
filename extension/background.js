@@ -275,13 +275,25 @@ const handlers = {
     return { opened: true };
   },
   // "Get the answer": opens the chat your question was asked in. The page there saves itself (fetchAnswer in content.js).
-  async getAnswer(msg) {
+  async getAnswer(msg, sender) {
     const at = { ChatGPT: ["chatgpt", "https://chatgpt.com/", "c/"], Claude: ["claude", "https://claude.ai/", "chat/"], Gemini: ["gemini", "https://gemini.google.com/app", "/"] }[msg.from];
     if (!at) throw new Error("unknown site");
     const chat = /^[\w-]{1,100}$/.test(msg.chat || "") && msg.chat !== "WEB" ? msg.chat : null; // "WEB": a first, short-lived address that was once taken for the chat's
     await chrome.storage.local.set({ fetch: { site: at[0], chat, said: String(msg.said || "").slice(0, 300), at: Date.now() } });
+    await chrome.storage.session.set({ askedFrom: sender?.tab?.id ?? null });
     await chrome.tabs.create({ url: at[1] + (chat ? at[2] + chat : "") });
     return { opened: true };
+  },
+  // It is saved: back to the chat you asked for it in, which shows it.
+  async answerSaved() {
+    const { askedFrom } = await chrome.storage.session.get("askedFrom");
+    await chrome.storage.session.remove("askedFrom");
+    if (typeof askedFrom !== "number") return { back: false };
+    const tab = await chrome.tabs.update(askedFrom, { active: true }).catch(() => null); // it may be closed by now
+    if (!tab) return { back: false };
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    await chrome.tabs.sendMessage(askedFrom, { type: "answerSaved" }).catch(() => {});
+    return { back: true };
   },
   // One tab saves it, also when two show the chat at the same time.
   async claimAnswer(msg) {
@@ -352,7 +364,7 @@ const handlers = {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const h = handlers[msg?.type];
   if (!h || sender.id !== chrome.runtime.id) return false;
-  h(msg)
+  h(msg, sender)
     .then((result) => reply({ ok: true, result }))
     .catch((e) => reply({ ok: false, error: String(e.message || e) }));
   return true; // reply asynchronously

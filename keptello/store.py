@@ -789,7 +789,7 @@ class MemoryStore:
         return sorted((e for e in evidence if e["episode_id"] not in used), key=lambda e: place[e["episode_id"]])
 
     def _replies_to(self, q: sqlite3.Row) -> list[sqlite3.Row]:
-        until, asked = "9999", q["occurred_at"].replace("Z", "")
+        until, asked = "9999", q["occurred_at"].replace("Z", "").replace("+00:00", "")
         if not q["conversation_id"]:
             try:
                 until = (datetime.fromisoformat(q["occurred_at"].replace("Z", "+00:00")) + timedelta(minutes=45)).isoformat()
@@ -798,7 +798,7 @@ class MemoryStore:
         replies = []
         for r in self.db.execute(
                 # Without the Z, "10:00:00" sorts before "10:00:00.001", as it should.
-                "SELECT *, replace(occurred_at,'Z','') AS t FROM episodes WHERE source_app=? AND (t>? OR (t=? AND rowid>?)) AND t<=?"
+                "SELECT *, replace(replace(occurred_at,'Z',''),'+00:00','') AS t FROM episodes WHERE source_app=? AND (t>? OR (t=? AND rowid>?)) AND t<=?"
                 " AND (?='' OR conversation_id=?) ORDER BY t, rowid LIMIT 60",
                 (q["source_app"], asked, asked, q["rowid"], until,
                  q["conversation_id"] or "", q["conversation_id"] or "")):

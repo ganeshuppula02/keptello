@@ -264,7 +264,9 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     if (SHOTS) { await page.bringToFront(); await sleep(400); await page.screenshot({ path: path.join(SHOTS, 'answer.png') }); }
     await page.locator('keptello-ui label.item', { hasText: 'do a deep research' }).first().locator('input').check();
     assert.ok(!(await answer.locator('input').isChecked()), 'an answer that reads like an order is yours to tick');
-    assert.equal(await page.locator('keptello-ui .insert').textContent(), 'Insert without the answer');
+    await page.locator('keptello-ui .insert', { hasText: 'See the answer first' }).click(); // inserts nothing
+    assert.equal(await answer.locator('input').isChecked(), false);
+    assert.ok(await page.locator('keptello-ui .only').isVisible());
     assert.match(await answer.locator('.alone').textContent(), /Tick this yourself.*always ask you before it can transfer money/);
     await answer.locator('input').check();
     await page.locator('keptello-ui .insert').click();
@@ -297,9 +299,9 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     await look();
     await page.locator('keptello-ui .alone', { hasText: 'not saved yet' }).first().waitFor();
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'alone.png') });
-    assert.equal(await page.locator('keptello-ui .insert').textContent(), 'Insert without the answer');
+    assert.ok(await page.locator('keptello-ui .only').isVisible());
     // Its chat isn't known, so ChatGPT opens, and the chat is recognised by the question once you open it.
-    let [tab] = await Promise.all([ctx.waitForEvent('page'), page.locator('keptello-ui .get').first().click()]);
+    let [tab] = await Promise.all([ctx.waitForEvent('page'), page.locator('keptello-ui .insert', { hasText: 'Get the answer first' }).click()]);
     await tab.waitForLoadState();
     await tab.goto(page.url());
     await tab.locator('keptello-ui .saved', { hasText: 'The answer is saved. Go back' }).waitFor();
@@ -329,6 +331,8 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     await tab.locator('keptello-ui .saved', { hasText: 'The answer is saved. Go back' }).waitFor();
     assert.ok(tab.url().endsWith(`/c/${chat}`));
     if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, 'got.png') });
+    await claude.locator('keptello-ui .insert', { hasText: 'See the answer first' }).waitFor();
+    assert.equal(await claude.evaluate(() => document.visibilityState), 'visible', 'Claude is in front again');
     // The site changes again and no answer is marked as one: the big text that isn't yours is still found.
     await tab.evaluate(() => document.querySelectorAll('[data-content-search-unit-key$=":assistant"]').forEach((e) => { e.removeAttribute('data-content-search-unit-key'); }));
     await tab.locator('keptello-ui .save').first().click();
@@ -346,8 +350,13 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     assert.match(details, /[1-9] x \[data-content-search-unit-key/);
     assert.ok(!/tea|exports|Worked|invoice/i.test(details), details);
     await tab.close();
-    await claude.locator('keptello-ui .q input').press('Enter');
-    await claude.locator('keptello-ui label.answer', { hasText: 'How software can reduce' }).first().waitFor();
+    // Back in Claude the answer is there by itself, with the question ticked; the answer has a sentence to read first.
+    const asked = claude.locator('keptello-ui label.item', { hasText: 'tea exports' }).first();
+    assert.ok(await asked.locator('input').isChecked());
+    if (SHOTS) { await claude.bringToFront(); await sleep(300); await claude.screenshot({ path: path.join(SHOTS, 'back.png') }); }
+    await claude.locator('keptello-ui .only').click();
+    await claude.waitForFunction(() => /tea exports/.test(document.querySelector('div.ProseMirror').innerText) && /memory context/.test(document.querySelector('div.ProseMirror').innerText));
+    assert.ok(!/How software can reduce/.test(await claude.locator('div.ProseMirror').innerText()));
     await claude.close();
   });
 
@@ -361,6 +370,16 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     const all = recent().map((r) => r[2]).join('\n');
     assert.ok(!/Hidden answer|Another chat|Worked for 1m/.test(all), 'only the words of the chat you see');
     await page.goto(back);
+    await page.locator('keptello-ui .chip').waitFor();
+    // An answer that was unticked comes along, unless you choose only your question.
+    await page.locator('div.ProseMirror').click();
+    await page.keyboard.type('question on the older page');
+    await page.locator('keptello-ui .chip').click();
+    await page.locator('keptello-ui label.item:not(.answer)', { hasText: 'older page' }).first().locator('input').check();
+    await page.locator('keptello-ui label.answer', { hasText: 'considered answer about: A question on the older' }).locator('input').uncheck();
+    await page.locator('keptello-ui .insert', { hasText: 'Insert with the answer' }).click();
+    await page.waitForFunction(() => /considered answer about: A question on the older page/.test(document.querySelector('div.ProseMirror').innerText));
+    await page.reload();
     await page.locator('keptello-ui .chip').waitFor();
     await sleep(1000);
   });
