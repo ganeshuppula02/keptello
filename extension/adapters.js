@@ -10,7 +10,7 @@ globalThis.KEPTELLO_ADAPTERS = [
     hosts: ["chatgpt.com", "chat.openai.com"],
     composer: ["#prompt-textarea", "form div.ProseMirror[contenteditable='true']", "form textarea"],
     send: ["button[data-testid='send-button']", "#composer-submit-button", "button[aria-label*='Send' i]"],
-    reply: ["[data-message-author-role='assistant']"],
+    reply: ["[data-message-author-role='assistant']", "[data-turn='assistant']", "[data-testid^='conversation-turn-'] .markdown"],
     asked: ["[data-message-author-role='user']"],
     messageId: (el) => el.closest("[data-message-id]")?.dataset.messageId || null, // the ID the data export uses too
     streaming: ["button[data-testid='stop-button']", "button[aria-label*='Stop' i]"],

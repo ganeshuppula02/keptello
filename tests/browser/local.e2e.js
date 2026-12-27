@@ -333,6 +333,22 @@ print("0")`, exportsDir);
     });
     assert.ok(r.answer.excerpt.startsWith('Full report.') && r.answer.words === 9002 && r.size > 30000 && r.size < 30100, JSON.stringify(r));
     assert.equal(r.again[0].skipped, 'already saved');
+    const looks = await sw.evaluate(async () => {
+      const q = 'how can ai reduce financial paperwork for shops', report = 'Report. ' + 'Invoices take hours. '.repeat(300), out = [];
+      for (const said of [
+        [['user', q, '10:00', 'c'], ['assistant', report + 'It should always ask you before it can transfer money.', '10:01', 'c']],
+        [['user', q, '09:00', null], ['user', q, '10:00', 'c'], ['assistant', report, '10:01', 'c']],
+        [['user', q, '10:00', 'c'], ['user', 'pick one for me', '10:05', 'c'], ['assistant', report, '12:00', 'c'], ['user', q, '13:00', 'c', true], ['assistant', report, '10:01', 'c', true]],
+      ]) {
+        for (const [role, content, at, chat, once] of said) await Local.remember({ site: 'chatgpt', role, content, at: `2026-01-05T${at}:00.000Z`, chat, once });
+        const { evidence } = await Local.recall({ query: 'ai for financial paperwork', draft: true, site: 'claude', limit: 6 });
+        const a = evidence.find((e) => e.excerpt === q).answer;
+        out.push([a?.excerpt.slice(0, 7), a?.caution || null]);
+        await Local.forget({ ids: (await Local.exportAll()).episodes.filter((e) => e.at.startsWith('2026-01-05')).map((e) => e.id), confirm: true });
+      }
+      return out;
+    });
+    assert.deepEqual(looks, [['Report.', 'It should always ask you before it can transfer money.'], ['Report.', null], ['Report.', null]]);
     assert.ok(!r.again[1].skipped, 'the same words in another chat are kept');
   });
 

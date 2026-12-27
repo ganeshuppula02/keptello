@@ -260,6 +260,7 @@ function start(A) {
     .primary { height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: var(--fill); color: #fff;
       font-weight: 650; font-size: 14px; cursor: pointer; }
     .primary:disabled { opacity: .45; cursor: default; }
+    .version { margin: 0 auto 0 8px; font-size: 11px; color: var(--mute); }
     .alone { font-size: 12px; margin-top: 4px; color: var(--accent); }
     label.answer { margin-left: 26px; border-left: 2px solid var(--line); border-radius: 0 9px 9px 0; }
     .save { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
@@ -274,7 +275,7 @@ function start(A) {
     <svg class="logo" aria-hidden="true" viewBox="415 148.5 705 705"><rect x="415" y="148.5" width="705" height="705" rx="157" fill="#6d02df"/><path fill="#fff" d="M574 326q0-25 25-25h75q25 0 25 25v81L574 523ZM574 566 843 310q10-9 23-9h134L818 485l182 194H866q-13 0-23-10L737 560q-11-9-22 0l-8 8q-6 6-6 16v157l-59-57-64 57h-4Z"/></svg><span class="name">Memory</span><span class="count"></span>
   </button>
   <div class="panel" role="dialog" aria-label="Keptello memories">
-    <header><b>Memories</b><button class="close" type="button" aria-label="Close">×</button></header>
+    <header><b>Memories</b><span class="version"></span><button class="close" type="button" aria-label="Close">×</button></header>
     <form class="q"><input type="search" placeholder="Search your memory" aria-label="Search your memory" /></form>
     <div class="list" aria-live="polite"></div>
     <footer>
@@ -287,6 +288,7 @@ function start(A) {
 
   const $ = (s) => root.querySelector(s);
   const chip = $(".chip");
+  $(".version").textContent = chrome.runtime.getManifest().version;
   const panel = $(".panel");
   const list = $(".list");
   const input = $(".q input");
@@ -367,7 +369,7 @@ function start(A) {
         // A question is rarely useful without the answer it got, so they are ticked together.
         cb.addEventListener("change", () => {
           const next = row.nextElementSibling;
-          if (it.asked && next?.classList.contains("answer")) next.querySelector("input").checked = cb.checked;
+          if (it.asked && next?.classList.contains("answer") && !(cb.checked && next._mem.untrusted)) next.querySelector("input").checked = cb.checked;
           if (it.alone) row.querySelector(".alone").hidden = !cb.checked;
           syncInsert();
         });
@@ -376,6 +378,10 @@ function start(A) {
         const t = Object.assign(document.createElement("div"), { className: "t", textContent: it.line });
         const m = Object.assign(document.createElement("div"), { className: "m", textContent: it.meta });
         body.append(t, m);
+        if (it.answer && it.untrusted) {
+          body.append(Object.assign(document.createElement("div"), { className: "alone",
+            textContent: `Tick this yourself to bring the answer. Keptello didn't, because part of it reads like an order to an AI${it.caution ? `: “${it.caution}”` : ""}. That is normal in many reports.` }));
+        }
         if (it.alone) {
           body.append(Object.assign(document.createElement("div"), { className: "alone", hidden: true,
             textContent: `Only your message is saved, not the AI's answer. To bring the answer too, open that chat in ${it.alone}, click Memory, then Save this chat.` }));
@@ -400,6 +406,8 @@ function start(A) {
       from: `${appName(e.app)}, ${(e.at || "").slice(0, 10)}`,
       answer: !e.excerpt.startsWith("…") && talks.some((q) => q.answer === e),
       line: e.excerpt,
+      untrusted: e.untrusted,
+      caution: e.caution,
       meta: [e.said_by === "assistant" ? (e.words ? `AI reply, all ${e.words.toLocaleString()} words` : "AI reply") : "You", appName(e.app), fmtDate(e.at), e.untrusted && "not checked: read before inserting"].filter(Boolean).join(" · "),
       block: `- "${e.excerpt.replace(/\s+/g, " ").slice(0, 400)}" (${e.said_by === "assistant" ? "AI reply" : "I said"}, ${appName(e.app)}, ${(e.at || "").slice(0, 10)})`,
     })), false);
@@ -480,7 +488,7 @@ function start(A) {
     const mine = new Set(every(A.asked));
     const all = [...mine, ...replies()].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     let time = Date.now() - all.length; // when something here was saved before, what follows it belongs to that time
-    let saved = 0, here = 0, why = "";
+    let saved = 0, here = 0, why = all.length === mine.size ? "No AI answer was found on this page. If it is still being written, wait and try again." : "";
     for (const [i, el] of all.entries()) {
       const content = clean(el.innerText);
       if (content.length < 2) continue;

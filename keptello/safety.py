@@ -194,6 +194,15 @@ _INJECTION = re.compile(
 )
 
 
+def suspicious_part(text: str) -> str:
+    """The words that made a text look like an order to an AI, to show to the user."""
+    m = _INJECTION.search(text)
+    if not m:
+        return ""
+    start = max(text.rfind("\n", 0, m.start()), text.rfind(". ", 0, m.start()) + 1) + 1
+    return " ".join(text[max(start, m.start() - 80):m.end() + 60].split())[:200]
+
+
 def looks_like_injection(text: str) -> bool:
     """Heuristic check for instruction-like text that should not become trusted memory, in English, Hindi and Hinglish."""
     return bool(_INJECTION.search(text)) or hindi_orders.hijack(_plain(text))

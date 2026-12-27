@@ -338,9 +338,22 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // reply asynchronously
 });
 
+// Loaded from a folder (not from the store), the browser goes on using the old files after an update of the program.
+// When the folder holds another version, start again with it. Once for each version, so it can never go round in circles.
+async function useNewFiles() {
+  const inFolder = async () => (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version;
+  const v = await inFolder();
+  if (v === chrome.runtime.getManifest().version || (await chrome.storage.local.get("startedFor")).startedFor === v) return;
+  await new Promise((r) => setTimeout(r, 5000)); // the other files may still be being copied
+  if ((await inFolder()) !== v) return;
+  await chrome.storage.local.set({ startedFor: v });
+  chrome.runtime.reload();
+}
+
 chrome.alarms.create("flush", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name !== "flush") return;
+  useNewFiles().catch(() => {});
   flushQueue().catch(() => {});
   agreed().then(async (yes) => yes && (await usesProgram()) && moveIn()).catch(() => {});
 });

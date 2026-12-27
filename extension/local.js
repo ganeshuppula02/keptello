@@ -118,6 +118,14 @@ const INJECTION = new RegExp(
   "|remember (that|this):? the user (wants|asked|prefers|said)" +
   "|<\\s*/?\\s*(system|instructions?)\\s*>|\\[/?INST\\]", "i");
 
+/** The words that made a text look like an order to an AI, to show to you. */
+function suspicious(text) {
+  const m = INJECTION.exec(text);
+  if (!m) return "";
+  const start = Math.max(text.lastIndexOf("\n", m.index), text.lastIndexOf(". ", m.index) + 1) + 1;
+  return text.slice(Math.max(start, m.index - 80), m.index + m[0].length + 60).replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
 // ---------------------------------------------------------------- words
 
 const STOP = setOf(`a an the and or but if of to in on at for with by from as is are was were be been being do does did what which who
@@ -352,13 +360,18 @@ const Local = (() => {
       const same = (await wait(episodes.getAll())).filter((e) => e.app === ep.app && e.role === ep.role
         && (!e.chat || !ep.chat || e.chat === ep.chat) && plainWords(e.content) === want);
       const e = same.find((x) => x.chat && x.chat === ep.chat) || same.at(-1);
-      if (e && !e.chat && ep.chat) episodes.put({ ...e, chat: ep.chat });
-      return e;
+      if (!e) return null;
+      const now = { ...e, chat: e.chat || ep.chat };
+      // An answer that was given a later time, after your next question, goes back to its own question.
+      if (e.role === "assistant" && now.chat && ep.at < e.at
+          && (await wait(episodes.index("at").getAll(IDBKeyRange.bound(ep.at, e.at, true)))).some((x) => x.role === "user" && x.chat === now.chat)) now.at = ep.at;
+      if (now.chat !== e.chat || now.at !== e.at) episodes.put(now);
+      return now;
     });
   }
   async function message(p) {
     const e = await tx("readonly", (episodes) => wait(episodes.get(String(p.id))));
-    return e && !e.flagged ? { content: e.content.length > MAX_WHOLE ? `${e.content.slice(0, MAX_WHOLE)} …[the rest is left out]` : e.content } : null;
+    return e ? { content: e.content.length > MAX_WHOLE ? `${e.content.slice(0, MAX_WHOLE)} …[the rest is left out]` : e.content } : null;
   }
 
   /** Messages from an export, many at a time. Ones that are here, or that you deleted, are left alone. */
@@ -468,15 +481,21 @@ const Local = (() => {
       }
       // While you type, a question you asked before comes with the answer it got: that is usually what you want.
       for (const q of p.draft ? evidence.filter((e) => e.said_by === "user") : []) {
-        const asked = rows.find((r) => r.e.id === q.episode_id).e;
-        const next = (await wait(episodes.index("at").getAll(IDBKeyRange.lowerBound(asked.at), 60)))
-          .filter((e) => e.id !== asked.id && e.app === asked.app && (asked.chat && e.chat ? e.chat === asked.chat : Date.parse(e.at) - Date.parse(asked.at) < 45 * 60000));
-        const stop = next.findIndex((e) => e.role === "user");
-        const a = next.slice(0, stop < 0 ? 6 : stop).filter((e) => !e.flagged).sort((x, y) => y.content.length - x.content.length)[0];
+        // The same question can be saved more than once: any copy may be the one that has the answer.
+        const found = [];
+        const words = rows.find((r) => r.e.id === q.episode_id).e.content;
+        for (const { e: asked } of rows.filter((r) => r.e.role === "user" && r.e.content === words).slice(0, 5)) {
+          const next = (await wait(episodes.index("at").getAll(IDBKeyRange.lowerBound(asked.at), 60)))
+            .filter((e) => e.id !== asked.id && e.app === asked.app && (asked.chat && e.chat ? e.chat === asked.chat : Date.parse(e.at) - Date.parse(asked.at) < 45 * 60000));
+          const stop = next.findIndex((e) => e.role === "user");
+          found.push(...next.slice(0, stop < 0 ? 6 : stop));
+        }
+        const a = found.sort((x, y) => y.content.length - x.content.length)[0];
         if (!a) continue;
         const twice = evidence.findIndex((e) => e.episode_id === a.id);
         if (twice >= 0) evidence.splice(twice, 1);
-        q.answer = { episode_id: a.id, excerpt: a.content.slice(0, 200) + (a.content.length > 200 ? "…" : ""), said_by: "assistant", app: a.app, at: a.at, words: a.content.split(/\s+/).length };
+        q.answer = { episode_id: a.id, excerpt: a.content.slice(0, 200) + (a.content.length > 200 ? "…" : ""), said_by: "assistant", app: a.app, at: a.at, words: a.content.split(/\s+/).length,
+                     ...(a.flagged && { untrusted: true, caution: suspicious(a.content) }) }; // never hidden without a word: you read it and decide
       }
       return { facts: gotFacts.map((f) => factItem(f, allFacts)), evidence, search: "keyword only" };
     });

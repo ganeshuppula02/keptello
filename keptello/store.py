@@ -23,7 +23,7 @@ from . import dbcrypt, oplog
 from .embed import Embedder, hurry
 from . import hindi, rerank
 from .words import CHARS, FTS, words as all_words
-from .safety import TRUST_RANK, looks_like_injection, normalize_origin, redact, risk
+from .safety import TRUST_RANK, looks_like_injection, suspicious_part, normalize_origin, redact, risk
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -743,38 +743,52 @@ class MemoryStore:
         for item in evidence:
             if item["said_by"] != "user":
                 continue
-            q = self.db.execute("SELECT rowid, * FROM episodes WHERE id=?", (item["episode_id"],)).fetchone()
-            until = "9999"
-            if not q["conversation_id"]:
-                try:
-                    until = (datetime.fromisoformat(q["occurred_at"].replace("Z", "+00:00")) + timedelta(minutes=45)).isoformat()
-                except ValueError:
-                    continue
+            # The same question can be saved more than once: any copy may be the one that has the answer.
             replies = []
-            for r in self.db.execute(
-                    "SELECT * FROM episodes WHERE source_app=? AND (occurred_at>? OR (occurred_at=? AND rowid>?)) AND occurred_at<=?"
-                    " AND (?='' OR conversation_id=?) ORDER BY occurred_at, rowid LIMIT 6",
-                    (q["source_app"], q["occurred_at"], q["occurred_at"], q["rowid"], until,
-                     q["conversation_id"] or "", q["conversation_id"] or "")):
-                if r["role"] == "user":
-                    break
-                if r["role"] == "assistant" and not r["flagged"]:
-                    replies.append(r)
-            if replies:
-                a = max(replies, key=lambda r: len(r["content"]))
-                used.add(a["id"])
-                text = a["content"]
-                item["answer"] = {"episode_id": a["id"], "excerpt": text[:200] + ("…" if len(text) > 200 else ""),
-                                  "said_by": "assistant", "app": a["source_app"], "at": a["occurred_at"], "words": len(text.split())}
+            for q in self.db.execute(
+                    "SELECT rowid, * FROM episodes WHERE role='user' AND content=(SELECT content FROM episodes WHERE id=?) ORDER BY id<>?, occurred_at DESC LIMIT 5",
+                    (item["episode_id"], item["episode_id"])).fetchall():
+                replies += self._replies_to(q)
+            if not replies:
+                continue
+            a = max(replies, key=lambda r: len(r["content"]))
+            used.add(a["id"])
+            text = a["content"]
+            item["answer"] = {"episode_id": a["id"], "excerpt": text[:200] + ("…" if len(text) > 200 else ""),
+                              "said_by": "assistant", "app": a["source_app"], "at": a["occurred_at"], "words": len(text.split())}
+            if a["flagged"]:  # never hidden without a word: the user reads it and decides
+                item["answer"]["untrusted"] = True
+                item["answer"]["caution"] = suspicious_part(text)
         return [e for e in evidence if e["episode_id"] not in used]
 
+    def _replies_to(self, q: sqlite3.Row) -> list[sqlite3.Row]:
+        until, asked = "9999", q["occurred_at"].replace("Z", "")
+        if not q["conversation_id"]:
+            try:
+                until = (datetime.fromisoformat(q["occurred_at"].replace("Z", "+00:00")) + timedelta(minutes=45)).isoformat()
+            except ValueError:
+                return []
+        replies = []
+        for r in self.db.execute(
+                # Without the Z, "10:00:00" sorts before "10:00:00.001", as it should.
+                "SELECT *, replace(occurred_at,'Z','') AS t FROM episodes WHERE source_app=? AND (t>? OR (t=? AND rowid>?)) AND t<=?"
+                " AND (?='' OR conversation_id=?) ORDER BY t, rowid LIMIT 6",
+                (q["source_app"], asked, asked, q["rowid"], until,
+                 q["conversation_id"] or "", q["conversation_id"] or "")):
+            if r["role"] == "user":
+                break
+            if r["role"] == "assistant":
+                replies.append(r)
+        return replies
+
     def whole_message(self, episode_id: str) -> str | None:
-        r = self.db.execute("SELECT content FROM episodes WHERE id=? AND flagged=0 AND origin IN ('user','assistant')", (episode_id,)).fetchone()
+        r = self.db.execute("SELECT content FROM episodes WHERE id=? AND origin IN ('user','assistant')", (episode_id,)).fetchone()
         return r[0] if r else None
 
-    def already_saved(self, content: str, app: str, role: str, conversation: str | None) -> str | None:
+    def already_saved(self, content: str, app: str, role: str, conversation: str | None, at: str | None = None) -> str | None:
         """When the same words, from the same side, were saved in this chat, or before the chat had an address (then it gets it now).
-        Spaces and marks may differ."""
+        Spaces and marks may differ. at: when it was said, going by the message before it on the page. An answer that was
+        given a later time, after your next question, goes back to its own question."""
         def plain(s: str) -> str:
             return "".join(re.findall(r"[^\W_]+", s[:2000].lower()))[:1000]
 
@@ -787,6 +801,12 @@ class MemoryStore:
                 if conversation and not r["conversation_id"]:
                     with self.db:
                         self.db.execute("UPDATE episodes SET conversation_id=? WHERE id=?", (conversation, r["id"]))
+                if role == "assistant" and conversation and at and at.replace("Z", "") < r["occurred_at"].replace("Z", "") and self.db.execute(
+                        "SELECT 1 FROM episodes WHERE conversation_id=? AND role='user' AND replace(occurred_at,'Z','')>? AND replace(occurred_at,'Z','')<=?",
+                        (conversation, at.replace("Z", ""), r["occurred_at"].replace("Z", ""))).fetchone():
+                    with self.db:
+                        self.db.execute("UPDATE episodes SET occurred_at=? WHERE id=?", (at, r["id"]))
+                    return at
                 return r["occurred_at"]
         return None
 

@@ -263,8 +263,9 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     assert.ok((await page.locator('keptello-ui .panel').boundingBox()).y >= 0, 'the panel stays inside the window');
     if (SHOTS) { await sleep(300); await page.screenshot({ path: path.join(SHOTS, 'answer.png') }); }
     await page.locator('keptello-ui label.item', { hasText: 'do a deep research' }).first().locator('input').check();
-    assert.ok(await answer.locator('input').isChecked(), 'the answer is ticked with its question');
-    assert.equal(await page.locator('keptello-ui .alone:visible').count(), 0);
+    assert.ok(!(await answer.locator('input').isChecked()), 'an answer that reads like an order is yours to tick');
+    assert.match(await answer.locator('.alone').textContent(), /Tick this yourself.*always ask you before it can transfer money/);
+    await answer.locator('input').check();
     await page.locator('keptello-ui .insert').click();
     await waitFor(async () => (await page.locator('div.ProseMirror').innerText()).includes('Last line of the report'), 'the whole answer is in the message');
     assert.equal((await page.locator('div.ProseMirror').innerText()).split('Last line of the report').length, 2, 'once');
@@ -337,6 +338,17 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     if (process.env.SHOTS_DIR) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, 'refresh.png') });
     await page.locator('keptello-ui .insert').click();
     await chip.filter({ hasText: 'Memory' }).waitFor({ timeout: 15000 });
+    // New files in its folder, as after an update of the program: it starts again with them by itself.
+    const m = path.join(ext, 'manifest.json');
+    fs.writeFileSync(m, fs.readFileSync(m, 'utf8').replace(/"version": "[^"]+"/, '"version": "99.0.0"'));
+    const popup = await ctx.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await popup.evaluate(() => chrome.alarms.create('flush', { when: Date.now() + 100 })).catch(() => {});
+    await chip.filter({ hasText: 'Refresh page' }).waitFor({ timeout: 45000 });
+    await sleep(1500);
+    await page.reload();
+    await chip.filter({ hasText: 'Memory' }).waitFor({ timeout: 15000 });
+    assert.equal(await page.locator('keptello-ui .version').textContent(), '99.0.0');
     await page.locator('#prompt-textarea').click();
     await page.keyboard.type('Sent after the restart.');
     await page.keyboard.press('Enter');
