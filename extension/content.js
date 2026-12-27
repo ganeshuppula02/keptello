@@ -260,6 +260,7 @@ function start(A) {
     .primary { height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: var(--fill); color: #fff;
       font-weight: 650; font-size: 14px; cursor: pointer; }
     .primary:disabled { opacity: .45; cursor: default; }
+    .alone { font-size: 12px; margin-top: 4px; color: var(--accent); }
     label.answer { margin-left: 26px; border-left: 2px solid var(--line); border-radius: 0 9px 9px 0; }
     .save { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
     .save[hidden] { display: none; } .save:disabled { opacity: .6; cursor: default; } .saved { font-size: 12px; color: var(--mute); }
@@ -363,12 +364,22 @@ function start(A) {
         const row = document.createElement("label");
         row.className = it.answer ? "item answer" : "item";
         const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: checked && !it.untrusted });
-        cb.addEventListener("change", syncInsert);
+        // A question is rarely useful without the answer it got, so they are ticked together.
+        cb.addEventListener("change", () => {
+          const next = row.nextElementSibling;
+          if (it.asked && next?.classList.contains("answer")) next.querySelector("input").checked = cb.checked;
+          if (it.alone) row.querySelector(".alone").hidden = !cb.checked;
+          syncInsert();
+        });
         row._mem = it;
         const body = document.createElement("div");
         const t = Object.assign(document.createElement("div"), { className: "t", textContent: it.line });
         const m = Object.assign(document.createElement("div"), { className: "m", textContent: it.meta });
         body.append(t, m);
+        if (it.alone) {
+          body.append(Object.assign(document.createElement("div"), { className: "alone", hidden: true,
+            textContent: `Only your message is saved, not the AI's answer. To bring the answer too, open that chat in ${it.alone}, click Memory, then Save this chat.` }));
+        }
         row.append(cb, body);
         list.append(row);
       }
@@ -383,6 +394,8 @@ function start(A) {
     const talks = evidence.flatMap((e) => (e.answer ? [e, e.answer] : [e]));
     section("From your conversations", talks.map((e) => ({
       id: e.episode_id,
+      asked: !!e.answer,
+      alone: e.said_by === "user" && !e.answer && ["ChatGPT", "Claude", "Gemini"].includes(appName(e.app)) ? appName(e.app) : null,
       whole: e.said_by === "assistant", // an answer is inserted whole, not just the part shown
       from: `${appName(e.app)}, ${(e.at || "").slice(0, 10)}`,
       answer: !e.excerpt.startsWith("…") && talks.some((q) => q.answer === e),
@@ -466,14 +479,15 @@ function start(A) {
     const said = $(".saved");
     const mine = new Set(every(A.asked));
     const all = [...mine, ...replies()].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    const start = Date.now() - all.length;
+    let time = Date.now() - all.length; // when something here was saved before, what follows it belongs to that time
     let saved = 0, here = 0, why = "";
     for (const [i, el] of all.entries()) {
       const content = clean(el.innerText);
       if (content.length < 2) continue;
       said.textContent = `${i + 1} of ${all.length}…`;
       const r = await ask("remember", { site: A.site, role: mine.has(el) ? "user" : "assistant", content, chatId: A.chatId(), title: chatTitle(),
-                                        at: new Date(start + i).toISOString(), once: true, message: A.messageId?.(el) || null });
+                                        at: new Date(++time).toISOString(), once: true, message: A.messageId?.(el) || null });
+      if (r.result?.at && r.result.skipped) time = Date.parse(r.result.at) || time;
       if (!r.ok) why = r.error;
       else if (r.result?.skipped === "already saved" || r.result?.skipped === "duplicate" || r.result?.duplicate) here++;
       else if (r.result?.skipped) why = { off: "Memory is off for this site.", "chat not remembered": "This chat is set to not be remembered.", "replies off": "Saving AI replies is turned off." }[r.result.skipped] || "";

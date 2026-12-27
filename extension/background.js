@@ -205,7 +205,7 @@ async function remember(msg) {
   if (msg.chatId && (await ignoredChats())[`${msg.site}:${msg.chatId}`]) return { skipped: "chat not remembered" };
   const content = String(msg.content || "").trim().slice(0, 250000); // the browser passes on about 1 MB at most
   if (content.length < 2) return { skipped: "empty" };
-  if (await seenRecently(await hashText(`${msg.site}|${msg.chatId || ""}|${msg.role}|${content}`))) return { skipped: "duplicate" };
+  if (!msg.once && await seenRecently(await hashText(`${msg.site}|${msg.chatId || ""}|${msg.role}|${content}`))) return { skipped: "duplicate" };
   const item = { site: msg.site, role: msg.role, content, scope: s.scope, chat: msg.chatId || null,
                  title: msg.title || null, message_id: crypto.randomUUID(), at: msg.at || new Date().toISOString() };
   if (msg.once) { // "Save this chat": leave out what is here already

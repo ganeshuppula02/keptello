@@ -136,7 +136,7 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     assert.equal(text.split('[memory context, from').length, 2, 'inserted once');
     assert.match(text, /fly\.io/);
     assert.match(text, /How do we deploy acme again\?$/);
-    await waitFor(() => rows("SELECT count(*) FROM feedback WHERE verdict='helpful' AND app='claude-web'")[0]?.[0] === 1,
+    await waitFor(() => rows("SELECT count(*) FROM feedback WHERE verdict='helpful' AND app='claude-web'")[0]?.[0] === 2, // the message and the answer it got
                   'inserted memory recorded as helpful');
     await page.locator('button[aria-label="Send message"]').click();
     await waitFor(() => episodes('claude-web', 'user').length === 1, 'claude message saved');
@@ -262,7 +262,9 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     assert.match(await answer.textContent(), /AI reply, all 2,\d\d\d words · ChatGPT/);
     assert.ok((await page.locator('keptello-ui .panel').boundingBox()).y >= 0, 'the panel stays inside the window');
     if (SHOTS) { await sleep(300); await page.screenshot({ path: path.join(SHOTS, 'answer.png') }); }
-    await answer.locator('input').check();
+    await page.locator('keptello-ui label.item', { hasText: 'do a deep research' }).first().locator('input').check();
+    assert.ok(await answer.locator('input').isChecked(), 'the answer is ticked with its question');
+    assert.equal(await page.locator('keptello-ui .alone:visible').count(), 0);
     await page.locator('keptello-ui .insert').click();
     await waitFor(async () => (await page.locator('div.ProseMirror').innerText()).includes('Last line of the report'), 'the whole answer is in the message');
     assert.equal((await page.locator('div.ProseMirror').innerText()).split('Last line of the report').length, 2, 'once');
@@ -280,18 +282,42 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     assert.ok(!recent().some((r) => r[2].includes('An old reply')));
   });
 
+  await step('A chat whose question was saved long ago, without its answer: warned, then Save this chat puts them together', async () => {
+    const day = '2026-01-05T10:00:00+00:00', said = 'Please do deep research on tea exports';
+    execFileSync(PY, ['-c', `import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); a=c.execute("SELECT conversation_id FROM episodes WHERE content=?",(sys.argv[2],)).fetchone()[0]
+c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a,)); c.execute("UPDATE episodes SET conversation_id=NULL, occurred_at=? WHERE content=?",(sys.argv[3],sys.argv[2])); c.commit()`, db, said, day], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const look = async () => {
+      await page.locator('#prompt-textarea').click();
+      await page.keyboard.type('research on tea exports');
+      await page.locator('keptello-ui .chip').click();
+      await page.locator('keptello-ui label.item', { hasText: said }).first().locator('input').check();
+    };
+    await look();
+    await page.locator('keptello-ui .alone', { hasText: 'open that chat in ChatGPT' }).first().waitFor();
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'alone.png') });
+    await page.locator('keptello-ui .save').click();
+    await page.locator('keptello-ui .saved', { hasText: 'Saved ' }).waitFor();
+    const [q, a] = recent().filter((r) => r[2] === said || r[2].includes('Last line of the report')).slice(-2);
+    assert.equal(q[3], a[3], 'one conversation');
+    assert.ok(rows("SELECT occurred_at FROM episodes WHERE content LIKE '%Last line of the report%' ORDER BY rowid DESC LIMIT 1")[0][0].startsWith('2026-01-05T10:00:00'), 'the answer gets the time of its question');
+    await page.locator('keptello-ui .q input').press('Enter');
+    await page.locator('keptello-ui label.answer', { hasText: 'How software can reduce' }).first().waitFor();
+    await page.reload();
+    await page.locator('keptello-ui .chip').waitFor();
+  });
+
   await step('Save this chat: adds what is on the page, leaves out what is here', async () => {
     const n = recent().length;
     await page.locator('keptello-ui .chip').click();
     const save = page.locator('keptello-ui .save'), said = page.locator('keptello-ui .saved');
     await save.click();
-    await said.filter({ hasText: 'Saved 1 message.' }).waitFor(); // the old reply; the question and its answer were saved live
-    assert.equal(recent().length, n + 1);
+    await said.filter({ hasText: 'Already saved.' }).waitFor(); // the step before saved it all
+    assert.equal(recent().length, n);
     await page.locator('keptello-ui .close').click();
     await page.locator('keptello-ui .chip').click();
     await save.click();
     await said.filter({ hasText: 'Already saved.' }).waitFor();
-    assert.equal(recent().length, n + 1);
+    assert.equal(recent().length, n);
     await page.locator('keptello-ui .close').click();
   });
 

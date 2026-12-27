@@ -332,7 +332,8 @@ const Local = (() => {
   async function remember(p, given = null) {
     const ep = episode(p);
     if (!ep) return { skipped: "empty" };
-    if (p.once && await saved(ep)) return { skipped: "already saved" };
+    const before = p.once && await saved(ep);
+    if (before) return { skipped: "already saved", at: before.at };
     const found = given || factsIn(ep);
     return tx("readwrite", async (episodes, facts) => {
       if (await wait(episodes.getKey(ep.id))) return { episode_id: ep.id, duplicate: true };
@@ -342,12 +343,18 @@ const Local = (() => {
     });
   }
 
-  /** The same words, from the same side, in this chat (or saved before the chat had an address). Spaces and marks may differ. */
+  /** The same words, from the same side, saved in this chat, or before the chat had an address (then it gets it now).
+      Spaces and marks may differ. */
   const plainWords = (s) => (s.slice(0, 2000).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 1000);
   async function saved(ep) {
     const want = plainWords(ep.content);
-    const rows = await tx("readonly", (episodes) => wait(episodes.getAll()));
-    return rows.some((e) => e.app === ep.app && e.role === ep.role && (!e.chat || !ep.chat || e.chat === ep.chat) && plainWords(e.content) === want);
+    return tx("readwrite", async (episodes) => {
+      const same = (await wait(episodes.getAll())).filter((e) => e.app === ep.app && e.role === ep.role
+        && (!e.chat || !ep.chat || e.chat === ep.chat) && plainWords(e.content) === want);
+      const e = same.find((x) => x.chat && x.chat === ep.chat) || same.at(-1);
+      if (e && !e.chat && ep.chat) episodes.put({ ...e, chat: ep.chat });
+      return e;
+    });
   }
   async function message(p) {
     const e = await tx("readonly", (episodes) => wait(episodes.get(String(p.id))));

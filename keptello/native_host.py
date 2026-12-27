@@ -106,8 +106,8 @@ class Handler:
         facts = [{"subject": "user", "predicate": f["predicate"][:100], "value": f["value"][:1000], "exclusive": bool(f.get("exclusive"))}
                  for f in (p.get("facts") if isinstance(p.get("facts"), list) else [])[:MAX_FACTS]
                  if isinstance(f, dict) and isinstance(f.get("predicate"), str) and isinstance(f.get("value"), str)]
-        if p.get("once") and self.store().already_saved(content, _app(p), role, chat and f"{_app(p)}:{chat}"):
-            return {"skipped": "already saved"}
+        if p.get("once") and (at := self.store().already_saved(content, _app(p), role, chat and f"{_app(p)}:{chat}")):
+            return {"skipped": "already saved", "at": at}
         out = self.store().remember(
             content,
             facts=facts if role == "user" else [],

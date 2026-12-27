@@ -178,7 +178,9 @@ def test_a_question_comes_with_its_answer_and_nothing_is_saved_twice(tmp_path):
     whole = h.handle({"id": 3, "method": "message", "params": {"id": q["answer"]["episode_id"]}})["result"]["content"]
     assert 30_000 < len(whole) < 30_100
     assert not any("answer" in e for e in h.handle({"id": 4, "method": "recall", "params": ask})["result"]["evidence"])
-    assert say("user", "How can AI reduce financial paperwork, for shops?", "2026-01-06T10:00:00Z", "r1", once=True) == {"skipped": "already saved"}
+    assert say("user", "How can AI reduce financial paperwork, for shops?", "2026-01-06T10:00:00Z", "r1", once=True) == {"skipped": "already saved", "at": "2026-01-05T10:00:00Z"}
+    # The question was saved before the chat had an address. Now it has, so an answer added days later still belongs to it.
+    assert st.db.execute("SELECT conversation_id FROM episodes ORDER BY rowid LIMIT 1").fetchone()[0] == "chatgpt-web:r1"
     assert "skipped" not in say("user", "thanks", "2026-01-06T10:00:00Z", "r2", once=True)
 
 

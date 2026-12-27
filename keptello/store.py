@@ -772,15 +772,23 @@ class MemoryStore:
         r = self.db.execute("SELECT content FROM episodes WHERE id=? AND flagged=0 AND origin IN ('user','assistant')", (episode_id,)).fetchone()
         return r[0] if r else None
 
-    def already_saved(self, content: str, app: str, role: str, conversation: str | None) -> bool:
-        """The same words, from the same side, in this chat (or saved before the chat had an address). Spaces and marks may differ."""
+    def already_saved(self, content: str, app: str, role: str, conversation: str | None) -> str | None:
+        """When the same words, from the same side, were saved in this chat, or before the chat had an address (then it gets it now).
+        Spaces and marks may differ."""
         def plain(s: str) -> str:
             return "".join(re.findall(r"[^\W_]+", s[:2000].lower()))[:1000]
 
         want = plain(redact(content)[0])
-        return any(plain(r[0]) == want for r in self.db.execute(
-            "SELECT content FROM episodes WHERE source_app=? AND role=? AND (conversation_id IS NULL OR ? IS NULL OR conversation_id=?)",
-            (app, role, conversation, conversation)))
+        for r in self.db.execute(
+                "SELECT id, content, occurred_at, conversation_id FROM episodes WHERE source_app=? AND role=?"
+                " AND (conversation_id IS NULL OR ? IS NULL OR conversation_id=?) ORDER BY conversation_id IS NULL, occurred_at DESC",
+                (app, role, conversation, conversation)).fetchall():
+            if plain(r["content"]) == want:
+                if conversation and not r["conversation_id"]:
+                    with self.db:
+                        self.db.execute("UPDATE episodes SET conversation_id=? WHERE id=?", (conversation, r["id"]))
+                return r["occurred_at"]
+        return None
 
     last_lookup: str | None = None
 
