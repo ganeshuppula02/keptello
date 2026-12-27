@@ -14,8 +14,8 @@ const report = 'How software can reduce money paperwork\\n' + Array.from({ lengt
 function asked(t){ const u = document.createElement('user-query'); u.style.display = 'block'; u.className='user'; u.textContent = t; thread.append(u);
   if (location.hostname === 'chatgpt.com') u.dataset.contentSearchUnitKey = 'turn-' + thread.children.length + ':0:user';
   else if (location.hostname === 'chat.openai.com') u.dataset.messageAuthorRole = 'user'; else u.dataset.testid = 'user-message'; }
-if (location.pathname.startsWith('/c/') && sessionStorage.getItem('mock')) {   // an open chat after a refresh
-  asked(sessionStorage.getItem('mock'));
+if (location.pathname.startsWith('/c/') && localStorage.getItem('mock')) {   // an open chat after a refresh
+  asked(localStorage.getItem('mock'));
   const wrap = document.createElement('div'); wrap.innerHTML = replyHtml('', false); thread.append(wrap);
   setTimeout(() => { wrap.querySelector('.reply-text').innerText = report; }, 500);
 }
@@ -26,7 +26,7 @@ function send(){
     asked(t);
     // like the real site: a new chat gets its address a moment later, when its answer is already on the page
     if (/chatgpt|openai/.test(location.hostname) && location.pathname === '/') setTimeout(() => history.pushState({}, '', '/c/chat-' + Date.now()), 300);
-    sessionStorage.setItem('mock', t);
+    localStorage.setItem('mock', t);
     const wrap = document.createElement('div'); wrap.innerHTML = replyHtml('', true); thread.append(wrap);
     ${begin}
     let i = 0; const target = wrap.querySelector('.reply-text');

@@ -24,6 +24,7 @@ function load(host) {
     alarms: { create() {}, onAlarm: ev },
     tabs: { async create() {}, async query() { return []; }, onUpdated: ev },
     runtime: {
+      getManifest: () => ({ version: "0" }),
       onMessage: ev, onInstalled: ev, onStartup: ev, lastError: null,
       connectNative() {
         if (!host.up) throw new Error('helper not found');

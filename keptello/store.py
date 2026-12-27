@@ -766,6 +766,11 @@ class MemoryStore:
                     (item["episode_id"], item["episode_id"])).fetchall():
                 replies += self._replies_to(q)
             if not replies:
+                # Where to fetch the answer from: any copy of the question that knows its chat.
+                c = self.db.execute("SELECT conversation_id FROM episodes WHERE role='user' AND conversation_id IS NOT NULL AND source_app=? AND content="
+                                    "(SELECT content FROM episodes WHERE id=?) ORDER BY occurred_at DESC LIMIT 1", (item["app"], item["episode_id"])).fetchone()
+                if c:
+                    item["chat"] = c[0].partition(":")[2]
                 continue
             a = max(replies, key=lambda r: len(r["content"]))
             used.add(a["id"])
@@ -817,13 +822,18 @@ class MemoryStore:
         def plain(s: str) -> str:
             return "".join(re.findall(r"[^\W_]+", s.lower()))
 
-        want = plain(redact(content)[0])
+        clean = redact(content)[0]
+        want = plain(clean)
+        # The page shows the names of attached files above your message: without those lines it may be here.
+        lines = clean.split("\n") if role == "user" and conversation else []
+        below = {t for i in range(1, min(len(lines), 13)) if len(t := plain("\n".join(lines[i:]))) >= 12}
         for r in self.db.execute(
                 "SELECT id, content, occurred_at, conversation_id FROM episodes WHERE source_app=? AND role=?"
                 " AND (conversation_id IS NULL OR ? IS NULL OR conversation_id=?) ORDER BY conversation_id IS NULL, occurred_at DESC",
                 (app, role, conversation, conversation)).fetchall():
             have = plain(r["content"])
-            if have[:1000] == want[:1000] and len(have) >= 0.98 * len(want):  # not a part of it, saved while it was being written
+            if (have[:1000] == want[:1000] and len(have) >= 0.98 * len(want)  # not a part of it, saved while it was being written
+                    or have in below and r["conversation_id"] == conversation):
                 if conversation and not r["conversation_id"]:
                     with self.db:
                         self.db.execute("UPDATE episodes SET conversation_id=? WHERE id=?", (conversation, r["id"]))

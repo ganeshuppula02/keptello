@@ -59,7 +59,7 @@ function call(method, params = {}, timeoutMs = 60000) {
     }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
     try {
-      port.postMessage({ id, method, params });
+      port.postMessage({ id, method, params: { ...params, extension: chrome.runtime.getManifest().version } });
     } catch (e) {
       pending.delete(id);
       clearTimeout(timer);
@@ -212,6 +212,7 @@ async function remember(msg) {
     item.once = true;
     if (msg.message && msg.chatId) item.message_id = `${msg.chatId}:${msg.message}`;
   }
+  if (!msg.once) await chrome.storage.session.set({ asked: item.role === "user" ? Date.now() : 0 });
   try {
     const r = await ask("remember", item);
     flushQueue();
@@ -232,6 +233,7 @@ async function updateBadge() {
 
 // --- requests from chat pages and the popup
 
+let claimed = 0;
 const handlers = {
   remember,
   async recall(msg) {
@@ -271,6 +273,24 @@ const handlers = {
     const r = await call("inbox", {}, 30000);
     await chrome.tabs.create({ url: r.url });
     return { opened: true };
+  },
+  // "Get the answer": opens the chat your question was asked in. The page there saves itself (fetchAnswer in content.js).
+  async getAnswer(msg) {
+    const at = { ChatGPT: ["chatgpt", "https://chatgpt.com/", "c/"], Claude: ["claude", "https://claude.ai/", "chat/"], Gemini: ["gemini", "https://gemini.google.com/app", "/"] }[msg.from];
+    if (!at) throw new Error("unknown site");
+    const chat = /^[\w-]{1,100}$/.test(msg.chat || "") && msg.chat !== "WEB" ? msg.chat : null; // "WEB": a first, short-lived address that was once taken for the chat's
+    await chrome.storage.local.set({ fetch: { site: at[0], chat, said: String(msg.said || "").slice(0, 300), at: Date.now() } });
+    await chrome.tabs.create({ url: at[1] + (chat ? at[2] + chat : "") });
+    return { opened: true };
+  },
+  // One tab saves it, also when two show the chat at the same time.
+  async claimAnswer(msg) {
+    if (claimed === msg.at) return { yours: false };
+    claimed = msg.at;
+    const { fetch } = await chrome.storage.local.get("fetch");
+    if (fetch?.at !== msg.at) return { yours: false };
+    await chrome.storage.local.remove("fetch");
+    return { yours: true };
   },
   async feedback(msg) {
     const s = await settings();
@@ -346,6 +366,8 @@ async function useNewFiles() {
   if (v === chrome.runtime.getManifest().version || (await chrome.storage.local.get("startedFor")).startedFor === v) return;
   await new Promise((r) => setTimeout(r, 5000)); // the other files may still be being copied
   if ((await inFolder()) !== v) return;
+  // A restart cuts open pages off: not while an answer is still being written.
+  if (Date.now() - ((await chrome.storage.session.get("asked")).asked || 0) < 600000) return;
   await chrome.storage.local.set({ startedFor: v });
   chrome.runtime.reload();
 }

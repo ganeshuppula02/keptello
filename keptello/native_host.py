@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import struct
 import sys
 import traceback
@@ -66,6 +67,7 @@ class Handler:
     def __init__(self, store_fn: Callable[[], Any], tick: Callable[[], None] = lambda: None):
         self.store = store_fn
         self.tick = tick
+        self.extension: str | None = None
 
     def handle(self, req: dict[str, Any]) -> dict[str, Any]:
         rid = req.get("id")
@@ -77,9 +79,20 @@ class Handler:
         try:
             if not isinstance(params, dict):
                 raise ValueError("params must be an object")
+            # Before 0.7.1 the extension didn't say: "0". Only for chat pages: doctor itself asks for the status.
+            self.note_extension(params.pop("extension", "0" if method in ("remember", "recall") else None))
             return {"id": rid, "ok": True, "result": fn(params)}
         except Exception as e:
             return {"id": rid, "ok": False, "error": f"{type(e).__name__}: {e}"[:500]}
+
+    def note_extension(self, version: Any) -> None:
+        """Which version the browser really runs, for keptello doctor: it can be older than its files."""
+        if not isinstance(version, str) or version == self.extension or not re.fullmatch(r"[\d.]{1,20}", version):
+            return
+        self.extension = version
+        db = self.store().db
+        with db:
+            db.execute("INSERT OR REPLACE INTO sync_meta VALUES('extension', ?)", (version,))
 
     # -- methods
 

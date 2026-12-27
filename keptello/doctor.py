@@ -49,6 +49,34 @@ def _db_checks() -> list[Check]:
     return out
 
 
+def _chat_checks() -> list[Check]:
+    """Per site: are the AI's answers saved, or only what you ask? And does the browser run this version?"""
+    from . import dbcrypt
+
+    out = []
+    try:
+        if not Path(config.db_path()).exists():
+            return []
+        db = dbcrypt.connect(str(config.db_path()))
+        try:
+            v = db.execute("SELECT v FROM sync_meta WHERE k='extension'").fetchone()
+            rows = db.execute("SELECT source_app, sum(role='user'), sum(role='assistant'), max(CASE WHEN role='assistant' THEN length(content) END)"
+                              " FROM episodes WHERE source_app IN ('chatgpt-web','claude-web','gemini-web') GROUP BY 1 ORDER BY 1").fetchall()
+        finally:
+            db.close()
+    except Exception as e:
+        return [Check("browser chats", False, f"{type(e).__name__}: {e}"[:200])]
+    if v or rows:
+        now = bool(v) and v[0] == __version__
+        out.append(Check("extension in use", now or (False if v else None), ("an old version" if v[0] == "0" else f"version {v[0]}") if v else "not seen since this update",
+                         "" if now else f"Open chrome://extensions, click Load unpacked, choose {config.home() / 'extension'}, then press F5 in ChatGPT and Claude"))
+    for app, mine, theirs, longest in rows:
+        name = {"chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini"}[app]
+        out.append(Check(f"{name} chats", bool(theirs), f"{mine} messages from you, {theirs} answers" + (f", the longest {longest:,} letters" if theirs else ""),
+                         "" if theirs else f"Open a chat in {name}, click Memory, then Save this chat, and read what it says"))
+    return out
+
+
 def _backup_check() -> Check:
     from datetime import datetime, timezone
 
@@ -283,6 +311,7 @@ def run_checks(full: bool = False, command: list[str] | None = None) -> list[Che
     checks += [_backup_check(), _search_check(full), *_language_check(), _sync_check(), _extract_check(), _server_check(command)]
     checks += _client_checks(command)
     checks += _browser_checks()
+    checks += _chat_checks()
     return checks
 
 

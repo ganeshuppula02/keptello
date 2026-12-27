@@ -57,6 +57,13 @@ def install_extension_files() -> Path | None:
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
+    # After an update made while the browser was closed, it goes on running its stored copy of background.js.
+    # Another file name for each version makes it take the new one.
+    m = json.loads((dst / "manifest.json").read_text(encoding="utf-8"))
+    worker = f"background-{m['version']}.js"
+    (dst / "background.js").rename(dst / worker)
+    m["background"]["service_worker"] = worker
+    (dst / "manifest.json").write_text(json.dumps(m, indent=2), encoding="utf-8")
     return dst
 
 
@@ -168,6 +175,8 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
     first_time = not cfg
     ask.say("keptello setup" + (" (first run)" if first_time else " (updating your existing setup)"))
     ask.say()
+    if (home() / "extension").exists():  # already in use: update it whatever is answered below
+        install_extension_files()
     cfg.setdefault("db", str(home() / "memory.db"))
     db = Path(os.path.expanduser(cfg["db"]))
 
@@ -283,7 +292,8 @@ def setup(opts: Options, ask: Asker | None = None) -> dict[str, Any]:
             report["extension"] = str(ext)
             report["next"].append(
                 f"Load the extension once: open chrome://extensions, turn on Developer mode, click Load unpacked, "
-                f"and choose {ext}. Then click Agree and turn on in the page that opens")
+                f"and choose {ext}. Then click Agree and turn on in the page that opens. "
+                f"Loaded it from another folder before? Do this too, without removing the old one: only this folder is updated")
     if done := _remove_old_program(opts):
         step("old version", done)
     report["command"] = command

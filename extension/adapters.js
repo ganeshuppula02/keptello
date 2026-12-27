@@ -18,7 +18,7 @@ globalThis.KEPTELLO_ADAPTERS = [
     messageId: (el) => el.closest("[data-message-id]")?.dataset.messageId || el.querySelector("[data-chatgpt-selection-message-id]")?.dataset.chatgptSelectionMessageId || null,
     streaming: ["[data-composer-submit][data-stop-generating]", "[data-message-streaming]", "button[data-testid='stop-button']", "form button[aria-label*='Stop' i]"],
     walled: "iframe[title^='internal://deep-research']", // a report in a frame of another site, which can't be read from here
-    chatId: () => (location.pathname.match(/\/c\/([\w-]+)/) || [])[1] || null,
+    chatId: () => (location.pathname.match(/\/c\/([\w-]+)(?![\w:%-])/) || [])[1] || null, // not yet at /c/WEB:…, an address for the first moments only
   },
   {
     site: "claude",

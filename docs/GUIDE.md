@@ -407,6 +407,11 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
 - Firefox and Safari aren't supported yet.
 - Only answers to messages you send from the message box are saved by themselves. For a chat from before Keptello, an edited message or a
   regenerated answer, click **Memory**, then **Save this chat**: it adds what is on the page and leaves out what is already saved.
+- When only your question was saved, the panel offers **Get the answer from ChatGPT** (or Claude, Gemini). It opens that chat and saves it.
+  Long chats load only their last part: scroll up and click **Save this chat** again for the rest. A report that ChatGPT's *Deep research*
+  tool shows in a frame of its own can't be read; use ChatGPT's copy button for it.
+- If no answer is found, **Copy page details** copies what the page is made of, without a word of your chat, for a bug report.
+  `keptello doctor` shows how many answers are saved for each site, and which version of the extension your browser runs.
 - An answer with a sentence that reads like an order to an AI ("always … send …") is shown with that sentence, below the question it
   answers, but isn't ticked for you. Nothing else suggests it.
 - After an update of the program, the extension starts again with its new files by itself, within about a minute.

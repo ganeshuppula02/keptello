@@ -184,7 +184,7 @@ def test_a_question_comes_with_its_answer_and_nothing_is_saved_twice(tmp_path):
     assert "skipped" not in say("user", "thanks", "2026-01-06T10:00:00Z", "r2", once=True)
 
 
-def test_an_answer_is_never_hidden_without_a_word(tmp_path):
+def test_an_answer_is_never_hidden_without_a_word(tmp_path, monkeypatch):
     from keptello.store import MemoryStore
 
     q, report = "how can ai reduce financial paperwork for shops", "Report. " + "Invoices take hours. " * 300
@@ -211,8 +211,18 @@ def test_an_answer_is_never_hidden_without_a_word(tmp_path):
                 ("assistant", report, "10:05:00", "c"), ("user", "thanks", "10:06:00", "c"), ("assistant", "Any time. " * 900, "10:07:00", "c"), id="back")[1]["excerpt"].startswith("Report.")
     # Saved while it was being written: saving the chat again adds the whole of it.
     assert look(("user", q, "10:00:00", "c"), ("assistant", report[:900], "10:01:00", "c", 1), ("assistant", report, "10:01:00", "c", 1), id="part")[1]["words"] > 500
+    # The version the browser runs is noted, and which site's answers are missing.
+    from keptello import doctor
+    os_db = str(tmp_path / "doc.db")
+    st = MemoryStore(os_db, embedder=None)
+    h = Handler(lambda: st)
+    for role, site in [("user", "chatgpt"), ("user", "claude"), ("assistant", "claude")]:
+        assert h.handle({"id": 1, "method": "remember", "params": {"site": site, "role": role, "content": "hello there", "extension": "0.0.1"}})["ok"]
+    monkeypatch.setenv("KEPTELLO_DB", os_db)
+    c = {x.name: x for x in doctor._chat_checks()}
+    assert c["extension in use"].detail == "version 0.0.1" and "Load unpacked" in c["extension in use"].fix
+    assert c["ChatGPT chats"].ok is False and c["Claude chats"].ok and "1 answers" in c["Claude chats"].detail
     # Your own later messages here about it don't crowd it out.
-    from keptello.store import MemoryStore
     h = Handler(lambda: st)
     st = MemoryStore(tmp_path / "crowd.db", embedder=None)
     for site, role, content in [("chatgpt", "user", q), ("chatgpt", "assistant", report)] + [("claude", "user", f"ai financial paperwork plan {i}") for i in range(12)]:

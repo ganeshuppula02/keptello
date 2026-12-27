@@ -90,8 +90,11 @@ function start(A) {
     waitingFor(text);
     closePanel();
     if (text.length < 2) return; // "2" isn't worth keeping, but its answer may be
-    // A new chat gets its address a moment after you send. Waiting for it keeps question and answer in one chat.
     const at = new Date(now).toISOString();
+    withAddress(() => ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle(), at }));
+  }
+  /** A new chat gets its address a moment after you send. Waiting for it keeps question and answer in one chat. */
+  function withAddress(send) {
     let left = A.chatId() ? 0 : 16;
     let done = false;
     const save = () => {
@@ -99,7 +102,7 @@ function start(A) {
       if (left-- > 0 && !A.chatId() && !document.hidden) return setTimeout(save, 250);
       done = true;
       removeEventListener("pagehide", hurry);
-      ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle(), at });
+      send();
     };
     const hurry = () => { left = 0; save(); };
     addEventListener("pagehide", hurry);
@@ -171,7 +174,9 @@ function start(A) {
     || A.streaming.some((s) => [...document.querySelectorAll(s)].some((b) => b.getClientRects().length));
 
   /** The words of a reply, without the buttons and notes the site puts around them. */
+  const joined = new WeakMap(); // guessed answers that are many paragraphs side by side: the first one -> all their words
   function replyText(el) {
+    if (joined.has(el)) return joined.get(el);
     const parts = A.text ? [...el.querySelectorAll(A.text)].filter((x) => !x.parentElement.closest(A.text) || !el.contains(x.parentElement.closest(A.text))) : [];
     return parts.length ? parts.map((x) => x.innerText.trim()).filter(Boolean).join("\n\n") : el.innerText.trim();
   }
@@ -197,17 +202,20 @@ function start(A) {
                        at: w?.at || new Date().toISOString(), // when it began: your next question may come before it is saved
                        timer: setTimeout(check, REPLY_SETTLE_MS) });
   }
-  function saveReply(el) {
+  function saveReply(el, leaving = false) {
     const w = watching.get(el);
     clearTimeout(w.timer);
     watching.delete(el);
     seenReplies.set(el, w.text.length);
     const reply = clean(w.text); // a reply that quotes an inserted memory block mustn't store it again
-    if (reply.length >= 2) ask("remember", { site: A.site, role: "assistant", content: reply, chatId: w.chat || A.chatId(), title: chatTitle() || w.title, at: w.at });
+    if (reply.length < 2) return;
+    const send = () => ask("remember", { site: A.site, role: "assistant", content: reply, chatId: w.chat || A.chatId(), title: chatTitle() || w.title, at: w.at });
+    if (w.chat || leaving) send();
+    else withAddress(send);
   }
   // Leaving right after an answer is finished: don't wait for it to settle.
   addEventListener("pagehide", () => {
-    for (const el of [...watching.keys()]) if (!streaming(el)) saveReply(el);
+    for (const el of [...watching.keys()]) if (!streaming(el)) saveReply(el, true);
   });
 
   function scanReplies(initial) {
@@ -239,6 +247,7 @@ function start(A) {
       lastPath = location.pathname;
       for (const el of replies()) if (!answersYou(el)) seenReplies.set(el, true);
       closePanel();
+      fetchAnswer().catch(() => {});
     }
   }, 500);
 
@@ -289,8 +298,9 @@ function start(A) {
     .version { margin: 0 auto 0 8px; font-size: 11px; color: var(--mute); }
     .alone { font-size: 12px; margin-top: 4px; color: var(--accent); }
     label.answer { margin-left: 26px; border-left: 2px solid var(--line); border-radius: 0 9px 9px 0; }
-    .save { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
-    .save[hidden] { display: none; } .save:disabled { opacity: .6; cursor: default; } .saved { font-size: 12px; color: var(--mute); }
+    .save, .plain { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    .get { margin-top: 5px; font-weight: 600; }
+    .save[hidden], .plain[hidden] { display: none; } .save:disabled { opacity: .6; cursor: default; } .saved { font-size: 12px; color: var(--mute); }
     .toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); margin-left: auto; cursor: pointer; }
     .toggle input { accent-color: var(--accent); }
     @media (prefers-color-scheme: light) { :host { --bg:#ffffff; --ink:#1f2328; --mute:#6b7280; --line:#e5e7eb; --soft:#f4f5f7; --accent:#6d28d9; --fill:#6d02df; --err:#b91c1c; } }
@@ -308,6 +318,7 @@ function start(A) {
       <button class="primary insert" type="button" disabled>Insert into message</button>
       <label class="toggle"><input type="checkbox" class="ignore" /> Don't remember this chat</label>
       <button class="save" type="button" hidden>Save this chat</button><span class="saved" role="status"></span>
+      <button class="plain details" type="button" hidden>Copy page details</button>
     </footer>
   </div>`;
   document.documentElement.appendChild(host);
@@ -398,7 +409,6 @@ function start(A) {
         cb.addEventListener("change", () => {
           const next = row.nextElementSibling;
           if (it.asked && next?.classList.contains("answer") && !(cb.checked && next._mem.untrusted)) next.querySelector("input").checked = cb.checked;
-          if (it.alone) row.querySelector(".alone").hidden = !cb.checked;
           syncInsert();
         });
         row._mem = it;
@@ -411,8 +421,15 @@ function start(A) {
             textContent: `Tick this yourself to bring the answer. Keptello didn't, because part of it reads like an order to an AI${it.caution ? `: “${it.caution}”` : ""}. That is normal in many reports.` }));
         }
         if (it.alone) {
-          body.append(Object.assign(document.createElement("div"), { className: "alone", hidden: true,
-            textContent: `Only your message is saved, not the AI's answer. To bring the answer too, open that chat in ${it.alone}, click Memory, then Save this chat.` }));
+          const get = Object.assign(document.createElement("button"), { type: "button", className: "plain get", textContent: `Get the answer from ${it.alone}` });
+          get.addEventListener("click", async (e) => {
+            e.preventDefault(); // not a tick of the row it is in
+            const r = await ask("getAnswer", { from: it.alone, chat: it.chat, said: it.said });
+            get.replaceWith(r.ok ? `${it.alone} is opening. ${it.chat && it.chat !== "WEB" ? "" : "Keptello doesn't know which chat this was, so open the chat with this question there. "}When it says the answer is saved, come back here and search again.` : `That didn't work: ${r.error}`);
+          });
+          const note = Object.assign(document.createElement("div"), { className: "alone", textContent: "The AI's answer is not saved yet." });
+          note.append(document.createElement("br"), get);
+          body.append(note);
         }
         row.append(cb, body);
         list.append(row);
@@ -430,6 +447,8 @@ function start(A) {
       id: e.episode_id,
       asked: !!e.answer,
       alone: e.said_by === "user" && !e.answer && ["ChatGPT", "Claude", "Gemini"].includes(appName(e.app)) ? appName(e.app) : null,
+      chat: e.chat || null,
+      said: letters(e.excerpt.split(/…|\[REDACTED:\w+\]/).sort((a, b) => b.length - a.length)[0]), // words that are on the page too
       whole: e.said_by === "assistant", // an answer is inserted whole, not just the part shown
       from: `${appName(e.app)}, ${(e.at || "").slice(0, 10)}`,
       answer: !e.excerpt.startsWith("…") && talks.some((q) => q.answer === e),
@@ -448,7 +467,8 @@ function start(A) {
   function syncInsert() {
     const n = chosen().length;
     insertBtn.disabled = n === 0 || inserting;
-    const left = [...list.querySelectorAll("label.answer")].some((a) => !a.querySelector("input").checked && a.previousElementSibling?.querySelector("input")?.checked);
+    const left = [...list.querySelectorAll("label.answer")].some((a) => !a.querySelector("input").checked && a.previousElementSibling?.querySelector("input")?.checked)
+      || chosen().some((i) => i.alone);
     insertBtn.textContent = n ? left ? "Insert without the answer" : `Insert ${n} into message` : "Insert into message";
   }
 
@@ -478,6 +498,7 @@ function start(A) {
     ignoreBox.disabled = !key;
     saveBtn.hidden = !(A.chatId() || every(A.asked).length) || cutOff();
     saveBtn.disabled = false;
+    $(".details").hidden = true;
     $(".saved").textContent = "";
     ignoreBox.parentElement.title = key ? "" : "Available once the chat has started";
     input.value = clean(readText(composer())).slice(0, 500);
@@ -511,11 +532,96 @@ function start(A) {
 
   // ---------------------------------------------------------------- saving a chat that is already on the page
 
-  saveBtn.addEventListener("click", async () => {
+  /** When the site has changed and its answers aren't recognised: the biggest pieces of text that are none of your messages. */
+  function guessReplies(mine) {
+    if (!mine.length) return []; // then your words couldn't be told from the AI's
+    const box = composer();
+    const out = [];
+    const walk = (el) => {
+      if (!el.getClientRects().length || el === host || el.matches("nav, aside, header, footer, form, script, style, dialog")) return;
+      if (mine.some((m) => m === el || m.contains(el))) return;
+      if (!mine.some((m) => el.contains(m)) && !(box && el.contains(box))) {
+        const after = mine[0].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+        if (after && el.innerText.trim().length >= 200) out.push(el);
+        return;
+      }
+      // Paragraphs side by side are one answer, however short each is.
+      const flow = (c) => c?.matches("p, h1, h2, h3, h4, h5, h6, ul, ol, pre, table, blockquote, hr") && !mine.some((m) => m === c || c.contains(m)) && isBefore(mine[0], c);
+      for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
+        if (!flow(c)) { walk(c); continue; }
+        const first = c, parts = [c.innerText.trim()];
+        while (flow(c.nextElementSibling)) parts.push((c = c.nextElementSibling).innerText.trim());
+        const text = parts.filter(Boolean).join("\n\n");
+        if (text.length < 200) continue;
+        joined.set(first, text);
+        out.push(first);
+      }
+    };
+    walk(document.querySelector("main") || document.body);
+    return out;
+  }
+
+  /** What the page is made of, to repair Keptello with: names and sizes only, never a word of the chat. */
+  function pageDetails() {
+    const count = (sels) => sels.map((s) => `${document.querySelectorAll(s).length} x ${s}`);
+    const names = new Map();
+    // Names inside running text, and all but the usual kinds of names, could come from what was written.
+    const text = "p, li, td, th, pre, code, blockquote, h1, h2, h3, h4, h5, h6";
+    const plain = (el) => (el.closest(text) ? [] : el.getAttributeNames().filter((a) => /^(id|class|role|dir|lang|tabindex|(data|aria)-[a-z-]{1,60})$/.test(a)));
+    for (const el of (document.querySelector("main") || document.body).querySelectorAll("*")) {
+      for (const a of plain(el)) if (/^(data-|role$)/.test(a)) names.set(a, (names.get(a) || 0) + 1);
+    }
+    const path = [];
+    for (let el = document.querySelector("main") || document.body; el && path.length < 40;) {
+      path.push(`${el.closest(text) ? "text" : el.tagName.toLowerCase()} ${el.innerText?.length || 0} [${plain(el).join(" ")}] ${el.children.length} inside`);
+      el = [...el.children].filter((c) => c !== host).sort((a, b) => (b.innerText?.length || 0) - (a.innerText?.length || 0))[0];
+    }
+    return [`Keptello ${chrome.runtime.getManifest().version}, ${A.label}, chat address: ${A.chatId() ? "yes" : "no"}`, "", "Your messages:", ...count(A.asked), "", "Answers:", ...count(A.reply),
+      "", "Frames:", ...[...document.querySelectorAll("iframe")].map((f) => { try { return new URL(f.src).hostname.split(".").slice(-2).join("."); } catch { return "no address"; } }),
+      "", "Marks:", ...[...names].map(([n, c]) => `${c} x ${n}`), "", "Largest parts:", ...path].join("\n");
+  }
+  $(".details").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(pageDetails());
+      $(".saved").textContent = "Copied. It has no words from your chat. Paste it where you report the problem.";
+    } catch (e) {
+      $(".saved").textContent = `Couldn't copy: ${e.message}`;
+    }
+  });
+
+  /** When not even your messages are recognised: the smallest part of the page that holds the question you want answered. */
+  function askedOnPage(want = "") {
+    const mine = every(A.asked);
+    if (mine.length || want.length < 20) return mine;
+    const has = (el) => el.getClientRects().length && !el.matches("nav, aside, form, script, style, dialog") && onlyLetters(el.innerText || "").includes(want);
+    let el = document.querySelector("main") || document.body;
+    if (!has(el)) return [];
+    for (let next; (next = [...el.children].find(has)); ) el = next;
+    return [el];
+  }
+  const isBefore = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const asks = (el, want) => (want.length < 20 ? onlyLetters(el.innerText) === want : onlyLetters(el.innerText).includes(want)); // "ok" is in many messages
+  /** Of these answers, the ones to that question: after it, and before your next message. */
+  function answersTo(want, answers) {
+    const mine = askedOnPage(want);
+    return mine.flatMap((q, i) => (asks(q, want) ? answers.filter((a) => isBefore(q, a) && !(mine[i + 1] && isBefore(mine[i + 1], a))) : []));
+  }
+
+  async function saveChat(want = "") {
     saveBtn.disabled = true;
     const said = $(".saved");
-    const mine = new Set(every(A.asked));
-    const all = [...mine, ...replies()].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const mine = new Set(askedOnPage(want));
+    let answers = replies();
+    const guessed = !answers.length;
+    if (guessed) answers = guessReplies([...mine]);
+    const chat = A.chatId(), title = chatTitle(); // of the chat on the page now, also if you open another one meanwhile
+    const all = [...mine, ...answers].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    // Answers above your first message on the page: their question is further up. They go last, with a time just before that message,
+    // or they would count as answers to a later question.
+    const above = mine.size ? all.slice(0, all.findIndex((el) => mine.has(el))) : [];
+    all.push(...all.splice(0, above.length));
+    let firstAt = 0;
+    const got = [];
     let time = Date.now() - all.length; // when something here was saved before, what follows it belongs to that time
     const walled = A.walled && [...document.querySelectorAll(A.walled)].some((f) => f.getClientRects().length);
     let saved = 0, here = 0, why = walled ? "The research report is in a frame that Keptello can't read. Copy it with the site's own copy button."
@@ -523,18 +629,81 @@ function start(A) {
         : all.length === mine.size ? "No AI answer was found on this page. If it is still being written, wait and try again." : "";
     for (const [i, el] of all.entries()) {
       const content = clean(mine.has(el) ? el.innerText : replyText(el));
+      if (el === above[0]) time = firstAt - above.length - 1;
       if (content.length < 2) continue;
       said.textContent = `${i + 1} of ${all.length}…`;
-      const r = await ask("remember", { site: A.site, role: mine.has(el) ? "user" : "assistant", content, chatId: A.chatId(), title: chatTitle(),
+      const r = await ask("remember", { site: A.site, role: mine.has(el) ? "user" : "assistant", content, chatId: chat, title,
                                         at: new Date(++time).toISOString(), once: true, message: A.messageId?.(el) || null });
       if (r.result?.at && r.result.skipped) time = Date.parse(r.result.at) || time;
+      firstAt ||= time;
+      if (r.ok && !mine.has(el) && (!r.result?.skipped || /^(already saved|duplicate)$/.test(r.result.skipped))) got.push(el);
       if (!r.ok) why = r.error;
       else if (r.result?.skipped === "already saved" || r.result?.skipped === "duplicate" || r.result?.duplicate) here++;
       else if (r.result?.skipped) why = { off: "Memory is off for this site.", "chat not remembered": "This chat is set to not be remembered.", "replies off": "Saving AI replies is turned off." }[r.result.skipped] || "";
       else saved++;
     }
     said.textContent = [saved ? `Saved ${saved} message${saved === 1 ? "" : "s"}.` : here ? "Already saved." : "", why].filter(Boolean).join(" ") || "Nothing to save.";
-  });
+    const words = answers.reduce((n, el) => n + replyText(el).split(/\s+/).filter(Boolean).length, 0);
+    said.textContent += ` On this page: ${mine.size} from you, ${answers.length} from ${A.label} (${words.toLocaleString()} words).`;
+    $(".details").hidden = answers.length > 0;
+    saveBtn.disabled = false; // scroll up in a long chat, and save the rest
+    return { got, guessed, walled };
+  }
+  saveBtn.addEventListener("click", () => saveChat());
+
+  // You clicked "Get the answer from …" in another chat, and this is the chat it is in: save it, as Save this chat does.
+  async function fetchAnswer() {
+    const { fetch: want } = await chrome.storage.local.get("fetch");
+    if (!want || want.site !== A.site || Date.now() - want.at > 600000) return;
+    const said = want.said || "";
+    const here = () => (want.chat ? A.chatId() === want.chat : !!said && askedOnPage(said).some((el) => asks(el, said)));
+    const found = () => (said ? answersTo(said, replies()) : replies()).length > 0;
+    let size = -1, still = 0, looked = false;
+    for (let i = 0; i < 120; i++) {
+      await wait(500);
+      if (!here()) {
+        if (i < 40) continue;
+        return; // another chat: it can still be opened by hand
+      }
+      const all = replies();
+      const now = all.reduce((n, el) => n + replyText(el).length, 0);
+      still = now === size ? still + 1 : 0;
+      size = now;
+      if (still >= 4 && (now || askedOnPage(said).length) && !found() && !looked) {
+        looked = true;
+        await lookUp(found);
+        still = 0;
+      } else if (now && still >= 4 && !all.some(streaming)) break;
+      else if (!now && i >= 40 && guessReplies(askedOnPage(said)).length) break;
+    }
+    if (!here()) return;
+    if (!(await ask("claimAnswer", { at: want.at })).result?.yours) return; // another tab did it
+    await openPanel();
+    if (replies().some(streaming) && still < 60) { // half an answer would look like the answer
+      $(".saved").textContent = "The answer is still being written. When it is finished, click Save this chat.";
+      return;
+    }
+    const r = await saveChat(said);
+    const line = $(".saved");
+    if (r.walled || !r.got.length) return; // it says why
+    if (said && !answersTo(said, r.got).length) line.textContent = `The answer to your question isn't on the part of this chat that is loaded. Scroll to it, then click Save this chat. ${line.textContent}`;
+    else if (r.guessed) line.textContent = `Keptello doesn't recognise this page, so it saved the text after your question. Check in your other chat that it is the answer. ${line.textContent}`;
+    else line.textContent = `The answer is saved. Go back to your other chat, click Memory and tick it. ${line.textContent}`;
+  }
+  /** Long chats keep only the messages near the screen on the page: go up until the one we want is there. */
+  async function lookUp(found) {
+    let box = askedOnPage()[0] || replies()[0];
+    while (box && !(box.scrollHeight > box.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    box ||= document.scrollingElement;
+    const end = Date.now() + 40000;
+    for (let stuck = 0; stuck < 6 && Date.now() < end && !found(); ) {
+      const was = box.scrollTop, high = box.scrollHeight;
+      box.scrollBy({ top: -0.8 * box.clientHeight, behavior: "instant" });
+      await wait(250);
+      stuck = box.scrollTop === was && box.scrollHeight === high ? stuck + 1 : 0;
+    }
+  }
+  fetchAnswer().catch(() => {});
 
   // ---------------------------------------------------------------- inserting into the message box
 

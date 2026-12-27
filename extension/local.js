@@ -361,10 +361,13 @@ const Local = (() => {
   async function saved(ep) {
     const want = plainWords(ep.content);
     const whole = (have) => have.slice(0, 1000) === want.slice(0, 1000) && have.length >= 0.98 * want.length; // not a part, saved while it was being written
+    // The page shows the names of attached files above your message: without those lines it may be here.
+    const lines = ep.role === "user" ? ep.content.split("\n") : [];
+    const below = new Set(lines.slice(1, 13).map((_, i) => plainWords(lines.slice(i + 1).join("\n"))).filter((t) => t.length >= 12));
     return tx("readwrite", async (episodes) => {
       const same = (await wait(episodes.getAll())).filter((e) => e.app === ep.app && e.role === ep.role
         && (!e.chat || !ep.chat || e.chat === ep.chat)
-        && whole(plainWords(e.content)));
+        && (whole(plainWords(e.content)) || (ep.chat && e.chat === ep.chat && below.has(plainWords(e.content)))));
       const e = same.find((x) => x.chat && x.chat === ep.chat) || same.at(-1);
       if (!e) return null;
       const now = { ...e, chat: e.chat || ep.chat };
@@ -502,7 +505,11 @@ const Local = (() => {
           found.push(...first, ...(asks ? after.slice(0, stop2 < 0 ? undefined : stop2) : []));
         }
         const a = found.sort((x, y) => y.content.length - x.content.length)[0];
-        if (!a) continue;
+        if (!a) { // where to fetch the answer from: any copy of the question that knows its chat
+          const from = rows.find((r) => r.e.role === "user" && r.e.content === words && r.e.app === q.app && r.e.chat);
+          if (from) q.chat = from.e.chat;
+          continue;
+        }
         const twice = evidence.findIndex((e) => e.episode_id === a.id);
         if (twice >= 0) evidence.splice(twice, 1);
         q.answer = { episode_id: a.id, excerpt: a.content.slice(0, 200) + (a.content.length > 200 ? "…" : ""), said_by: "assistant", app: a.app, at: a.at, words: a.content.split(/\s+/).length,

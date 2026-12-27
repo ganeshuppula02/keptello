@@ -26,7 +26,8 @@ The extension works by itself in ChatGPT, Claude and Gemini, with nothing else t
 
 1. [Download it](https://ganeshuppula02.github.io/keptello/keptello-extension.zip) and extract the zip into a folder you will keep.
 2. In Chrome, Edge or Brave, open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the `keptello-extension` folder.
+3. Click **Load unpacked** and choose the `keptello-extension` folder. (If you install the program as well, load the folder its setup names
+   instead: only that one is updated with the program.)
 
 Your memory stays in that browser, on your computer. **Removing the extension deletes it**, so download a backup now and then from its
 memory page. You can bring in your old chats there too, from the export file of ChatGPT, Claude or Gemini. It searches by words, not by meaning, and finds facts only in plain English sentences like "I live in Pune".

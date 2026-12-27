@@ -295,10 +295,15 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
       await page.locator('keptello-ui label.item', { hasText: said }).first().locator('input').check();
     };
     await look();
-    await page.locator('keptello-ui .alone', { hasText: 'open that chat in ChatGPT' }).first().waitFor();
+    await page.locator('keptello-ui .alone', { hasText: 'not saved yet' }).first().waitFor();
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'alone.png') });
-    await page.locator('keptello-ui .save').click();
-    await page.locator('keptello-ui .saved', { hasText: 'Saved ' }).waitFor();
+    assert.equal(await page.locator('keptello-ui .insert').textContent(), 'Insert without the answer');
+    // Its chat isn't known, so ChatGPT opens, and the chat is recognised by the question once you open it.
+    let [tab] = await Promise.all([ctx.waitForEvent('page'), page.locator('keptello-ui .get').first().click()]);
+    await tab.waitForLoadState();
+    await tab.goto(page.url());
+    await tab.locator('keptello-ui .saved', { hasText: 'The answer is saved. Go back' }).waitFor();
+    await tab.close();
     const [q, a] = recent().filter((r) => r[2] === said || r[2].includes('Last line of the report')).slice(-2);
     assert.equal(q[3], a[3], 'one conversation');
     assert.ok(rows("SELECT occurred_at FROM episodes WHERE content LIKE '%Last line of the report%' ORDER BY rowid DESC LIMIT 1")[0][0].startsWith('2026-01-05T10:00:00'), 'the answer gets the time of its question');
@@ -306,6 +311,44 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     await page.locator('keptello-ui label.answer', { hasText: 'How software can reduce' }).first().waitFor();
     await page.reload();
     await page.locator('keptello-ui .chip').waitFor();
+  });
+
+  await step('Get the answer from ChatGPT: one click in Claude opens the chat, saves it, and the answer is there', async () => {
+    const chat = page.url().split('/').pop();
+    execFileSync(PY, ['-c', `import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",('chatgpt-web:'+sys.argv[2],)).rowcount; c.commit()`, db, chat], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const claude = await ctx.newPage();
+    await claude.goto('https://claude.ai/chat/abc123');
+    await claude.locator('keptello-ui .chip').waitFor();
+    await claude.locator('div.ProseMirror').click();
+    await claude.keyboard.type('research on tea exports');
+    await claude.locator('keptello-ui .chip').click();
+    const get = claude.locator('keptello-ui .get').first();
+    await get.waitFor();
+    if (SHOTS) { await sleep(400); await claude.screenshot({ path: path.join(SHOTS, 'get.png') }); }
+    const [tab] = await Promise.all([ctx.waitForEvent('page'), get.click()]);
+    await tab.locator('keptello-ui .saved', { hasText: 'The answer is saved. Go back' }).waitFor();
+    assert.ok(tab.url().endsWith(`/c/${chat}`));
+    if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, 'got.png') });
+    // The site changes again and no answer is marked as one: the big text that isn't yours is still found.
+    await tab.evaluate(() => document.querySelectorAll('[data-content-search-unit-key$=":assistant"]').forEach((e) => { e.removeAttribute('data-content-search-unit-key'); }));
+    await tab.locator('keptello-ui .save').first().click();
+    await tab.locator('keptello-ui .saved', { hasText: /1 from ChatGPT \([1-9]/ }).waitFor();
+    // Nothing at all to find: it says so, and the details for a report hold no words of the chat.
+    await tab.evaluate(() => document.querySelectorAll('.reply-text').forEach((e) => e.remove()));
+    await tab.locator('keptello-ui .close').click();
+    await tab.locator('keptello-ui .chip').click();
+    await tab.locator('keptello-ui .save').first().click();
+    await tab.locator('keptello-ui .saved', { hasText: 'No AI answer was found' }).waitFor();
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://chatgpt.com' });
+    await tab.locator('keptello-ui .details').click();
+    await tab.locator('keptello-ui .saved', { hasText: 'Copied.' }).waitFor();
+    const details = await tab.evaluate(() => navigator.clipboard.readText());
+    assert.match(details, /[1-9] x \[data-content-search-unit-key/);
+    assert.ok(!/tea|exports|Worked|invoice/i.test(details), details);
+    await tab.close();
+    await claude.locator('keptello-ui .q input').press('Enter');
+    await claude.locator('keptello-ui label.answer', { hasText: 'How software can reduce' }).first().waitFor();
+    await claude.close();
   });
 
   await step("ChatGPT's older page still works, and nothing from a hidden chat was ever saved", async () => {
