@@ -66,7 +66,7 @@ Removing the extension from the browser deletes its settings, any memory kept in
 ## Changes
 
 If what Keptello collects or where it goes changes, this page changes with it, and the extension asks you to agree again
-before it does anything new. Last updated: 26 December 2026.
+before it does anything new. Last updated: 27 December 2026.
 
 ## Contact
 

@@ -1,5 +1,5 @@
 // "Continue this chat in …", the latest chats of the other AIs, and the "Saved" sign, with the extension by itself.
-// Run: node tests/browser/carry.e2e.js
+// Run: node tests/browser/carry.e2e.js (EXTENSION_DIR=<folder> tests another copy, such as the unpacked store zip)
 const { chromium } = require('playwright');
 const assert = require('assert');
 const fs = require('fs');
@@ -15,7 +15,7 @@ const step = async (name, fn) => { await fn(); n++; console.log('ok - ' + name);
 
 (async () => {
   const ext = path.join(tmp, 'ext');
-  fs.cpSync(path.join(ROOT, 'extension'), ext, { recursive: true });
+  fs.cpSync(process.env.EXTENSION_DIR || path.join(ROOT, 'extension'), ext, { recursive: true });
   fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__KEPTELLO_TEST__ = true;\n');
   const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
     headless: true, channel: 'chromium', viewport: { width: 1100, height: 760 }, env: { ...process.env, HOME: tmp },

@@ -38,11 +38,11 @@ before you spend much on the name.
    then tag and push:
 
    ```bash
-   git tag v0.8.0
+   git tag v0.8.1
    ```
 
    ```bash
-   git push origin v0.8.0
+   git push origin v0.8.1
    ```
 
    The Release workflow checks the tag matches the version, builds, publishes to PyPI, and creates a GitHub
@@ -69,7 +69,11 @@ README's install section.
    lets only listed extensions talk to Keptello, so without it the store's reviewer sees an extension that can't connect.
 5. Fill in the tabs from [STORE_LISTING.md](STORE_LISTING.md), and submit. The repository must be public by then: the privacy
    policy, the source and the reviewer's install command are all there.
-6. Once it is approved, link to it from README.md, `docs/index.html` and the setup messages in `keptello/installer.py`.
+   Untick *Publish automatically after review* if you want to choose the day yourself (you then have 30 days).
+6. Test the store version, then **remove the one you loaded by hand**: with both, every chat page has two Memory buttons. If you use
+   Keptello without the program, first download a backup on its memory page and restore it in the store version: removing an
+   extension deletes the memory it keeps.
+7. Once it is approved, link to it from README.md, `docs/index.html` and the setup messages in `keptello/installer.py`.
 
 Chrome's rules since August 2026 ask every extension to show what it collects and get a clear yes first. That is
 `extension/welcome.html`. If the extension ever collects something new, change that page and ask again.

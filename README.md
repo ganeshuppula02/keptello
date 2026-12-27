@@ -5,7 +5,7 @@
 **Tell it once, it's kept.** One memory for all your AIs, on your own computer. Tell ChatGPT something, and Claude, Gemini,
 Cursor or Claude Code can use it. Keptello saves your chats word for word, learns facts from them, and shows where each one came from.
 
-![The Memory panel next to a message box, with three facts from earlier chats ready to insert](https://raw.githubusercontent.com/ganeshuppula02/keptello/main/docs/images/store-1-panel.png)
+![The Memory panel next to a message box, with three facts from earlier chats ready to insert](https://raw.githubusercontent.com/ganeshuppula02/keptello/main/docs/images/store-3-panel.png)
 
 - **Works across apps.** ChatGPT, Claude and Gemini in the browser, and Claude Code, Codex, Claude Desktop, Cursor, Windsurf,
   VS Code or any other [MCP](https://modelcontextprotocol.io) app.

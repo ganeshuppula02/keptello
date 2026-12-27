@@ -31,17 +31,6 @@ $("yes").addEventListener("click", async () => {
 });
 $("no").addEventListener("click", () => show("off"));
 
-for (const b of document.querySelectorAll("[data-copy]")) {
-  b.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText($(b.dataset.copy).textContent);
-      b.textContent = "Copied";
-    } catch {
-      b.textContent = "Select the text above to copy";
-    }
-  });
-}
-
 ask("getSettings").then((r) => {
   if (!r.ok) return;
   for (const c of document.querySelectorAll("[data-site]")) c.checked = !!r.result.settings.sites[c.dataset.site];
