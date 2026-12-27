@@ -286,6 +286,19 @@ s.close()`], { env: { ...env, KEPTELLO_EMBEDDER: 'none' }, cwd: ROOT });
     assert.ok(!recent().some((r) => r[2].includes('An old reply')));
   });
 
+  // A tab the extension opens may start loading before the stand-in pages take over, and get the real site.
+  // So it opens empty here, and then goes to the address it was given.
+  const opened = async (click) => {
+    await sw.evaluate(() => {
+      const create = chrome.tabs.create;
+      chrome.tabs.create = (o) => { globalThis.openedAt = o.url; chrome.tabs.create = create; return create.call(chrome.tabs, { ...o, url: 'about:blank' }); };
+    });
+    const [tab] = await Promise.all([ctx.waitForEvent('page'), click()]);
+    const url = await sw.evaluate(() => globalThis.openedAt);
+    await tab.goto(url);
+    return [tab, url];
+  };
+
   await step('A chat whose question was saved long ago, without its answer: warned, then Save this chat puts them together', async () => {
     const day = '2026-01-05T10:00:00+00:00', said = 'Please do deep research on tea exports';
     execFileSync(PY, ['-c', `import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); a=c.execute("SELECT conversation_id FROM episodes WHERE content=?",(sys.argv[2],)).fetchone()[0]
@@ -301,8 +314,8 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'alone.png') });
     assert.ok(await page.locator('keptello-ui .only').isVisible());
     // Its chat isn't known, so ChatGPT opens, and the chat is recognised by the question once you open it.
-    let [tab] = await Promise.all([ctx.waitForEvent('page'), page.locator('keptello-ui .insert', { hasText: 'Get the answer first' }).click()]);
-    await tab.waitForLoadState();
+    const [tab, home] = await opened(() => page.locator('keptello-ui .insert', { hasText: 'Get the answer first' }).click());
+    assert.equal(home, 'https://chatgpt.com/');
     await tab.goto(page.url());
     await tab.locator('keptello-ui .saved', { hasText: 'The answer is saved. Go back' }).waitFor();
     await tab.close();
@@ -327,9 +340,9 @@ c.execute("DELETE FROM episodes WHERE conversation_id=? AND role='assistant'",(a
     const get = claude.locator('keptello-ui .get').first();
     await get.waitFor();
     if (SHOTS) { await sleep(400); await claude.screenshot({ path: path.join(SHOTS, 'get.png') }); }
-    const [tab] = await Promise.all([ctx.waitForEvent('page'), get.click()]);
+    const [tab, url] = await opened(() => get.click());
+    assert.equal(url, `https://chatgpt.com/c/${chat}`);
     await tab.locator('keptello-ui .saved', { hasText: 'The answer is saved. Go back' }).waitFor();
-    assert.ok(tab.url().endsWith(`/c/${chat}`));
     if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, 'got.png') });
     await claude.locator('keptello-ui .insert', { hasText: 'See the answer first' }).waitFor();
     assert.equal(await claude.evaluate(() => document.visibilityState), 'visible', 'Claude is in front again');
