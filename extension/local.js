@@ -679,6 +679,45 @@ const Local = (() => {
     });
   }
 
+  // --- for projects: your chats, and what one of them holds
+
+  const siteOf = (app) => app.replace(/-web$/, "");
+  const inChat = (e) => e.chat && e.chat !== "takeout" && isChat(e.app) && !["popup-web", "keptello-web"].includes(e.app);
+  const line = (s, n) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
+  /** Your chats in all AIs, the last used first. */
+  async function chats() {
+    return tx("readonly", (episodes) => new Promise((resolve, reject) => {
+      const found = new Map();
+      const r = episodes.index("at").openCursor(null, "prev");
+      r.onerror = () => reject(r.error);
+      r.onsuccess = () => {
+        const c = r.result;
+        if (!c) return resolve([...found.values()]);
+        const e = c.value;
+        if (inChat(e)) {
+          const key = `${e.app}:${e.chat}`;
+          if (!found.has(key) && found.size < 300) found.set(key, { site: siteOf(e.app), chat: e.chat, title: null, at: e.at, first: "" });
+          const x = found.get(key);
+          if (x) {
+            x.title ||= e.title;
+            if (e.role === "user") x.first = line(e.content, 100);
+          }
+        }
+        c.continue();
+      };
+    }));
+  }
+  /** One chat: the last things you wrote, and the last answers. */
+  async function chat_info({ site, chat }) {
+    const rows = (await tx("readonly", (episodes) => wait(episodes.index("chat").getAll(chat)))).filter((e) => e.app === appOf(site)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const mine = rows.filter((e) => e.role === "user"), answers = rows.filter((e) => e.role !== "user");
+    return {
+      count: rows.length, title: rows.findLast((e) => e.title)?.title || null, at: rows.at(-1)?.at || null,
+      asked: mine.slice(-40).map((e) => ({ id: e.id, at: e.at, text: e.content.slice(0, 400) })),
+      answers: answers.slice(-12).reverse().map((e) => ({ id: e.id, at: e.at, words: e.content.split(/\s+/).filter(Boolean).length, excerpt: line(e.content, 200), flagged: !!e.flagged })),
+    };
+  }
+
   async function feedback(p) {
     const ids = (p.items || []).filter((i) => i.verdict === "helpful").map((i) => String(i.id));
     return tx("readwrite", async (episodes, facts) => {
@@ -842,5 +881,5 @@ const Local = (() => {
     });
   }
 
-  return { remember, message, saveMany, savedLive, recall, status, why, old_info, usable, holds, mentions, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
+  return { remember, message, saveMany, savedLive, recall, status, why, old_info, chats, chat_info, usable, holds, mentions, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
 })();

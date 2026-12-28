@@ -126,6 +126,24 @@ async function alone(ext, raw) {
   await page.locator('#bring > summary').click();
   await page.evaluate(() => document.activeElement.blur());
   await page.screenshot({ path: raw('memory') });
+  await sw.evaluate(async (script) => {
+    const say = (site, chat, title, at, role, content) => Local.remember({ site, chat, title, at, role, content, message_id: crypto.randomUUID() });
+    await say('chatgpt', 'c1', 'Coffee shop script', '2026-02-03T10:00:00Z', 'user', 'Write a 30-second video script for my coffee shop. The opening is on 12 March.');
+    await say('chatgpt', 'c1', 'Coffee shop script', '2026-02-03T10:01:00Z', 'assistant', script);
+    await say('claude', 'c2', 'Edit plan', '2026-02-04T10:00:00Z', 'user', 'Plan the edit for my coffee shop video, for the opening on 12 March.');
+    await say('claude', 'c2', 'Edit plan', '2026-02-04T10:01:00Z', 'assistant', script);
+    const { id } = await Projects.create('Coffee shop video');
+    for (const [site, chat] of [['chatgpt', 'c1'], ['claude', 'c2']]) await Projects.addChat(id, { site, chat });
+    for (const n of ['30 seconds, warm colours', 'Soft piano, no voice']) await Projects.note(id, n);
+    await handlers.addChange({ old: '12 March', new: '20 April', project: id });
+  }, SCRIPT.replace(/<[^>]+>/g, ' '));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(`chrome-extension://${ID}/projects.html`);
+  await page.locator('.card').click();
+  await page.locator('#old').waitFor();
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, 'site', 'project.png') });
   await ctx.close();
 }
 
@@ -183,6 +201,15 @@ async function alone(ext, raw) {
   await page.evaluate(() => document.querySelector('keptello-ui').shadowRoot.activeElement?.blur());
   await page.screenshot(site('panel'));
   await page.goto('https://claude.ai/chat/plan');
+  await page.evaluate(() => {
+    const [, asked] = document.querySelectorAll('.me'), answer = asked.nextElementSibling, box = document.querySelector('.ProseMirror');
+    asked.remove(); answer.remove();
+    box.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); setTimeout(() => { box.textContent = ''; document.getElementById('thread').append(asked, answer); }, 100); });
+  });
+  await page.waitForTimeout(1500);
+  await page.locator('.ProseMirror').click();
+  await page.keyboard.type('Make it sound warmer');
+  await page.keyboard.press('Enter');
   await page.locator('keptello-ui .lost').click();
   await page.waitForTimeout(400);
   await page.evaluate(() => { document.querySelector('keptello-ui').shadowRoot.activeElement?.blur(); scrollTo(0, 1e6); });

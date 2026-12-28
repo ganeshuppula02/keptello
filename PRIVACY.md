@@ -46,6 +46,9 @@ Keptello also downloads its search models once, from Hugging Face. That sends no
   Once you have sent it, Keptello notes in the browser's own storage which two chats belong together: their IDs and addresses (some sites put words of your question in them), tab numbers, the time and a short code that tells
   one answer from another, not their words. It keeps the newest 200, and *Delete everything* on the memory page removes them.
 - If you click **Back to** the AI you came from, it puts the last answer in the message box of that chat, in the same way. It asks you to agree the first time.
+- If you make a **project**, it keeps the project's name, what you decided, and which chats are in it (their IDs, titles and addresses) in the browser's own storage. When you
+  click *Go on in* another AI or *Put project in message box*, it puts these in that message box with the newest long answer and the last thing you wrote in each chat, without the
+  secrets it recognises. From then on that AI's page can read it. Only you send it. You can delete a project at any time, and *Delete everything* removes them all.
 - It compares a new version of an answer with the one before it, to tell you which numbers, dates, links or parts are gone. This happens on the
   page, and nothing of it is saved. When you continue or go back, the last answer travels with the chat for this, in the browser's memory.
 - When something about you changed, it looks in your saved chats for the ones that still have the old detail, and says so when you open one.

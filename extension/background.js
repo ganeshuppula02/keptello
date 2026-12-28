@@ -1,7 +1,7 @@
 // Answers the chat pages, the popup and the memory page. Memory lives in one of two places on this computer:
 // in the Keptello program (reached over native messaging) or, without it, in this browser (local.js).
 "use strict";
-importScripts("sites.js", "markdown.js", "local.js");
+importScripts("sites.js", "markdown.js", "local.js", "projects.js");
 
 const HOST = "com.keptello.host";
 const DEFAULTS = {
@@ -31,7 +31,7 @@ function connect() {
       lastError = null;
       p.resolve(msg.result);
     } else {
-      p.reject(new Error(msg.error || "Keptello error"));
+      p.reject(new Error(/unknown method/.test(msg.error || "") ? "The Keptello program on this computer is older than the extension. Update it, then try again." : msg.error || "Keptello error"));
     }
   });
   port.onDisconnect.addListener(() => {
@@ -323,6 +323,74 @@ chrome.permissions.onRemoved.addListener(async () => {
   if (Object.keys(now).some((k) => now[k] !== sites[k])) await handlers.setSettings({ settings: { sites: now } });
 });
 
+// New in 0.8: the privacy page promises to ask before text goes anywhere new.
+async function mayCarry(agree) {
+  if ((await chrome.storage.local.get("agreedCarry")).agreedCarry) return true;
+  if (agree) await chrome.storage.local.set({ agreedCarry: new Date().toISOString() });
+  return !!agree;
+}
+/** A new tab of another AI, with text waiting for its message box: in the browser's memory, for that tab alone. */
+async function openWith(url, carry) {
+  const tab = await chrome.tabs.create({ url: "about:blank" });
+  await chrome.storage.session.set({ [`carry-${tab.id}`]: { ...carry, at: Date.now() } });
+  await chrome.tabs.update(tab.id, { url });
+}
+
+/** A project with what its chats hold now. */
+async function openProject(id) {
+  const p = (await Projects.all()).find((x) => x.id === id);
+  if (!p) throw new Error("That project isn't there any more.");
+  const no = await ignoredChats();
+  const chats = [];
+  for (const c of p.chats) {
+    const secret = !!no[chatKeyOf(c)]; // "Don't remember this chat" came later: nothing of it is shown or passed on
+    const x = secret ? { count: 0, asked: [], answers: [] } : await ask("chat_info", { site: c.site, chat: c.chat });
+    chats.push({ ...c, ...x, title: x.title || c.title, ignored: secret, app: keptelloAppName(c.site) });
+  }
+  chats.sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
+  const newest = (a, b) => Date.parse(b.at) - Date.parse(a.at);
+  const answers = chats.flatMap((c) => c.answers.map((a) => ({ ...a, site: c.site, chat: c.chat, app: c.app, title: c.title }))).sort(newest);
+  // What reads like an order to an AI is never taken by itself. You can read it and choose it.
+  let auto = answers.find((a) => a.words >= LATEST_WORDS && !a.flagged) || null, latest = null;
+  if (p.latest && !no[chatKeyOf(p.latest)]) {
+    const text = (await ask("message", { id: p.latest.message }))?.content;
+    const c = chats.find((x) => chatKeyOf(x) === chatKeyOf(p.latest));
+    const at = answers.findIndex((a) => a.id === p.latest.message);
+    if (text && c) latest = { ...(answers[at] || { id: p.latest.message, site: c.site, chat: c.chat, app: c.app, title: c.title }), text, chosen: true, newer: !!auto && auto.id !== p.latest.message && (at < 0 || answers.indexOf(auto) < at) };
+  }
+  if (!latest && auto) latest = { ...auto, text: (await ask("message", { id: auto.id }))?.content || "" };
+  const maybe = [];
+  const known = new Set(p.notes.map((n) => n.text.toLowerCase()));
+  for (const said of chats.flatMap((c) => c.asked.map((a) => ({ ...a, app: c.app }))).sort(newest)) {
+    for (const text of decisionsIn(said.text)) {
+      const key = text.toLowerCase();
+      if (maybe.length >= 5 || known.has(key) || p.no.includes(await hashText(key))) continue;
+      known.add(key);
+      maybe.push({ text, app: said.app, at: said.at });
+    }
+  }
+  return { id: p.id, name: p.name, at: p.at, notes: p.notes, chats, latest, answers: answers.slice(0, 20), maybe };
+}
+
+const cutTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
+/** A project as text for an AI: what you decided, the newest version of the work, and what each chat was about. here: the chat it goes to. */
+async function briefOf(id, here = null) {
+  const s = await settings();
+  if (!(await agreed()) || s.paused) throw new Error("Keptello is off or paused. Click its icon to turn it on.");
+  const p = await openProject(id);
+  const day = (at) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const other = p.chats.filter((c) => c.count && !(here && chatKeyOf(c) === chatKeyOf(here)));
+  const l = p.latest && !(here && chatKeyOf(p.latest) === chatKeyOf(here)) ? p.latest : null; // what is in this chat already isn't put in again
+  if (!p.notes.length && !l && !other.length) throw new Error("There is nothing in this project yet that this chat doesn't have. Add a chat, or write down what you decided.");
+  const text = [
+    `My project: "${p.name}"`,
+    p.notes.length && `What I decided:\n${p.notes.map((n) => `- ${n.text}`).join("\n")}`,
+    l && `The latest version, from ${l.app}${l.at ? `, ${day(l.at)}` : ""}:\n${l.text.length > LATEST_MAX ? `${l.text.slice(0, LATEST_MAX)}\n(the rest is left out here)` : l.text}`,
+    other.length && `My chats about it so far:\n${other.map((c) => `- ${c.app}${c.title ? `, "${cutTo(oneLine(c.title, 200), 80)}"` : ""}, ${day(c.at)}${c.asked.length ? `. Last I wrote: ${cutTo(oneLine(c.asked.at(-1).text, 400), 200)}` : ""}`).join("\n")}`,
+  ].filter(Boolean).join("\n\n").replace(/\[(\/?memory context)/g, "($1");
+  return { name: p.name, text: redact(text), from: l?.app || "your project", base: l ? l.text : "", latest: l ? { app: l.app, at: l.at } : null };
+}
+
 const handlers = {
   remember,
   // Called right before the browser asks you. url: the page you are on, for a site that Keptello doesn't know by name.
@@ -367,12 +435,19 @@ const handlers = {
     const s = await settings();
     if (!(await agreed()) || s.paused) return [];
     const { changes = [], oldIgnored = {} } = await chrome.storage.local.get(["changes", "oldIgnored"]);
+    const projects = await Projects.all();
     if (!msg.chatId) {
       const no = await ignoredChats();
-      return (await ask("old_info", { given: changes })).map((c) => ({ ...c, chats: c.chats.filter((x) => !no[`${x.app.replace(/-web$/, "")}:${x.chat}`]) }));
+      return (await ask("old_info", { given: changes })).map((c) => {
+        // A change you made in a project counts for the chats of that project alone.
+        const own = c.own ? changes.filter((x) => x.old === c.old && x.new === c.new) : [];
+        const where = own.length && own.every((x) => x.project) ? projects.filter((p) => own.some((x) => x.project === p.id)) : null;
+        return { ...c, chats: c.chats.map((x) => ({ ...x, site: x.app.replace(/-web$/, "") })).filter((x) => !no[chatKeyOf(x)] && (!where || Projects.of(where, x))) };
+      });
     }
     if (!s.check || !s.sites[msg.site] || (await ignoredChats())[`${msg.site}:${msg.chatId}`]) return [];
-    const found = await ask("old_info", { given: changes, site: msg.site, chat: msg.chatId });
+    const mine = Projects.of(projects, { site: msg.site, chat: msg.chatId })?.id;
+    const found = await ask("old_info", { given: changes.filter((c) => !c.project || c.project === mine), site: msg.site, chat: msg.chatId });
     const left = [];
     for (const { old, new: now } of found) if (!oldIgnored[await hashText(`${msg.site}:${msg.chatId}|${old}|${now}`)]) left.push({ old, new: now });
     return left;
@@ -395,7 +470,8 @@ const handlers = {
     if (redact(old) !== old || redact(now) !== now) throw new Error("This looks like a password or a key. Keptello doesn't keep those.");
     if (!Local.usable(old, now)) throw new Error("Use a few words of at least 3 letters, such as a name, a place, a price or a date, that the new one doesn't contain.");
     const { changes = [] } = await chrome.storage.local.get("changes");
-    await chrome.storage.local.set({ changes: [{ old, new: now, at: new Date().toISOString() }, ...changes.filter((c) => c.old.toLowerCase() !== old.toLowerCase())].slice(0, 50) });
+    await chrome.storage.local.set({ changes: [{ old, new: now, at: new Date().toISOString(), ...(msg.project && { project: String(msg.project) }) },
+      ...changes.filter((c) => c.old.toLowerCase() !== old.toLowerCase() || (c.project || null) !== (msg.project || null))].slice(0, 50) });
     return {};
   },
   async dropChange(msg) {
@@ -403,8 +479,12 @@ const handlers = {
     await chrome.storage.local.set({ changes: changes.filter((c) => c.old !== msg.old || c.new !== msg.new) });
     return {};
   },
+  async openProjects(msg) {
+    await chrome.tabs.create({ url: chrome.runtime.getURL("projects.html") + (msg.id ? `#${encodeURIComponent(msg.id)}` : "") });
+    return {};
+  },
   async openChat(msg) {
-    const url = await addressOf(msg.site, chatId(msg.chat));
+    const url = await addressOf(msg.site, chatId(msg.chat), await chatUrl(msg.site, chatId(msg.chat), msg.url));
     if (!url) throw new Error("That AI is turned off in Keptello. Turn it on below to open its chats from here.");
     await chrome.tabs.create({ url });
     return {};
@@ -440,15 +520,61 @@ const handlers = {
     if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
     const url = await addressOf(msg.to);
     if (!url || typeof msg.block !== "string") throw new Error("unknown site");
-    // New in 0.8: the privacy page promises to ask before text goes anywhere new.
-    if (!(await chrome.storage.local.get("agreedCarry")).agreedCarry) {
-      if (!msg.agree) return { ask: true };
-      await chrome.storage.local.set({ agreedCarry: new Date().toISOString() });
+    if (!(await mayCarry(msg.agree))) return { ask: true };
+    await openWith(url, { to: msg.to, from: String(msg.from || "").slice(0, 20), block: redact(msg.block), base: baseOf(msg),
+      origin: { site: msg.site, chat: chatId(msg.chat), url: await chatUrl(msg.site, msg.chat, msg.url), tab: sender?.tab?.id ?? null, last: String(msg.last || "").slice(0, 20) } });
+    return { opened: true };
+  },
+
+  // --- projects: see projects.js
+  /** Your projects, and the one this chat is in. */
+  async projects(msg) {
+    const list = await Projects.all();
+    return { list: list.map((p) => ({ id: p.id, name: p.name, at: p.at, chats: p.chats.length, sites: [...new Set(p.chats.map((c) => c.site))] })),
+             current: msg.chat ? Projects.of(list, { site: msg.site, chat: msg.chat })?.id || null : null };
+  },
+  async project(msg) {
+    return openProject(msg.id);
+  },
+  async projectDo(msg) {
+    const can = ["create", "rename", "remove", "addChat", "dropChat", "note", "editNote", "dropNote", "notADecision", "latest"];
+    if (!can.includes(msg.what)) throw new Error("unknown request");
+    if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    const [id, ...rest] = Array.isArray(msg.with) ? msg.with : [];
+    if (msg.what === "addChat") {
+      const c = rest[0] || {};
+      if ((await ignoredChats())[chatKeyOf(c)]) throw new Error("You told Keptello not to remember this chat. Untick “Don't remember this chat” first.");
+      rest[0] = { site: c.site, chat: chatId(c.chat), title: c.title, url: await chatUrl(c.site, chatId(c.chat), c.url) };
     }
-    const tab = await chrome.tabs.create({ url: "about:blank" });
-    await chrome.storage.session.set({ [`carry-${tab.id}`]: { to: msg.to, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block), base: baseOf(msg),
-      origin: { site: msg.site, chat: chatId(msg.chat), url: await chatUrl(msg.site, msg.chat, msg.url), tab: sender?.tab?.id ?? null, last: String(msg.last || "").slice(0, 20) } } });
-    await chrome.tabs.update(tab.id, { url });
+    const r = await Projects[msg.what](id, ...rest);
+    if (msg.what === "editNote") {
+      const c = whatChanged(r.before, r.after);
+      return { changed: Local.usable(c.old, c.new) && redact(c.old) === c.old ? c : null };
+    }
+    if (msg.what === "remove") {
+      const { changes = [] } = await chrome.storage.local.get("changes");
+      await chrome.storage.local.set({ changes: changes.filter((c) => c.project !== id) });
+    }
+    return r;
+  },
+  /** All your saved chats, to choose from. */
+  async allChats() {
+    const no = await ignoredChats(), list = await Projects.all();
+    return (await ask("chats")).filter((c) => chatId(c.chat) && !no[chatKeyOf(c)]).map((c) => ({ ...c, project: Projects.of(list, c)?.name || null }));
+  },
+  /** A project as text for a message box. later: this new chat joins the project once it has its address. */
+  async projectBrief(msg, sender) {
+    const r = await briefOf(msg.id, { site: msg.site, chat: msg.chat });
+    if (msg.later && sender?.tab) await chrome.storage.session.set({ [`origin-${sender.tab.id}`]: { project: msg.id } });
+    return r;
+  },
+  /** "Go on in …" on the project page: a new chat with the project in its message box. Not sent. */
+  async projectIn(msg) {
+    const url = await addressOf(msg.to);
+    if (!url) throw new Error("unknown site");
+    const b = await briefOf(msg.id);
+    if (!(await mayCarry(msg.agree))) return { ask: true };
+    await openWith(url, { to: msg.to, from: b.from, project: b.name, block: `[memory context, from keptello]\n${b.text}\n[/memory context]\n\n`, base: baseOf(b), origin: { project: msg.id } });
     return { opened: true };
   },
   // The new chat has its address now: the two chats know each other, by their IDs alone, so an answer can go back.
@@ -457,8 +583,12 @@ const handlers = {
     const from = (await chrome.storage.session.get(key))[key];
     await chrome.storage.session.remove(key);
     const chat = chatId(msg.chat);
-    if (!from?.chat || !chat || !(await addressOf(msg.site))) return { linked: false };
+    if (!(from?.chat || from?.project) || !chat || !(await addressOf(msg.site))) return { linked: false };
     const url = await chatUrl(msg.site, chat, msg.url);
+    // It goes on with the work of a project, so it belongs to that project too.
+    const project = from.project || Projects.of(await Projects.all(), from)?.id;
+    if (project && !(await ignoredChats())[`${msg.site}:${chat}`]) await Projects.addChat(project, { site: msg.site, chat, url, title: msg.title }).catch(() => {});
+    if (!from.chat) return { linked: false };
     await changeLinks((links) => {
       links[`${msg.site}:${chat}`] = { site: from.site, chat: from.chat, url: from.url, tab: from.tab, last: "", at: Date.now() };
       links[`${from.site}:${from.chat}`] = { site: msg.site, chat, url, tab: sender.tab.id, last: from.last, at: Date.now() };
@@ -507,7 +637,7 @@ const handlers = {
     const late = Date.now() - c.at > 600000;
     if (late || !msg.look) await chrome.storage.session.remove(key);
     if (!late && !msg.look && c.origin) await chrome.storage.session.set({ [`origin-${sender.tab.id}`]: c.origin });
-    return late ? null : msg.look ? { waiting: true, back: c.back || null } : { block: c.block, base: c.base, from: c.from, back: c.back || null };
+    return late ? null : msg.look ? { waiting: true, back: c.back || null } : { block: c.block, base: c.base, from: c.from, project: c.project || null, back: c.back || null };
   },
   // "Get the answer": opens the chat your question was asked in. The page there saves itself (fetchAnswer in content.js).
   async getAnswer(msg, sender) {
@@ -563,7 +693,9 @@ const handlers = {
     if (["add", "saveMany"].includes(msg.what) && !(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
     if (msg.what === "saveMany" && program) throw new Error("Your memory is in the Keptello program now. Open it there and use “Start here” to bring in chats.");
     const result = await Local[msg.what](msg.with || {});
-    if (msg.what === "clear") await chrome.storage.local.remove(["links", "changes", "oldIgnored", ...Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("learned-"))]);
+    if (msg.what === "exportAll") result.projects = await Projects.all();
+    if (msg.what === "importAll") await Projects.restore(msg.with.projects);
+    if (msg.what === "clear") await chrome.storage.local.remove(["links", "projects", "changes", "oldIgnored", ...Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("learned-"))]);
     if (program && msg.what === "importAll") moveIn(); // an old backup goes where the rest is
     return { program, result };
   },

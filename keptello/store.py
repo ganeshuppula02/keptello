@@ -324,6 +324,11 @@ def canonical_subject(s: str) -> str:
 
 
 
+def _line(text: str, n: int) -> str:
+    t = " ".join(text.split())
+    return t[:n] + "…" if len(t) > n else t
+
+
 class MemoryStore:
     def __init__(
         self,
@@ -823,6 +828,34 @@ class MemoryStore:
             if r["role"] == "assistant":
                 replies.append(r)
         return replies
+
+    def chats(self, limit: int = 300) -> list[dict[str, Any]]:
+        """The chats on AI sites, the last used first."""
+        out = []
+        for c in self.db.execute(
+                "SELECT conversation_id AS id, source_app AS app, max(replace(replace(occurred_at,'Z',''),'+00:00','')) AS last, max(occurred_at) AS at FROM episodes"
+                " WHERE conversation_id IS NOT NULL AND source_app LIKE '%-web' AND source_app NOT IN ('keptello-web','browser-web','popup-web')"
+                " AND origin IN ('user','assistant') GROUP BY conversation_id ORDER BY last DESC LIMIT ?", (limit,)).fetchall():
+            chat = c["id"].removeprefix(f"{c['app']}:")
+            if chat == "takeout":
+                continue
+            first = self.db.execute("SELECT content FROM episodes WHERE conversation_id=? AND role='user' ORDER BY replace(replace(occurred_at,'Z',''),'+00:00',''), rowid LIMIT 1",
+                                    (c["id"],)).fetchone()
+            title = self.db.execute("SELECT title FROM conversations WHERE id=?", (c["id"],)).fetchone()
+            out.append({"site": c["app"].removesuffix("-web"), "chat": chat, "title": title["title"] if title else None, "at": c["at"],
+                        "first": _line(first["content"], 100) if first else ""})
+        return out
+
+    def chat_info(self, app: str, chat: str) -> dict[str, Any]:
+        """One chat: the last things you wrote in it, and the last answers."""
+        rows = self.db.execute("SELECT * FROM episodes WHERE conversation_id=? AND source_app=? AND origin IN ('user','assistant')"
+                               " ORDER BY replace(replace(occurred_at,'Z',''),'+00:00',''), rowid", (f"{app}:{chat}", app)).fetchall()
+        title = self.db.execute("SELECT title FROM conversations WHERE id=?", (f"{app}:{chat}",)).fetchone()
+        mine, answers = [r for r in rows if r["role"] == "user"], [r for r in rows if r["role"] != "user"]
+        return {"count": len(rows), "title": title["title"] if title else None, "at": rows[-1]["occurred_at"] if rows else None,
+                "asked": [{"id": r["id"], "at": r["occurred_at"], "text": r["content"][:400]} for r in mine[-40:]],
+                "answers": [{"id": r["id"], "at": r["occurred_at"], "words": len(r["content"].split()), "excerpt": _line(r["content"], 200), "flagged": bool(r["flagged"])}
+                            for r in reversed(answers[-12:])]}
 
     def whole_message(self, episode_id: str) -> str | None:
         r = self.db.execute("SELECT content FROM episodes WHERE id=? AND origin IN ('user','assistant')", (episode_id,)).fetchone()

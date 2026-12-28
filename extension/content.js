@@ -449,9 +449,11 @@ function start(A) {
     .alone { font-size: 12px; margin-top: 4px; color: var(--accent); }
     label.answer { margin-left: 26px; border-left: 2px solid var(--line); border-radius: 0 9px 9px 0; }
     .save, .plain { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
-    .carry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 14px 10px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 13px; }
-    .carry[hidden] { display: none; } .carry .to { display: contents; } .carry .plain { padding: 5px 10px; font-weight: 600; background: var(--bg); }
+    .carry, .project { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 14px 10px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 13px; }
+    .carry[hidden], .project[hidden] { display: none; } .carry .to { display: contents; } .carry .plain, .project .plain { padding: 5px 10px; font-weight: 600; background: var(--bg); }
     .carry label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); cursor: pointer; } .carry input { accent-color: var(--accent); }
+    .project select { flex: 1; min-width: 120px; max-width: 220px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; padding: 0 6px; }
+    .name-it { display: flex; gap: 6px; flex: 1 1 100%; } .name-it[hidden] { display: none; } .name-it input { flex: 1; min-width: 0; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; padding: 0 8px; }
     .carried { flex-basis: 100%; font-size: 12px; color: var(--mute); } .carried:empty { display: none; }
     .get { margin-top: 5px; font-weight: 600; }
     .save[hidden], .plain[hidden] { display: none; } .save:disabled { opacity: .6; cursor: default; } .saved { font-size: 12px; color: var(--mute); }
@@ -470,6 +472,8 @@ function start(A) {
     <header><b>Memories</b><span class="version"></span><button class="close" type="button" aria-label="Close">×</button></header>
     <form class="q"><input type="search" placeholder="Search your memory" aria-label="Search your memory" /></form>
     <div class="carry" hidden><b>Continue this chat in</b><span class="to"></span><label><input type="checkbox" class="last" /> Only the last answer</label><span class="carried" role="status"></span></div>
+    <div class="project" hidden><b>Project</b><select aria-label="Project of this chat"></select><button class="plain brief" type="button" hidden></button>
+      <form class="name-it" hidden><input type="text" maxlength="80" placeholder="Name, such as Coffee shop video" aria-label="Name of the new project" /><button class="plain" type="submit">Create</button></form><button class="plain open-project" type="button" hidden>Open project</button><span class="carried project-said" role="status"></span></div>
     <div class="list" aria-live="polite"></div>
     <footer>
       <button class="primary insert" type="button" disabled>Insert into message</button>
@@ -730,6 +734,7 @@ function start(A) {
     $(".saved").textContent = "";
     $(".carry").hidden = !replies().length || cutOff();
     $(".carried").textContent = "";
+    if (!cutOff()) showProjects().catch(() => {});
     ignoreBox.parentElement.title = key ? "" : "Available once the chat has started";
     input.value = clean(readText(composer())).slice(0, 500);
     place();
@@ -1084,6 +1089,70 @@ function start(A) {
     return b;
   }
 
+  // ---------------------------------------------------------------- the project this chat is in
+
+  const projectBox = $(".project"), projectPick = $(".project select"), briefBtn = $(".brief"), nameIt = $(".name-it");
+  let inProject = "", joining = ""; // joining: chosen in a new chat, which has no address to add yet
+  async function showProjects(say = "") {
+    const chat = A.chatId();
+    const r = await ask("projects", { site: A.site, chat });
+    if (!r.ok || chat !== A.chatId()) return;
+    if (chat && joining && inProject === joining) joining = "";
+    inProject = r.result.current || (chat ? "" : r.result.list.some((p) => p.id === joining) ? joining : "");
+    const option = (value, textContent) => Object.assign(document.createElement("option"), { value, textContent });
+    projectPick.replaceChildren(option("", "None"), ...r.result.list.map((p) => option(p.id, p.name)), option("new", "New project…"));
+    projectPick.value = inProject;
+    nameIt.hidden = true;
+    briefBtn.hidden = $(".open-project").hidden = !inProject;
+    briefBtn.textContent = "Put project in message box";
+    $(".project-said").textContent = say;
+    projectBox.hidden = ignoreBox.checked;
+    place();
+  }
+  async function putInProject(id) {
+    const chat = A.chatId();
+    const said = $(".project-said");
+    if (!chat) {
+      joining = id;
+      return showProjects(id ? "This new chat joins the project when you put the project in the message box and send." : "");
+    }
+    const was = inProject;
+    const r = id ? await ask("projectDo", { what: "addChat", with: [id, { site: A.site, chat, title: chatTitle(), url: here() }] })
+      : await ask("projectDo", { what: "dropChat", with: [was, { site: A.site, chat }] });
+    await showProjects(r.ok ? "" : r.error);
+    if (!r.ok || !id || !(mineOnPage().length || replies().length)) return;
+    if (replies().some(streaming)) return (said.textContent = "Added. When the answer is finished, click Save this chat to add what was here before.");
+    await saveChat(); // what was said before it joined belongs to the project as well
+  }
+  projectPick.addEventListener("change", () => {
+    if (projectPick.value !== "new") return putInProject(projectPick.value);
+    nameIt.hidden = false;
+    briefBtn.hidden = $(".open-project").hidden = true;
+    $(".name-it input").focus();
+  });
+  nameIt.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = await ask("projectDo", { what: "create", with: [$(".name-it input").value] });
+    if (!r.ok) return ($(".project-said").textContent = r.error);
+    $(".name-it input").value = "";
+    putInProject(r.result.id);
+  });
+  $(".open-project").addEventListener("click", () => ask("openProjects", { id: inProject }));
+  briefBtn.addEventListener("click", async () => {
+    const chat = A.chatId(), id = inProject;
+    briefBtn.disabled = true;
+    const r = await ask("projectBrief", { id, site: A.site, chat, later: !chat });
+    const b = r.result;
+    const done = r.ok && chat === A.chatId() ? await insertIntoComposer(`${BLOCK_START}\n${b.text}\n${BLOCK_END}\n\n`) : false;
+    briefBtn.disabled = false;
+    if (!r.ok) return ($(".project-said").textContent = r.error);
+    if (!done) return ($(".project-said").textContent = "It couldn't be put in this page's message box.");
+    if (b.base) base = { text: b.base, from: b.from, since: mark(replies().at(-1)) };
+    if (!chat) arrived = true;
+    if (done === "attached") $(".project-said").textContent = "It is long, so this site may add it as an attachment. Check that it is there before you send.";
+    else closePanel();
+  });
+
   // The other chat this one is linked with, once you went from one to the other. Both ways, so work can go to and fro.
   let links = {}, arrived = false;
   const linked = () => links[`${A.site}:${A.chatId()}`];
@@ -1102,7 +1171,7 @@ function start(A) {
     arrived = false;
     if (A.chatId()) return; // not the new chat any more
     for (let i = 0; i < 240 && !A.chatId(); i++) await wait(250);
-    if (A.chatId()) ask("linkChats", { site: A.site, chat: A.chatId(), url: here() });
+    if (A.chatId()) ask("linkChats", { site: A.site, chat: A.chatId(), url: here(), title: chatTitle() });
   }
   // ---------------------------------------------------------------- what a new version of an answer left out
 
@@ -1184,7 +1253,7 @@ function start(A) {
       make("div", "m", `${A.label} goes by what this chat says, so it may still use the old one. Nothing is sent until you send it.`));
     input.value = "";
     insertBtn.disabled = true;
-    $(".carry").hidden = true;
+    $(".carry").hidden = projectBox.hidden = true;
     panel.classList.add("open");
     place();
   }
@@ -1208,7 +1277,7 @@ function start(A) {
       make("div", "m", "This may be on purpose. Keptello compares numbers, dates, links, headings and names in code, on your computer. It can't judge what matters."));
     input.value = "";
     insertBtn.disabled = true;
-    $(".carry").hidden = true;
+    $(".carry").hidden = projectBox.hidden = true;
     panel.classList.add("open");
     place();
   });
@@ -1235,7 +1304,7 @@ function start(A) {
     if (!to || !last || going) return;
     going = true;
     back.hidden = true;
-    const question = clean(mineOnPage().filter((m) => isBefore(m, last)).at(-1)?.innerText || "").replace(/\s+/g, " ").replace(/^Continue this work: |^Go on from this: /, "");
+    const question = clean(mineOnPage().filter((m) => isBefore(m, last)).at(-1)?.innerText || "").replace(/\s+/g, " ").replace(/^Continue this work: |^Go on from this: |^Go on with this project: /, "");
     const answer = clean(replyMarkdown(last)).replace(/\[(\/?memory context)/g, "($1");
     const asked = question ? `\nI asked: ${question.slice(0, 300).replace(/\[(\/?memory context)/g, "($1")}${question.length > 300 ? "…" : ""}` : "";
     const r = await ask("bringBack", { agree: agreeBack, site: A.site, chat: A.chatId(), url: here(), from: A.label, last: mark(last), base: answer, block: `${BLOCK_START}\nThe answer from ${A.label}.${asked}\n\n${answer}\n${BLOCK_END}\n\n` });
@@ -1269,7 +1338,7 @@ function start(A) {
     let done = false;
     arrived = !c.back;
     for (let i = 0; i < 2 && !done; i++) {
-      if (!clean(readText(composer()))) await insertIntoComposer(c.back ? "Go on from this: " : "Continue this work: "); // what you were writing stays
+      if (!clean(readText(composer()))) await insertIntoComposer(c.project ? "Go on with this project: " : c.back ? "Go on from this: " : "Continue this work: "); // what you were writing stays
       done = await insertIntoComposer(c.block);
       if (done === true) {
         await wait(1000);
@@ -1283,13 +1352,13 @@ function start(A) {
       if ("value" in box) box.setSelectionRange(box.value.length, box.value.length);
       else getSelection().selectAllChildren(box), getSelection().collapseToEnd();
     }
-    const what = c.back ? `The answer from ${c.from}` : `Your chat from ${c.from}`;
+    const what = c.project ? `Your project “${c.project}”` : c.back ? `The answer from ${c.from}` : `Your chat from ${c.from}`;
     const words = done === "attached" ? `${what} is long, so this site may add it as an attachment. Check that it is there, write what to do next, then send.`
       : done ? `${what} is in the message box. Write what to do next, then send.` : `${what} couldn't be put in the message box. Copy it there instead.`;
     list.replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: words }));
     input.value = "";
     insertBtn.disabled = true;
-    $(".carry").hidden = true;
+    $(".carry").hidden = projectBox.hidden = true;
     panel.classList.add("open");
     place();
   }

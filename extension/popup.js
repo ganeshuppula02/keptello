@@ -99,7 +99,8 @@ async function status() {
   $("stats").hidden = !st.connected;
   $("meta").hidden = !st.connected;
   $("search").hidden = !st.connected;
-  $("open-inbox").hidden = !st.connected;
+  $("pages").hidden = !st.connected;
+  $("open-projects").hidden = !agreed;
   $("gone").hidden = !st.gone;
   $("changed").hidden = !st.connected || !agreed;
   $("review").hidden = $("where").hidden = !!st.browser;
@@ -225,6 +226,7 @@ $("paused").addEventListener("change", (e) => save({ paused: e.target.checked })
 $("saveReplies").addEventListener("change", (e) => save({ saveReplies: e.target.checked }));
 $("suggest").addEventListener("change", (e) => save({ suggest: e.target.checked }));
 $("check").addEventListener("change", (e) => save({ check: e.target.checked }));
+$("open-projects").addEventListener("click", () => ask("openProjects").then(() => window.close()));
 $("open-inbox").addEventListener("click", async () => {
   $("open-inbox").textContent = "Opening…";
   const r = await ask("openInbox");

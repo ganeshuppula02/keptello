@@ -172,6 +172,18 @@ const episodes = (app, role) => rows(`SELECT content FROM episodes WHERE source_
     popup = await ctx.newPage();
     await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
     await waitFor(async () => (await popup.locator('#state').textContent()) === 'On', 'popup says On again');
+    // Projects read their chats from the program.
+    const [projects] = await Promise.all([ctx.waitForEvent('page'), popup.locator('#open-projects').click()]);
+    await projects.fill('#name', 'Website');
+    await projects.click('#create button');
+    await projects.locator('#found .item button').first().click();
+    await waitFor(async () => /\d message/.test(await projects.locator('#chats .item').first().textContent()), 'the chat in the project');
+    await projects.click('#see summary');
+    await waitFor(async () => /My project: "Website"[\s\S]*My chats about it so far/.test(await projects.locator('#brief').textContent()), 'the text of the project');
+    await projects.close();
+    popup = await ctx.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await waitFor(async () => (await popup.locator('#state').textContent()) === 'On', 'popup says On once more');
     await popup.locator('#q').fill('pnpm');
     await waitFor(async () => (await popup.locator('.res').count()) > 0, 'popup search results');
     // "Why?" under a fact says where it came from.

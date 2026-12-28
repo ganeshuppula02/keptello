@@ -89,6 +89,8 @@ jobs:
         run: node tests/browser/lost.e2e.js
       - name: End-to-end test of old info in your chats
         run: node tests/browser/old.e2e.js
+      - name: End-to-end test of projects
+        run: node tests/browser/projects.e2e.js
       - name: End-to-end test of AI sites it has never seen
         run: node tests/browser/anysite.e2e.js
       - name: End-to-end test of bringing the answer back

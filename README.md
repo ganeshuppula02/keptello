@@ -11,6 +11,8 @@ Cursor or Claude Code can use it. Keptello saves your chats word for word, learn
   VS Code or any other [MCP](https://modelcontextprotocol.io) app.
 - **Yours.** One file on your computer, which you can encrypt. No account, no Keptello server, no tracking.
 - **Knows what changed.** "I moved to Bangalore" replaces "I live in Pune" and keeps it as history.
+- **Keeps a project together.** Put the chats of one piece of work in a [project](https://github.com/ganeshuppula02/keptello/blob/main/docs/GUIDE.md#projects),
+  from any of your AIs. One click opens a new chat in another AI with what you decided and the latest version of the work.
 - **Notices when your AIs are out of step.** An old chat still says Pune? It offers the correction. A new version of an answer lost a date or a
   link? It lists what went missing.
 - **Shows its reasons.** Every fact links to the message behind it. Undo, correct or delete it in one place.

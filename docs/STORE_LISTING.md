@@ -23,6 +23,7 @@ HOW IT WORKS
 • Back to the chat you came from: one click brings the new answer to the same chat, and you can go to and fro.
 • Memory button by the message box: finds what you said before, with its source and date. Tick what you want and it goes into your message.
 • Saves the messages you send in your AI chats, and the replies if you want them.
+• Projects: put the chats of one piece of work together, from any of your AIs. Go on in another AI with what you decided and the latest version.
 • What went missing: when a new version of an answer drops a number, a date, a link or a section, it tells you, and you can ask for it back.
 • Old info: you moved or a date changed? It shows which old chats still have the old detail, and writes the correction for you to send.
 • Other AI sites: add them yourself, and your browser asks you for each one. Keptello learns the page from your first message.

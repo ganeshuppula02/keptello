@@ -405,6 +405,27 @@ your chat).
 
 On a new site, a very short first answer ("Paris.") may be missed, and a notice next to it saved instead: ask something longer first. It can't read a chat inside a frame or a closed part of a page, and where a site gives its chats no address of their own, **Back to** can't return to them.
 
+### Projects
+
+A project holds the chats of one piece of work, from any of your AIs: the script you wrote in ChatGPT and the edit you planned in Claude.
+Click the Keptello icon, then **Projects**, name one, and add your chats. Or, in a chat, click **Memory** and choose under **Project**: that also saves
+the messages that are on the page. A chat is in one project at a time.
+
+The page of a project shows:
+
+- **Go on in** ChatGPT, Claude or another AI: opens a new chat with the project in its message box: what you decided, the latest version of the work, and what each
+  chat was about. You read it, add what to do next and send it yourself. The new chat then joins the project. **See the text** shows it before, and you can
+  copy it for an app that Keptello doesn't run in. In a chat that is open already, **Memory**, then **Put project in message box** does the same.
+- **What you decided:** you write these. Keptello also offers sentences of yours that sound like a decision ("let's go with the blue logo"), in English, and adds one
+  only when you click. When you change one, for example the launch date, you can let it look for the old date in this project's chats: it lists them under **Out of date**,
+  and offers a correction when you open one.
+- **Latest version:** the newest answer of 40 words or more in these chats. If that isn't the one, choose another. An answer that contains what reads like an order to an AI is
+  never taken by itself.
+- **Chats:** open one, or take it out.
+
+A project is a list kept in this browser: up to 50 projects, with 30 chats and 50 decisions each. The chats stay in your memory, also when you delete the project. The
+backup from the extension's memory page has your projects in it; with the program, its own backups and sync don't. In a very long version, what comes after 40,000 letters is left out, and it says so.
+
 ### When your AIs are out of step
 
 - **What went missing.** When you ask for another form ("make it friendlier", "as a table") or for something to be added, the answer should keep what the one before

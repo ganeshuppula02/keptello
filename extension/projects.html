@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects - Keptello</title>
+<link rel="icon" href="icons/32.png">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="memory.css">
+<link rel="stylesheet" href="projects.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="icons/48.png" alt="" width="32" height="32">
+    <h1 id="title">Projects</h1>
+    <a href="projects.html" id="all" hidden>All projects</a>
+  </header>
+  <p id="said" role="status"></p>
+
+  <div id="list-view" hidden>
+    <p class="small">One piece of work, in as many AIs as you like. Put its chats together here, and go on with it in any of them.</p>
+    <form id="create" class="line">
+      <input id="name" type="text" maxlength="80" placeholder="New project: Coffee shop video" aria-label="Name of the new project" autocomplete="off">
+      <button type="submit" class="primary">Create</button>
+    </form>
+    <div id="list"></div>
+  </div>
+
+  <div id="one-view" hidden>
+    <section id="go" aria-labelledby="h-go">
+      <h2 id="h-go">Go on in</h2>
+      <p class="actions" id="ais"></p>
+      <p class="small" id="go-said" role="status">Opens a new chat with this project in its message box: what you decided, the latest version, and what each chat was about. You read it and send it yourself.</p>
+      <details id="see"><summary>See the text</summary><pre id="brief"></pre><button id="copy" type="button" class="ghost">Copy text</button></details>
+    </section>
+    <section id="old" aria-labelledby="h-old" hidden>
+      <h2 id="h-old">Out of date</h2>
+      <div id="old-list"></div>
+    </section>
+    <section aria-labelledby="h-notes">
+      <h2 id="h-notes">What you decided</h2>
+      <div id="notes"></div>
+      <form id="decide-new" class="line">
+        <input id="note" type="text" maxlength="300" placeholder="Launch on 12 March" aria-label="Something you decided" autocomplete="off">
+        <button type="submit" class="ghost">Add</button>
+      </form>
+      <div id="maybe" hidden><p class="small">You wrote these in your chats. Are they decisions?</p><div id="maybe-list"></div></div>
+    </section>
+    <section aria-labelledby="h-latest">
+      <h2 id="h-latest">Latest version</h2>
+      <div id="latest"></div>
+      <details id="others" hidden><summary>Choose another answer</summary><div id="answers"></div></details>
+    </section>
+    <section aria-labelledby="h-chats">
+      <h2 id="h-chats">Chats</h2>
+      <div id="chats"></div>
+      <details id="more"><summary>Add chats</summary>
+        <input id="find" type="search" placeholder="Search by title or first words" aria-label="Search your chats" autocomplete="off">
+        <div id="found"></div>
+      </details>
+    </section>
+    <p class="actions end"><button id="rename" type="button" class="ghost">Rename</button> <button id="remove" type="button" class="ghost danger">Delete project</button></p>
+  </div>
+</main>
+<dialog id="sure" aria-labelledby="sure-text">
+  <form method="dialog">
+    <p id="sure-text"></p>
+    <input id="sure-name" type="text" maxlength="80" aria-label="Name of the project" hidden>
+    <p class="actions"><button value="no" class="ghost" type="button" id="sure-no">Cancel</button> <button value="yes" class="primary" id="sure-yes">Delete</button></p>
+  </form>
+</dialog>
+<script src="sites.js"></script>
+<script src="projects-page.js"></script>
+</body>
+</html>

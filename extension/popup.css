@@ -41,3 +41,4 @@ button.wide { width: 100%; margin: 4px 0 6px; font-weight: 600; }
 #change { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #change button { grid-column: 1 / -1; }
 input[type=text] { min-width: 0; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); padding: 0 10px; font: inherit; }
 #changes { max-height: 260px; overflow: auto; } .why.chat { display: block; width: 100%; text-align: left; font-weight: 500; overflow-wrap: anywhere; }
+.two { display: flex; gap: 8px; margin: 4px 0 6px; } .two button { flex: 1; font-weight: 600; }

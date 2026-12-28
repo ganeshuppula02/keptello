@@ -203,6 +203,14 @@ class Handler:
         chat = _str(p, "chat", None, 200)
         return stale.old_info(self.store(), given, f"{_app(p)}:{chat}" if chat else None)
 
+    def m_chats(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        """Your chats in all AIs, the last used first, to put in a project."""
+        return self.store().chats()
+
+    def m_chat_info(self, p: dict[str, Any]) -> dict[str, Any]:
+        chat = _str(p, "chat", "", 200) or ""
+        return self.store().chat_info(_app(p), chat)
+
     def m_feedback(self, p: dict[str, Any]) -> dict[str, Any]:
         items = p.get("items")
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
