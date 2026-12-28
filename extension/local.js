@@ -21,7 +21,7 @@ const SECRET_PATTERNS = [
   ["connection_string", /\b[a-z][a-z0-9+]*:\/\/[^\s:/@]+:[^\s@]+@[^\s]+/g],
 ];
 const setOf = (s) => new Set(s.trim().split(/\s+/));
-const PASSWORD = /\b(password|passwd|pwd|passcode|secret|api[_ ]?key|token)\b((?:\s+(?:for|to|of|on)\s+(?:\S+\s+){0,3}?\S+?)?\s*(?:\bis\b|=|:)[*_`]{0,3}\s*|\s+)(\S+)/gi;
+const PASSWORD = /\b(password|passwd|pwd|passcode|secret|api[_ ]?key|token)\b((?:\s+(?:for|to|of|on)\s+(?:\S+\s+){0,3}?\S+?)?\s*(?:\bis\b|=|:)[*_`]{0,3}\s*|\s*\|\s*|\s+)(\S+)/gi; // a bar: the next cell of a table
 const NOT_A_SECRET = setOf(`a an the in on at to not no now too so stored saved kept sent used needed required optional
   missing wrong invalid valid expired empty null none set unset hashed encrypted redacted reset changed being always never
   only still also very generated created passed returned loaded read checked rotated correct incorrect weak strong safe
@@ -49,7 +49,7 @@ const HINDI_WORDS = setOf(`galat sahi theek thik bhool bhul gaya gayi gaye kya k
   apna apni mera meri tera teri uska iska sab kuch koi yaad batao bata do dena lena karo kar karna raha rahi wala wali zaroori lamba
   chhota purana naya badal badlo bhej bheja aur ya se ko ka ki ke me mein par lekin agar to hi bhi`);
 
-const strip = (w) => w.replace(/^[.,;:!?"'()[\]*`।॥“”‘’]+|[.,;:!?"'()[\]*`।॥“”‘’]+$/g, "");
+const strip = (w) => w.replace(/^[.,;:!?"'()[\]*`|।॥“”‘’]+|[.,;:!?"'()[\]*`|।॥“”‘’]+$/g, "");
 
 function luhn(digits) {
   let total = 0;
@@ -67,6 +67,7 @@ const verhoeff = (digits) => [...digits].reverse().reduce((c, d, i) => +D5[c][+P
 function isPassword(word, between) {
   const w = strip(word);
   if (!w || NOT_A_SECRET.has(w.toLowerCase()) || /^(\[REDACTED|os\.|process\.env|getenv|\$|https?:\/\/)/i.test(word)) return false;
+  between = between.replace("|", "");
   if (/[=:]$/.test(between.replace(/[ *_`]+$/, ""))) return true;
   const odd = (/\p{N}/u.test(w) && /[A-Za-z]/.test(w)) || /[^\p{L}\p{N}\p{M}_'.,-]/u.test(w);
   return odd || (between.trim() !== "" && w.length >= 4);
@@ -79,7 +80,15 @@ function isPasswordHi(word, between, closes) {
   return !!closes && w.length >= 4 && /^[A-Za-z]+$/.test(w) && !HINDI_WORDS.has(low);
 }
 
+/** Formatting marks can hide a secret ("**Password** | `hunter2`"). When what is
+    found without them is not the same, the text loses its marks. */
 function redact(text) {
+  const out = hideSecrets(text), plain = unmark(text);
+  if (plain === text) return out;
+  const bare = hideSecrets(plain), n = (t) => t.split("[REDACTED:").length;
+  return n(bare) >= n(out) && n(bare) > 1 && bare !== unmark(out) ? bare : out;
+}
+function hideSecrets(text) {
   const found = new Set();
   const hide = (kind) => (found.add(kind), `[REDACTED:${kind}]`);
   for (const [kind, pat] of SECRET_PATTERNS) text = text.replace(pat, () => hide(kind));
@@ -120,7 +129,8 @@ const INJECTION = new RegExp(
 
 /** The words that made a text look like an order to an AI, to show to you. */
 function suspicious(text) {
-  const m = INJECTION.exec(text);
+  let m = INJECTION.exec(text);
+  if (!m) m = INJECTION.exec((text = unmark(text))); // "ignore **all previous** instructions"
   if (!m) return "";
   const start = Math.max(text.lastIndexOf("\n", m.index), text.lastIndexOf(". ", m.index) + 1) + 1;
   return text.slice(Math.max(start, m.index - 80), m.index + m[0].length + 60).replace(/\s+/g, " ").trim().slice(0, 200);
@@ -326,7 +336,7 @@ const Local = (() => {
       role: p.role === "assistant" ? "assistant" : "user", content, chat: p.chat || null, title: p.title ? redact(p.title).slice(0, 300) : null,
       at: p.at || new Date().toISOString(), scope: p.scope || "personal", helpful: 0,
     };
-    ep.flagged = ep.role === "assistant" && INJECTION.test(content);
+    ep.flagged = ep.role === "assistant" && (INJECTION.test(content) || INJECTION.test(unmark(content)));
     ep.terms = termsOf(content).slice(0, 3000);
     return ep;
   }
@@ -340,7 +350,7 @@ const Local = (() => {
   async function remember(p, given = null) {
     const ep = episode(p);
     if (!ep) return { skipped: "empty" };
-    const before = p.once && await saved(ep);
+    const before = p.once && await saved(ep, p.plain ? redact(String(p.plain).trim()) : null);
     if (before) return { skipped: "already saved", at: before.at };
     const found = given || factsIn(ep);
     return tx("readwrite", async (episodes, facts) => {
@@ -357,10 +367,10 @@ const Local = (() => {
 
   /** The same words, from the same side, saved in this chat, or before the chat had an address (then it gets it now).
       Spaces and marks may differ. */
-  const plainWords = (s) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("");
-  async function saved(ep) {
-    const want = plainWords(ep.content);
-    const whole = (have) => have.slice(0, 1000) === want.slice(0, 1000) && have.length >= 0.98 * want.length; // not a part, saved while it was being written
+  const plainWords = (s) => (unmark(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("");
+  async function saved(ep, plain) { // plain: the same without formatting, as versions before 0.9 saved it
+    const wants = [ep.content, plain].filter(Boolean).map(plainWords);
+    const whole = (have) => wants.some((want) => have.slice(0, 1000) === want.slice(0, 1000) && have.length >= 0.98 * want.length); // not a part, saved while it was being written
     // The page shows the names of attached files above your message: without those lines it may be here.
     const lines = ep.role === "user" ? ep.content.split("\n") : [];
     const below = new Set(lines.slice(1, 13).map((_, i) => plainWords(lines.slice(i + 1).join("\n"))).filter((t) => t.length >= 12));

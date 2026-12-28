@@ -159,6 +159,48 @@ const step = async (name, fn) => { await fn(); n++; console.log('ok - ' + name);
     await from.close();
   });
 
+  await step('Code, tables, lists and links are still there in the other AI, and an answer saved without them is not saved again', async () => {
+    const t0 = await ctx.newPage();
+    await t0.goto('https://chatgpt.com/c/rich');
+    const add = (html, q) => t0.evaluate(([html, q]) => {
+      document.querySelector('#thread').innerHTML = `<div data-content-search-unit-key="q:0:user">${q}</div><div data-content-search-unit-key="a:1:assistant"><button>Worked for 1m</button><div data-markdown-text-style>${html}</div><button>Copy</button></div>`;
+    }, [html, q]);
+    const RICH = `<h2>Totals</h2><p>Use <strong>pandas</strong>, see <a href="https://pandas.pydata.org/docs/">the docs</a>.</p>
+      <pre><div><div>python<button>Copy code</button></div><div><code class="language-python"><span>def total(rows):</span>\n    <span>return sum(rows)</span>\n</code></div></div></pre>
+      <ol><li>Load it<ul><li>as CSV</li></ul></li><li>Add it up</li></ol>
+      <table><tr><th>Shop</th><th>Cost</th></tr><tr><td>Tea</td><td>5</td></tr></table>`;
+    await add(RICH, 'How do I add up my costs?');
+    const plain = await t0.evaluate(() => document.querySelector('[data-markdown-text-style]').innerText);
+    await sw.evaluate((content) => Local.remember({ site: 'chatgpt', role: 'assistant', content, chat: 'rich', at: new Date(Date.now() - 6e4).toISOString() }), plain);
+    const answers = async () => (await saved()).filter((s) => s.includes('def total')).length;
+    await ui(t0, '.chip').click();
+    await ui(t0, '.save').click();
+    await ui(t0, '.saved').filter({ hasText: 'On this page: 1 from you, 1 from ChatGPT' }).waitFor();
+    assert.equal(await answers(), 1, 'saved before, as plain text');
+    await add(RICH.replaceAll('total', 'grand_total'), 'And the grand total, please?');
+    for (const text of ['Saved 2 messages', 'Already saved']) {
+      await ui(t0, '.save').click();
+      await ui(t0, '.saved').filter({ hasText: text }).waitFor();
+    }
+    const want = '## Totals\n\nUse **pandas**, see [the docs](https://pandas.pydata.org/docs/).\n\n```python\ndef grand_total(rows):\n    return sum(rows)\n```\n\n1. Load it\n   - as CSV\n2. Add it up\n\n| Shop | Cost |\n| --- | --- |\n| Tea | 5 |';
+    assert.ok((await saved()).includes(`chatgpt-web|assistant|${want}`), JSON.stringify((await saved()).slice(-2)));
+    const c = await carry(t0, 'Claude', { last: true });
+    // The stand-in's box is a plain one: only its spaces and empty lines differ.
+    const lines = (s) => s.replace(/\u00a0/g, ' ').split('\n').filter((l) => l.trim());
+    const got = lines(await box(c));
+    for (const l of lines(want)) assert.ok(got.includes(l) || got.includes(l.trim()), `${l}\n---\n${got.join('\n')}`);
+    await c.close();
+    // The list in the panel shows words, not marks.
+    const g = await ctx.newPage();
+    await g.goto('https://claude.ai/new');
+    await ui(g, '.chip').click();
+    const row = ui(g, 'label.item.answer').filter({ hasText: 'Totals' }).first();
+    await row.waitFor();
+    assert.ok(!/\*\*|##|```/.test(await row.innerText()), await row.innerText());
+    await g.close();
+    await t0.close();
+  });
+
   await step('Too late, or turned off: nothing is put anywhere', async () => {
     await sw.evaluate(() => { const real = Date.now; globalThis.back = () => { Date.now = real; }; Date.now = () => real() - 700000; });
     const old = await carry(gpt, 'Claude', { last: true, wait: false });

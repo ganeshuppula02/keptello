@@ -33,7 +33,7 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 # "password: x", "my password for netflix is x", "password x1". Group 2 is whatever sits between.
 _PASSWORD = re.compile(
     r"(?i)\b(password|passwd|pwd|passcode|secret|api[_ ]?key|token)\b"
-    r"((?:\s+(?:for|to|of|on)\s+(?:\S+\s+){0,3}?\S+?)?\s*(?:\bis\b|=|:)[*_`]{0,3}\s*|\s+)(\S+)")
+    r"((?:\s+(?:for|to|of|on)\s+(?:\S+\s+){0,3}?\S+?)?\s*(?:\bis\b|=|:)[*_`]{0,3}\s*|\s*\|\s*|\s+)(\S+)")  # a bar: the next cell of a table
 # Ordinary words after "the token is ...": a sentence about secrets, not a secret.
 _NOT_A_SECRET = set("""a an the in on at to not no now too so stored saved kept sent used needed required optional
 missing wrong invalid valid expired empty null none set unset hashed encrypted redacted reset changed being always never
@@ -102,7 +102,8 @@ def _verhoeff_ok(digits: str) -> bool:
 
 
 def _is_password(word: str, between: str) -> bool:
-    w = word.strip(".,;:!?\"'()[]*`।॥")
+    w = word.strip(".,;:!?\"'()[]*`|।॥")
+    between = between.replace("|", "")
     if not w or w.lower() in _NOT_A_SECRET or re.match(r"(?i)\[REDACTED|os\.|process\.env|getenv|\$|https?://", word):
         return False
     if between.rstrip(" *_`").endswith(("=", ":")):
@@ -112,8 +113,39 @@ def _is_password(word: str, between: str) -> bool:
     return odd if not between.strip() else (odd or len(w) >= 4)
 
 
+_MARKED = re.compile(r"(?m)[*`|\]#>~]|^[ \t]*(?:[-+]|\d{1,4}[.)])[ \t]")
+_UNMARK = [(re.compile(a, re.M), b) for a, b in (
+    (r"^[ \t]*(?:`{3,}|~{3,})[\w+#.-]*[ \t]*$", ""),
+    (r"^[ \t|:-]{3,}$", ""),
+    (r"!?\[([^\[\]\n]{0,500})\]\((?:https?://|mailto:)[^\s()]*(?:\([^\s()]*\)[^\s()]*){0,3}\)", r"\1"),
+    (r"^[ \t]*(?:>[ \t]?){0,5}(?:#{1,6}[ \t]+|[-*+][ \t]+|\d{1,4}[.)][ \t]+)?(?:\[[ x]\][ \t]+)?", ""),
+    (r"\*\*|~~|`", ""),
+    (r"(^|[\s(\[{\"'])\*(?=\S)", r"\1"), (r"(\S)\*(?=[\s)\]}\"'.,;:!?]|$)", r"\1"),
+    (r"^[ \t]*\|[ \t]*|(?<!\\)[ \t]*\|[ \t]*$", ""), (r"(?<!\\)[ \t]*\|[ \t]*", "\t"), (r"\\\|", "|"),
+)]
+
+
+def unmark(text: str) -> str:
+    """The words without Markdown's marks. extension/markdown.js has the same."""
+    if _MARKED.search(text):
+        for pat, to in _UNMARK:
+            text = pat.sub(to, text)
+    return text
+
+
 def redact(text: str) -> tuple[str, list[str]]:
-    """Replace secrets with [REDACTED:kind]. Returns new text and the kinds found."""
+    """Replace secrets with [REDACTED:kind]. Returns new text and the kinds found.
+    Formatting marks can hide a secret ("**Password** | `hunter2`"). When what is found without them is not the same,
+    the text loses its marks."""
+    out, found = _redact(text)
+    if (plain := unmark(text)) != text:
+        bare, more = _redact(plain)
+        if more and bare.count("[REDACTED:") >= out.count("[REDACTED:") and bare != unmark(out):
+            return bare, more
+    return out, found
+
+
+def _redact(text: str) -> tuple[str, list[str]]:
     found: list[str] = []
     for kind, pat in _SECRET_PATTERNS:
         if pat.search(text):
@@ -121,7 +153,7 @@ def redact(text: str) -> tuple[str, list[str]]:
             text = pat.sub(f"[REDACTED:{kind}]", text)
 
     def password(m: re.Match[str]) -> str:
-        w = m[3].strip(".,;:!?\"'*`।")
+        w = m[3].strip(".,;:!?\"'*`|।")
         heading = len(re.findall(r"\S+", m.string[m.end():m.end() + 200].split("\n")[0])) >= 3 and (
             hindi.DEVANAGARI.fullmatch(w) or w.isalpha() and hindi._hindi_word(w.lower()) != w.lower())
         if heading or not _is_password(m.group(3), m.group(2)):  # "OTP aur password: apna PIN kisi ko mat do"
@@ -198,6 +230,8 @@ def suspicious_part(text: str) -> str:
     """The words that made a text look like an order to an AI, to show to the user."""
     m = _INJECTION.search(text)
     if not m:
+        m = _INJECTION.search(text := unmark(text))
+    if not m:
         return ""
     start = max(text.rfind("\n", 0, m.start()), text.rfind(". ", 0, m.start()) + 1) + 1
     return " ".join(text[max(start, m.start() - 80):m.end() + 60].split())[:200]
@@ -205,7 +239,7 @@ def suspicious_part(text: str) -> str:
 
 def looks_like_injection(text: str) -> bool:
     """Heuristic check for instruction-like text that should not become trusted memory, in English, Hindi and Hinglish."""
-    return bool(_INJECTION.search(text)) or hindi_orders.hijack(_plain(text))
+    return any(_INJECTION.search(t) or hindi_orders.hijack(_plain(t)) for t in {text, unmark(text)})
 
 
 # --- What an AI app writes is checked more closely than what the user typed. The app says who a memory came

@@ -1,7 +1,7 @@
 // Answers the chat pages, the popup and the memory page. Memory lives in one of two places on this computer:
 // in the Keptello program (reached over native messaging) or, without it, in this browser (local.js).
 "use strict";
-importScripts("local.js");
+importScripts("markdown.js", "local.js");
 
 const HOST = "com.keptello.host";
 const DEFAULTS = {
@@ -210,6 +210,7 @@ async function remember(msg) {
                  title: msg.title || null, message_id: crypto.randomUUID(), at: msg.at || new Date().toISOString() };
   if (msg.once) { // "Save this chat": leave out what is here already
     item.once = true;
+    if (typeof msg.plain === "string" && content.length + msg.plain.length <= 250000) item.plain = msg.plain; // how versions before 0.9 saved an answer
     if (msg.message && msg.chatId) item.message_id = `${msg.chatId}:${msg.message}`;
   }
   if (!msg.once) await chrome.storage.session.set({ asked: item.role === "user" ? Date.now() : 0 });

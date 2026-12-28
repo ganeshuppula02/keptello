@@ -166,7 +166,7 @@ async function bringIn() {
   try {
     // Saved while you chatted, within a day of the export's time: the same message.
     // Page and export differ in spaces and formatting marks, so only letters and digits are compared.
-    const key = (site, role, text) => `${site}|${role}|${(text.slice(0, 1000).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 150)}`;
+    const key = (site, role, text) => `${site}|${role}|${(unmark(text.slice(0, 1000)).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join("").slice(0, 150)}`;
     const live = new Map();
     for (const [site, role, text, at] of await memory("savedLive")) live.set(key(site, role, text), [...(live.get(key(site, role, text)) || []), at]);
     let items = ready.items.filter((i) => $("with-replies").checked || i.role === "user" || i.site === "chatgpt-memory");

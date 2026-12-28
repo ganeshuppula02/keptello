@@ -23,7 +23,7 @@ from . import dbcrypt, oplog
 from .embed import Embedder, hurry
 from . import hindi, rerank
 from .words import CHARS, FTS, words as all_words
-from .safety import TRUST_RANK, looks_like_injection, suspicious_part, normalize_origin, redact, risk
+from .safety import TRUST_RANK, looks_like_injection, suspicious_part, normalize_origin, redact, risk, unmark
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -827,24 +827,25 @@ class MemoryStore:
         r = self.db.execute("SELECT content FROM episodes WHERE id=? AND origin IN ('user','assistant')", (episode_id,)).fetchone()
         return r[0] if r else None
 
-    def already_saved(self, content: str, app: str, role: str, conversation: str | None, at: str | None = None) -> str | None:
+    def already_saved(self, content: str, app: str, role: str, conversation: str | None, at: str | None = None,
+                      plain: str | None = None) -> str | None:
         """When the same words, from the same side, were saved in this chat, or before the chat had an address (then it gets it now).
         Spaces and marks may differ. at: when it was said, going by the message before it on the page. An answer that was
-        given a later time, after your next question, goes back to its own question."""
-        def plain(s: str) -> str:
-            return "".join(re.findall(r"[^\W_]+", s.lower()))
+        given a later time, after your next question, goes back to its own question. plain: the same without formatting, as versions before 0.9 saved it."""
+        def words(s: str) -> str:
+            return "".join(re.findall(r"[^\W_]+", unmark(s).lower()))
 
         clean = redact(content)[0]
-        want = plain(clean)
+        wants = [words(clean)] + ([words(redact(plain)[0])] if plain else [])
         # The page shows the names of attached files above your message: without those lines it may be here.
         lines = clean.split("\n") if role == "user" and conversation else []
-        below = {t for i in range(1, min(len(lines), 13)) if len(t := plain("\n".join(lines[i:]))) >= 12}
+        below = {t for i in range(1, min(len(lines), 13)) if len(t := words("\n".join(lines[i:]))) >= 12}
         for r in self.db.execute(
                 "SELECT id, content, occurred_at, conversation_id FROM episodes WHERE source_app=? AND role=?"
                 " AND (conversation_id IS NULL OR ? IS NULL OR conversation_id=?) ORDER BY conversation_id IS NULL, occurred_at DESC",
                 (app, role, conversation, conversation)).fetchall():
-            have = plain(r["content"])
-            if (have[:1000] == want[:1000] and len(have) >= 0.98 * len(want)  # not a part of it, saved while it was being written
+            have = words(r["content"])
+            if (any(have[:1000] == want[:1000] and len(have) >= 0.98 * len(want) for want in wants)  # not a part of it, saved while it was being written
                     or have in below and r["conversation_id"] == conversation):
                 if conversation and not r["conversation_id"]:
                     with self.db:

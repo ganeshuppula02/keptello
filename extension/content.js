@@ -181,6 +181,13 @@ function start(A) {
     return parts.length ? parts.map((x) => x.innerText.trim()).filter(Boolean).join("\n\n") : el.innerText.trim();
   }
 
+  /** The same with its code, tables, lists and links. */
+  function replyMarkdown(el) {
+    if (joined.has(el)) return joined.get(el);
+    const parts = A.text ? [...el.querySelectorAll(A.text)].filter((x) => !x.parentElement.closest(A.text) || !el.contains(x.parentElement.closest(A.text))) : [];
+    return (parts.length ? parts : [el]).map(keptelloMarkdown).filter(Boolean).join("\n\n");
+  }
+
   // Saved once its text has stopped changing and the site has stopped writing. A site that never says it has stopped
   // is believed for a minute. If the text goes on after that, the longer version is saved too.
   function settle(el) {
@@ -207,7 +214,7 @@ function start(A) {
     clearTimeout(w.timer);
     watching.delete(el);
     seenReplies.set(el, w.text.length);
-    const reply = clean(w.text); // a reply that quotes an inserted memory block mustn't store it again
+    const reply = clean(replyText(el) === w.text ? replyMarkdown(el) : w.text); // a reply that quotes an inserted memory block mustn't store it again
     if (reply.length < 2) return;
     const send = async () => {
       const r = await ask("remember", { site: A.site, role: "assistant", content: reply, chatId: w.chat || A.chatId(), title: chatTitle() || w.title, at: w.at });
@@ -458,11 +465,11 @@ function start(A) {
       asked: !!e.answer,
       alone: e.said_by === "user" && !e.answer && ["ChatGPT", "Claude", "Gemini"].includes(appName(e.app)) ? appName(e.app) : null,
       chat: e.chat || null,
-      said: letters(e.excerpt.split(/…|\[REDACTED:\w+\]/).sort((a, b) => b.length - a.length)[0]), // words that are on the page too
+      said: letters(unmark(e.excerpt).split(/…|\[REDACTED:\w+\]/).sort((a, b) => b.length - a.length)[0]), // words that are on the page too
       whole: e.said_by === "assistant", // an answer is inserted whole, not just the part shown
       from: `${appName(e.app)}, ${(e.at || "").slice(0, 10)}`,
       answer: !e.excerpt.startsWith("…") && talks.some((q) => q.answer === e),
-      line: e.excerpt,
+      line: unmark(e.excerpt),
       untrusted: e.untrusted,
       caution: e.caution,
       meta: [e.said_by === "assistant" ? (e.words ? `AI reply, all ${e.words.toLocaleString()} words` : "AI reply") : "You", appName(e.app), fmtDate(e.at), e.untrusted && "not checked: read before inserting"].filter(Boolean).join(" · "),
@@ -615,8 +622,8 @@ function start(A) {
       const flow = (c) => c?.matches("p, h1, h2, h3, h4, h5, h6, ul, ol, pre, table, blockquote, hr") && !mine.some((m) => m === c || c.contains(m)) && isBefore(mine[0], c);
       for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
         if (!flow(c)) { walk(c); continue; }
-        const first = c, parts = [c.innerText.trim()];
-        while (flow(c.nextElementSibling)) parts.push((c = c.nextElementSibling).innerText.trim());
+        const first = c, parts = [keptelloMarkdown(c)];
+        while (flow(c.nextElementSibling)) parts.push(keptelloMarkdown((c = c.nextElementSibling)));
         const text = parts.filter(Boolean).join("\n\n");
         if (text.length < 200) continue;
         joined.set(first, text);
@@ -694,11 +701,12 @@ function start(A) {
       : !all.length ? "Keptello can't find the messages on this page. The site may have changed: please report it."
         : all.length === mine.size ? "No AI answer was found on this page. If it is still being written, wait and try again." : "";
     for (const [i, el] of all.entries()) {
-      const content = clean(mine.has(el) ? el.innerText : replyText(el));
+      const content = clean(mine.has(el) ? el.innerText : replyMarkdown(el));
+      const plain = mine.has(el) ? null : clean(replyText(el));
       if (el === above[0]) time = firstAt - above.length - 1;
       if (content.length < 2) continue;
       said.textContent = `${i + 1} of ${all.length}…`;
-      const r = await ask("remember", { site: A.site, role: mine.has(el) ? "user" : "assistant", content, chatId: chat, title,
+      const r = await ask("remember", { site: A.site, role: mine.has(el) ? "user" : "assistant", content, ...(plain && plain !== content && { plain }), chatId: chat, title,
                                         at: new Date(++time).toISOString(), once: true, message: A.messageId?.(el) || null });
       if (r.result?.at && r.result.skipped) time = Date.parse(r.result.at) || time;
       firstAt ||= time;
@@ -879,7 +887,7 @@ function start(A) {
     let all = [...mine, ...answers].sort((a, b) => (isBefore(a, b) ? -1 : 1));
     const last = answers.at(-1);
     if (onlyLast) all = [mine.filter((m) => isBefore(m, last)).at(-1), last].filter(Boolean);
-    const said = all.map((el) => (mine.includes(el) ? `Me:\n${el.innerText.trim()}` : `${A.label}:\n${clean(replyText(el))}`).replace(/\[(\/?memory context)/g, "($1"));
+    const said = all.map((el) => (mine.includes(el) ? `Me:\n${el.innerText.trim()}` : `${A.label}:\n${clean(replyMarkdown(el))}`).replace(/\[(\/?memory context)/g, "($1"));
     const keep = [];
     let size = 0;
     for (const t of said.reverse()) {

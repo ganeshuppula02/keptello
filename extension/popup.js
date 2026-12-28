@@ -92,7 +92,7 @@ async function search(q) {
   const { facts = [], evidence = [] } = r.result;
   const rows = [
     ...facts.map((f) => [f.text, [f.source && appName(f.source.app), f.since && `since ${fmtDate(f.since)}`].filter(Boolean).join(" · "), f.fact_id]),
-    ...evidence.map((e) => [e.excerpt, [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at)].filter(Boolean).join(" · ")]),
+    ...evidence.map((e) => [unmark(e.excerpt), [e.said_by === "assistant" ? "AI reply" : "You", appName(e.app), fmtDate(e.at)].filter(Boolean).join(" · ")]),
   ];
   if (!rows.length) {
     box.append(Object.assign(document.createElement("div"), { className: "none", textContent: "Nothing matches yet." }));
