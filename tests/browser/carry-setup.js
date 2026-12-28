@@ -34,6 +34,12 @@ module.exports = async ({ allow = [] } = {}) => { // allow: sites whose permissi
   await sw.evaluate(() => {
     const update = chrome.tabs.update; // the stand-in pages need a moment to take over a tab the extension opens
     chrome.tabs.update = async (id, o) => { if (o.url) await new Promise((r) => setTimeout(r, 600)); return update.call(chrome.tabs, id, o); };
+    const create = chrome.tabs.create;
+    chrome.tabs.create = async (o) => {
+      if (!/^https:/.test(o.url)) return create.call(chrome.tabs, o);
+      const tab = await create.call(chrome.tabs, { ...o, url: 'about:blank' });
+      return chrome.tabs.update(tab.id, { url: o.url });
+    };
     return handlers.agree({});
   });
   const saved = () => sw.evaluate(async () => (await Local.exportAll()).episodes.map((e) => `${e.app}|${e.role}|${e.content}`));

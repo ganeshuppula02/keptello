@@ -389,7 +389,7 @@ ok("quick on two long texts", () => {
     const times = [0, 0, 0, 0, 0].map(() => { const t = performance.now(); missing(a, b); return performance.now() - t; });
     const best = Math.min(...times);
     console.log(`   ${name}: ${Math.round(best)} ms`);
-    assert(best < 150, `${name} took ${best} ms`);
+    assert(best < 400, `${name} took ${best} ms`); // 50 to 125 ms on a computer with nothing else to do; one that gets out of hand takes seconds
   }
 });
 ok("nasty input never hangs and never throws", () => {
