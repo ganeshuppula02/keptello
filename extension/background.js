@@ -235,6 +235,19 @@ async function updateBadge() {
 // --- requests from chat pages and the popup
 
 let claimed = 0;
+// Chats that an answer can go back to: "claude:<chat>" -> the chat it came from. IDs only, no words and no titles.
+const SITE_URL = { chatgpt: ["https://chatgpt.com/", "c/"], claude: ["https://claude.ai/", "chat/"], gemini: ["https://gemini.google.com/app", "/"] };
+const chatId = (c) => (/^[\w-]{1,100}$/.test(c || "") && c !== "WEB" ? c : null);
+let changing = Promise.resolve();
+function changeLinks(change) {
+  changing = changing.catch(() => {}).then(async () => {
+    const { links = {} } = await chrome.storage.local.get("links");
+    change(links);
+    await chrome.storage.local.set({ links: Object.fromEntries(Object.entries(links).sort((a, b) => b[1].at - a[1].at).slice(0, 200)) });
+  });
+  return changing;
+}
+
 const handlers = {
   remember,
   async recall(msg) {
@@ -277,7 +290,7 @@ const handlers = {
   },
   // "Continue in …": the chat you are in goes to the message box of another AI, in a new tab. It is held in memory for that tab
   // alone, never on disk, and for ten minutes at most. Nothing is sent: you read it there and send it yourself.
-  async continueIn(msg) {
+  async continueIn(msg, sender) {
     if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
     const url = { chatgpt: "https://chatgpt.com/", claude: "https://claude.ai/new", gemini: "https://gemini.google.com/app" }[msg.to];
     if (!url || typeof msg.block !== "string") throw new Error("unknown site");
@@ -287,8 +300,54 @@ const handlers = {
       await chrome.storage.local.set({ agreedCarry: new Date().toISOString() });
     }
     const tab = await chrome.tabs.create({ url: "about:blank" });
-    await chrome.storage.session.set({ [`carry-${tab.id}`]: { to: msg.to, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block) } });
+    await chrome.storage.session.set({ [`carry-${tab.id}`]: { to: msg.to, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block),
+      origin: { site: msg.site, chat: chatId(msg.chat), tab: sender?.tab?.id ?? null, last: String(msg.last || "").slice(0, 20) } } });
     await chrome.tabs.update(tab.id, { url });
+    return { opened: true };
+  },
+  // The new chat has its address now: the two chats know each other, by their IDs alone, so an answer can go back.
+  async linkChats(msg, sender) {
+    const key = `origin-${sender?.tab?.id}`;
+    const from = (await chrome.storage.session.get(key))[key];
+    await chrome.storage.session.remove(key);
+    const chat = chatId(msg.chat);
+    if (!from?.chat || !chat || !SITE_URL[msg.site]) return { linked: false };
+    await changeLinks((links) => {
+      links[`${msg.site}:${chat}`] = { site: from.site, chat: from.chat, tab: from.tab, last: "", at: Date.now() };
+      links[`${from.site}:${from.chat}`] = { site: msg.site, chat, tab: sender.tab.id, last: from.last, at: Date.now() };
+    });
+    return { linked: true };
+  },
+  // "Back to …": the answer goes to the message box of the chat this one is linked with. Like above, nothing is sent.
+  async bringBack(msg, sender) {
+    if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    const here = `${msg.site}:${msg.chat}`;
+    const to = ((await chrome.storage.local.get("links")).links || {})[here];
+    if (!to || typeof msg.block !== "string") throw new Error("Keptello doesn't know which chat this one came from.");
+    // New in 0.10: an answer goes the other way, so it asks before the first time.
+    if (!(await chrome.storage.local.get("agreedBack")).agreedBack) {
+      if (!msg.agree) return { ask: true };
+      await chrome.storage.local.set({ agreedBack: new Date().toISOString() });
+    }
+    // The tab it is open in, if it still shows that chat. Otherwise a new one.
+    const open = typeof to.tab === "number" ? await chrome.tabs.sendMessage(to.tab, { type: "whichChat" }).catch(() => null) : null;
+    const there = open?.site === to.site && open.chat === to.chat;
+    const id = there ? to.tab : (await chrome.tabs.create({ url: "about:blank" })).id;
+    await chrome.storage.session.set({ [`carry-${id}`]: { to: to.site, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block), back: to.chat } });
+    if (there) {
+      const tab = await chrome.tabs.update(id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      await chrome.tabs.sendMessage(id, { type: "carried" });
+    } else {
+      const [base, path] = SITE_URL[to.site];
+      await chrome.tabs.update(id, { url: base + path + to.chat });
+    }
+    await changeLinks((links) => {
+      links[here] = { ...links[here], tab: id, last: String(msg.last || "").slice(0, 20), at: Date.now() };
+      const other = links[`${to.site}:${to.chat}`];
+      if (other?.site === msg.site && other.chat === msg.chat) other.tab = sender?.tab?.id ?? null;
+      else links[`${to.site}:${to.chat}`] = { site: msg.site, chat: msg.chat, tab: sender?.tab?.id ?? null, last: String(open?.last || "").slice(0, 20), at: Date.now() };
+    });
     return { opened: true };
   },
   // look: only ask whether there is something for this tab.
@@ -298,7 +357,8 @@ const handlers = {
     if (!c || c.to !== msg.site) return null;
     const late = Date.now() - c.at > 600000;
     if (late || !msg.look) await chrome.storage.session.remove(key);
-    return late ? null : msg.look ? { waiting: true } : { block: c.block, from: c.from };
+    if (!late && !msg.look && c.origin) await chrome.storage.session.set({ [`origin-${sender.tab.id}`]: c.origin });
+    return late ? null : msg.look ? { waiting: true, back: c.back || null } : { block: c.block, from: c.from, back: c.back || null };
   },
   // "Get the answer": opens the chat your question was asked in. The page there saves itself (fetchAnswer in content.js).
   async getAnswer(msg, sender) {
@@ -354,6 +414,7 @@ const handlers = {
     if (["add", "saveMany"].includes(msg.what) && !(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
     if (msg.what === "saveMany" && program) throw new Error("Your memory is in the Keptello program now. Open it there and use “Start here” to bring in chats.");
     const result = await Local[msg.what](msg.with || {});
+    if (msg.what === "clear") await chrome.storage.local.remove("links");
     if (program && msg.what === "importAll") moveIn(); // an old backup goes where the rest is
     return { program, result };
   },
@@ -422,4 +483,4 @@ chrome.runtime.onInstalled.addListener(async () => {
   if (!(await agreed())) await handlers.openWelcome();
 });
 chrome.runtime.onStartup.addListener(() => updateBadge());
-chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(`carry-${id}`).catch(() => {}));
+chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove([`carry-${id}`, `origin-${id}`]).catch(() => {}));

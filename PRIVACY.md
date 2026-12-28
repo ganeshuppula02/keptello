@@ -39,6 +39,9 @@ Keptello also downloads its search models once, from Hugging Face. That sends no
 - If you click **Continue this chat in** another AI, it opens that AI and puts the chat on your page in its message box, without the secrets it
   recognises. Until then the text is held in the browser's memory, for ten minutes at most, and isn't written to disk. From then on the other AI's page can read it, as if you had
   pasted it, under that AI's own privacy policy. It asks you to agree the first time.
+  Once you have sent it, Keptello notes in the browser's own storage which two chats belong together: their IDs, tab numbers, the time and a short code that tells
+  one answer from another, not their words. It keeps the newest 200, and *Delete everything* on the memory page removes them.
+- If you click **Back to** the AI you came from, it puts the last answer in the message box of that chat, in the same way. It asks you to agree the first time.
 - If you choose an export file of your old chats, it reads the messages in it on your computer, shows you what it found, and saves them only
   when you say so. The file isn't uploaded.
 - It keeps these in the browser's own storage on your computer. If the Keptello program is installed, it passes them to the program
@@ -66,7 +69,7 @@ Removing the extension from the browser deletes its settings, any memory kept in
 ## Changes
 
 If what Keptello collects or where it goes changes, this page changes with it, and the extension asks you to agree again
-before it does anything new. Last updated: 27 December 2026.
+before it does anything new. Last updated: 28 December 2026.
 
 ## Contact
 

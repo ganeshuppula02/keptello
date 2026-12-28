@@ -410,6 +410,9 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
 - **Continue this chat in** ChatGPT, Claude or Gemini (in the panel, once a chat has an answer) opens the other AI with this chat in its
   message box, or only the last answer. You read it, write what to do next and send it yourself. It takes the messages that are loaded on
   the page, up to about 60,000 characters, the newest first; files and pictures don't go along.
+- After you continued in another AI and sent the message, a **Back to ChatGPT** (or Claude, Gemini) button appears next to **Memory** when there is
+  a new answer. It goes to the same chat you came from, also days later, with the last answer in the message box. It works both ways, so you
+  can go to and fro between the two chats. What you were writing there stays.
 - Answers keep their code, tables, lists, links and formulas, written as Markdown. When Keptello can't be sure that no word is lost, it keeps
   the plain text instead. Answers saved before version 0.9 stay as they are.
 - With an empty message box, or when nothing matches, the panel shows your latest chats from the other AIs.

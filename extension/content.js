@@ -83,6 +83,7 @@ function start(A) {
 
   function captureSend() {
     const text = clean(readText(composer()));
+    if (arrived && readText(composer()).trim()) linkUp();
     if (!text) return;
     const now = Date.now();
     if (text === lastSent.text && now - lastSent.at < 3000) return; // Enter and click both fired
@@ -270,10 +271,12 @@ function start(A) {
   root.innerHTML = `<style>
     :host { all: initial; }
     * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .chip { position: fixed; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 7px;
+    .back[hidden] { display: none !important; } .back { color: var(--accent) !important; }
+    .chip, .back { position: fixed; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 7px;
       border-radius: 15px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px;
       font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
-    .chip:hover { border-color: var(--accent); }
+    .back { padding: 0 11px; white-space: nowrap; }
+    .chip:hover, .back:hover { border-color: var(--accent); }
     .chip:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .logo { width: 18px; height: 18px; }
     .chip.off .logo { filter: grayscale(1); opacity: .6; }
@@ -324,6 +327,7 @@ function start(A) {
   <button class="chip" type="button" aria-haspopup="dialog" aria-expanded="false" title="Keptello: your memories">
     <svg class="logo" aria-hidden="true" viewBox="415 148.5 705 705"><rect x="415" y="148.5" width="705" height="705" rx="157" fill="#6d02df"/><path fill="#fff" d="M574 326q0-25 25-25h75q25 0 25 25v81L574 523ZM574 566 843 310q10-9 23-9h134L818 485l182 194H866q-13 0-23-10L737 560q-11-9-22 0l-8 8q-6 6-6 16v157l-59-57-64 57h-4Z"/></svg><span class="name">Memory</span><span class="count"></span>
   </button>
+  <button class="back" type="button" hidden></button>
   <div class="panel" role="dialog" aria-label="Keptello memories">
     <header><b>Memories</b><span class="version"></span><button class="close" type="button" aria-label="Close">×</button></header>
     <form class="q"><input type="search" placeholder="Search your memory" aria-label="Search your memory" /></form>
@@ -342,6 +346,7 @@ function start(A) {
   const $ = (s) => root.querySelector(s);
   const chip = $(".chip");
   $(".version").textContent = chrome.runtime.getManifest().version;
+  const back = $(".back");
   const panel = $(".panel");
   const list = $(".list");
   const input = $(".q input");
@@ -358,6 +363,7 @@ function start(A) {
     const c = composer();
     if (!c) {
       chip.style.display = "none";
+      back.hidden = true;
       return;
     }
     const r = (c.closest("form") || c.parentElement || c).getBoundingClientRect();
@@ -366,6 +372,10 @@ function start(A) {
     const cw = chip.offsetWidth || 96;
     chip.style.left = `${Math.max(8, Math.min(box.right - cw, innerWidth - cw - 8))}px`;
     chip.style.top = `${Math.max(8, box.top - 38 - lift)}px`;
+    if (!back.hidden) {
+      back.style.left = `${Math.max(8, chip.getBoundingClientRect().left - back.offsetWidth - 8)}px`;
+      back.style.top = chip.style.top;
+    }
     if (panel.classList.contains("open")) {
       const pw = panel.offsetWidth || 380;
       panel.style.left = `${Math.max(12, Math.min(box.right - pw, innerWidth - pw - 12))}px`;
@@ -528,7 +538,11 @@ function start(A) {
   }
   addEventListener("focus", answerCame);
   document.addEventListener("visibilitychange", () => document.hidden || answerCame());
-  chrome.runtime.onMessage.addListener((m) => { if (m?.type === "answerSaved") answerCame(); });
+  chrome.runtime.onMessage.addListener((m, _, reply) => {
+    if (m?.type === "answerSaved") answerCame();
+    else if (m?.type === "whichChat") reply({ site: A.site, chat: A.chatId(), last: mark(replies().at(-1)) });
+    else if (m?.type === "carried") arrive().catch(() => {});
+  });
 
   /** What matches, or, with nothing to go by, what you did last in your other AIs. */
   async function look(q) {
@@ -908,7 +922,7 @@ function start(A) {
       if (!text) return (note.textContent = "Keptello can't find the messages on this page.");
       const title = chatTitle();
       const head = `My chat with ${A.label}${title ? `, "${title.replace(/[[\]]/g, "")}"` : ""}${left ? ` (${left} earlier messages left out)` : ""}:`;
-      const r = await ask("continueIn", { to: site, from: A.label, agree: asked, block: `${BLOCK_START}\n${head}\n\n${text}\n${BLOCK_END}\n\n` });
+      const r = await ask("continueIn", { to: site, from: A.label, agree: asked, site: A.site, chat: A.chatId(), last: mark(replies().at(-1)), block: `${BLOCK_START}\n${head}\n\n${text}\n${BLOCK_END}\n\n` });
       asked = !!r.result?.ask;
       b.textContent = asked ? `Agree and open ${name}` : name;
       note.textContent = asked ? `This opens ${name} and puts the text of this chat in its message box, as if you had pasted it. ${name} can read it there. You are asked this once.`
@@ -917,17 +931,82 @@ function start(A) {
     $(".to").append(b);
   }
 
+  // The other chat this one is linked with, once you went from one to the other. Both ways, so work can go to and fro.
+  let links = {}, arrived = false;
+  const linked = () => links[`${A.site}:${A.chatId()}`];
+  const readLinks = async () => { if (!cutOff()) links = (await chrome.storage.local.get("links")).links || {}; };
+  readLinks();
+  chrome.storage?.onChanged?.addListener((c) => { if (c.links) links = c.links.newValue || {}; });
+  /** Tells one answer from another without keeping any of its words. */
+  function mark(el) {
+    if (!el) return "";
+    let h = 0x811c9dc5;
+    for (const c of letters(el.textContent.slice(0, 1200)).slice(0, 600)) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0;
+    return h.toString(36);
+  }
+  /** You sent what was brought here: when this new chat has its address, the two chats are linked. */
+  async function linkUp() {
+    arrived = false;
+    if (A.chatId()) return; // not the new chat any more
+    for (let i = 0; i < 240 && !A.chatId(); i++) await wait(250);
+    if (A.chatId()) ask("linkChats", { site: A.site, chat: A.chatId() });
+  }
+  let going = false, agreeBack = false;
+  function showBack() {
+    const to = !cutOff() && !going && linked();
+    const last = to && replies().at(-1);
+    const show = !!last && !!composer() && !streaming(last) && mark(last) !== to.last;
+    if (show) {
+      const name = `${agreeBack ? "Agree and go back" : "Back"} to ${SITES[to.site]}`;
+      if (back.textContent !== name) {
+        back.textContent = name;
+        back.title = `Put this answer in the message box of the ${SITES[to.site]} chat you came from. You send it yourself.`;
+      }
+    }
+    if (back.hidden === show) {
+      back.hidden = !show;
+      place();
+    }
+  }
+  back.addEventListener("click", async () => {
+    const to = linked(), last = replies().at(-1);
+    if (!to || !last || going) return;
+    going = true;
+    back.hidden = true;
+    const question = clean(every(A.asked).filter((m) => isBefore(m, last)).at(-1)?.innerText || "").replace(/\s+/g, " ").replace(/^Continue this work: |^Go on from this: /, "");
+    const answer = clean(replyMarkdown(last)).replace(/\[(\/?memory context)/g, "($1");
+    const asked = question ? `\nI asked: ${question.slice(0, 300).replace(/\[(\/?memory context)/g, "($1")}${question.length > 300 ? "…" : ""}` : "";
+    const r = await ask("bringBack", { agree: agreeBack, site: A.site, chat: A.chatId(), from: A.label, last: mark(last), block: `${BLOCK_START}\nThe answer from ${A.label}.${asked}\n\n${answer}\n${BLOCK_END}\n\n` });
+    if (r.ok) await readLinks();
+    going = false;
+    agreeBack = !!r.result?.ask;
+    if (!r.ok || agreeBack) {
+      panel.classList.add("open");
+      const name = SITES[to.site];
+      if (r.ok) list.replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: `This goes to your ${name} chat and puts the last answer from ${A.label} in its message box, as if you had pasted it. ${name} can read it there. You send it yourself. To agree, click “Agree and go back to ${name}”. You are asked this once.` }));
+      else render({ error: r.error });
+      showBack();
+      place();
+    }
+  });
+
   // This tab was opened by one of those buttons: put the chat in the message box, and leave sending to you.
   async function arrive() {
-    if (!(await ask("takeCarried", { site: A.site, look: true })).result) return;
+    const look = (await ask("takeCarried", { site: A.site, look: true })).result;
+    if (!look) return;
+    if (look.back) {
+      for (let i = 0; i < 1200 && !(A.chatId() === look.back && (replies().length || i > 20)); i++) await wait(500); // the chat is still loading
+      if (A.chatId() !== look.back) return;
+    }
     for (let i = 0; i < 1200 && !composer(); i++) await wait(500); // you may have to sign in first
     if (!composer()) return;
     await wait(1200); // the page is still setting its box up
     const c = (await ask("takeCarried", { site: A.site })).result;
     if (!c) return;
     let done = false;
+    arrived = !c.back;
     for (let i = 0; i < 2 && !done; i++) {
-      await insertIntoComposer("Continue this work: ");
+      if (!clean(readText(composer()))) await insertIntoComposer(c.back ? "Go on from this: " : "Continue this work: "); // what you were writing stays
       done = await insertIntoComposer(c.block);
       if (done === true) {
         await wait(1000);
@@ -941,8 +1020,9 @@ function start(A) {
       if ("value" in box) box.setSelectionRange(box.value.length, box.value.length);
       else getSelection().selectAllChildren(box), getSelection().collapseToEnd();
     }
-    const words = done === "attached" ? `Your chat from ${c.from} is long, so this site may add it as an attachment. Check that it is there, write what to do next, then send.`
-      : done ? `Your chat from ${c.from} is in the message box. Write what to do next, then send.` : `Your chat from ${c.from} couldn't be put in the message box. Copy it there instead.`;
+    const what = c.back ? `The answer from ${c.from}` : `Your chat from ${c.from}`;
+    const words = done === "attached" ? `${what} is long, so this site may add it as an attachment. Check that it is there, write what to do next, then send.`
+      : done ? `${what} is in the message box. Write what to do next, then send.` : `${what} couldn't be put in the message box. Copy it there instead.`;
     list.replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: words }));
     input.value = "";
     insertBtn.disabled = true;
@@ -995,6 +1075,7 @@ function start(A) {
   // Sites re-render the message box: keep the button next to it, off the site's own buttons, and drop an old count.
   function tidy() {
     lift = 0;
+    showBack();
     if (cutOff()) { // say so before a message goes unsaved
       $(".name").textContent = "Refresh page";
       chip.classList.remove("has");

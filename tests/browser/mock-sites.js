@@ -26,6 +26,7 @@ function send(){
     asked(t);
     // like the real site: a new chat gets its address a moment later, when its answer is already on the page
     if (/chatgpt|openai/.test(location.hostname) && location.pathname === '/') setTimeout(() => history.pushState({}, '', '/c/chat-' + Date.now()), 300);
+    if (location.pathname === '/new') setTimeout(() => history.pushState({}, '', '/chat/new-' + Date.now()), 300);
     localStorage.setItem('mock', t);
     const wrap = document.createElement('div'); wrap.innerHTML = replyHtml('', true); thread.append(wrap);
     ${begin}

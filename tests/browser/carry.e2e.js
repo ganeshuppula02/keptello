@@ -1,51 +1,11 @@
 // "Continue this chat in …", the latest chats of the other AIs, and the "Saved" sign, with the extension by itself.
 // Run: node tests/browser/carry.e2e.js (EXTENSION_DIR=<folder> tests another copy, such as the unpacked store zip)
-const { chromium } = require('playwright');
 const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const MOCKS = require('./mock-sites.js');
-
-const ROOT = path.resolve(__dirname, '../..');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'keptello-carry-'));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let n = 0;
-const step = async (name, fn) => { await fn(); n++; console.log('ok - ' + name); };
+const setup = require('./carry-setup.js');
 
 (async () => {
-  const ext = path.join(tmp, 'ext');
-  fs.cpSync(process.env.EXTENSION_DIR || path.join(ROOT, 'extension'), ext, { recursive: true });
-  fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__KEPTELLO_TEST__ = true;\n');
-  const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
-    headless: true, channel: 'chromium', viewport: { width: 1100, height: 760 }, env: { ...process.env, HOME: tmp },
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
-  let claude = MOCKS['https://claude.ai/chat/abc123'];
-  await ctx.route(/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//, (r) => {
-    const u = new URL(r.request().url());
-    if (r.request().resourceType() !== 'document') return r.fulfill({ status: 204, body: '' });
-    r.fulfill({ contentType: 'text/html', body: u.hostname === 'claude.ai' ? claude : MOCKS[u.hostname === 'chatgpt.com' ? 'https://chatgpt.com/' : 'https://gemini.google.com/app'] });
-  });
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
-  await sleep(700);
-  await sw.evaluate(() => {
-    const update = chrome.tabs.update; // the stand-in pages need a moment to take over a tab the extension opens
-    chrome.tabs.update = async (id, o) => { if (o.url) await new Promise((r) => setTimeout(r, 600)); return update.call(chrome.tabs, id, o); };
-    return handlers.agree({});
-  });
-  const saved = () => sw.evaluate(async () => (await Local.exportAll()).episodes.map((e) => `${e.app}|${e.role}|${e.content}`));
-  const ui = (p, s) => p.locator(`keptello-ui ${s}`);
-  const box = (p) => p.evaluate(() => document.querySelector('.ProseMirror, .ql-editor').innerText);
-  const say = async (p, t) => { await p.locator('.ProseMirror, .ql-editor').first().click(); await p.keyboard.press('Control+End'); await p.keyboard.type(t); await p.keyboard.press('Enter'); };
-  const carry = async (p, to, { last = false, wait = true } = {}) => {
-    await p.bringToFront();
-    if (await ui(p, '.panel.open').count() && !(await ui(p, '.carry').isVisible())) await ui(p, '.close').click();
-    if (!(await ui(p, '.panel.open').count())) await ui(p, '.chip').click();
-    await ui(p, '.carry .last').setChecked(last);
-    const [tab] = await Promise.all([ctx.waitForEvent('page'), ui(p, '.carry .plain', { }).filter({ hasText: to }).click()]);
-    if (wait) await ui(tab, '.list').filter({ hasText: 'Your chat from' }).waitFor({ timeout: 20000 });
-    return tab;
-  };
+  const { ctx, sw, saved, ui, box, say, carry, step, sleep, page, claude: start, done } = await setup();
   const gpt = await ctx.newPage();
 
   await step('An answer is saved, and the button says so', async () => {
@@ -126,7 +86,6 @@ const step = async (name, fn) => { await fn(); n++; console.log('ok - ' + name);
   });
 
   await step('To Gemini and to ChatGPT, with a box that comes late, and one that loses what was put in it', async () => {
-    const start = claude;
     const from = await ctx.newPage();
     await from.goto('https://claude.ai/chat/abc123');
     await say(from, 'Plan a small garden');
@@ -140,22 +99,22 @@ const step = async (name, fn) => { await fn(); n++; console.log('ok - ' + name);
     assert.match(await box(c), /My chat with Gemini[\s\S]*\(memory context, from keptello\]\s+My chat with Claude[\s\S]*Plan a small garden[\s\S]*add roses/);
     await c.close();
     await g.close();
-    claude = start.replace('<body>', '<body><script>setTimeout(() => { const f = document.querySelector("form"); f.hidden = false; f.style.display = "flex"; }, 3000); addEventListener("DOMContentLoaded", () => { document.querySelector("form").style.display = "none"; });</script>');
+    page(start.replace('<body>', '<body><script>setTimeout(() => { const f = document.querySelector("form"); f.hidden = false; f.style.display = "flex"; }, 3000); addEventListener("DOMContentLoaded", () => { document.querySelector("form").style.display = "none"; });</script>'));
     const late = await carry(gpt, 'Claude', { last: true });
     assert.match(await box(late), /My chat with ChatGPT/);
     await late.close();
-    claude = start.replace('<body>', '<body><script>let once = 1; addEventListener("input", () => { if (once && document.querySelector(".ProseMirror").innerText.includes("My chat with")) { once = 0; setTimeout(() => { document.querySelector(".ProseMirror").innerHTML = ""; }, 200); } }, true);</script>');
+    page(start.replace('<body>', '<body><script>let once = 1; addEventListener("input", () => { if (once && document.querySelector(".ProseMirror").innerText.includes("My chat with")) { once = 0; setTimeout(() => { document.querySelector(".ProseMirror").innerHTML = ""; }, 200); } }, true);</script>'));
     const lost = await carry(gpt, 'Claude', { last: true });
     assert.match(await box(lost), /My chat with ChatGPT[\s\S]*The final question/);
     await lost.close();
     // A long paste becomes an attachment.
-    claude = start.replace('<body>', '<body><script>addEventListener("paste", (e) => { const t = e.clipboardData.getData("text/plain"); if (t.length > 4000) { e.preventDefault(); e.stopImmediatePropagation(); window.attached = (window.attached || 0) + 1; } }, true);</script>');
+    page(start.replace('<body>', '<body><script>addEventListener("paste", (e) => { const t = e.clipboardData.getData("text/plain"); if (t.length > 4000) { e.preventDefault(); e.stopImmediatePropagation(); window.attached = (window.attached || 0) + 1; } }, true);</script>'));
     const file = await carry(gpt, 'Claude', { last: true });
     await ui(file, '.list').filter({ hasText: 'may add it as an attachment' }).waitFor();
     assert.equal(await file.evaluate(() => window.attached), 1);
     assert.match(await box(file), /^Continue this work:\s*$/);
     await file.close();
-    claude = start;
+    page(start);
     await from.close();
   });
 
@@ -232,7 +191,5 @@ const step = async (name, fn) => { await fn(); n++; console.log('ok - ' + name);
     await t.close();
   });
 
-  await ctx.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
-  console.log(`\n${n} checks passed`);
+  await done();
 })().catch((e) => { console.error(e); process.exit(1); });

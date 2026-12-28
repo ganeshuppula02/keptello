@@ -20,6 +20,7 @@ Keptello keeps your ChatGPT, Claude and Gemini chats on your own computer. When 
 
 HOW IT WORKS
 • Continue this chat in another AI: the whole chat on the page, or only the last answer. Very long chats lose their oldest messages, and it says how many.
+• Back to the chat you came from: one click brings the new answer to the same chat, and you can go to and fro.
 • Memory button by the message box: finds what you said before, with its source and date. Tick what you want and it goes into your message.
 • Saves the messages you send in ChatGPT, Claude and Gemini, and the replies if you want them.
 • Brings in your old chats: drop in the export file from any of the three.
@@ -83,7 +84,7 @@ No account with us and nothing else to install.
 1. Add the extension. A page opens; click "Agree and turn on". Until then the extension reads and saves nothing.
 2. Sign in to ChatGPT, Claude or Gemini and send: My favourite tea is ginger tea
 3. In a new chat, type: which tea do I like best?  The Memory button above the message box shows a number. Click it, then "Insert 1 into message".
-4. In a chat that has an answer, click Memory, then choose another AI under "Continue this chat in". Agree once. It opens that AI with the chat in the message box; nothing is sent.
+4. In a chat that has an answer, click Memory, then choose another AI under "Continue this chat in". Agree once. It opens that AI with the chat in the message box; nothing is sent. Send it: when the answer is there, "Back to ..." next to the Memory button brings it to the first chat.
 5. Click the toolbar icon to search or pause, and "Open your memory" to correct, delete or back up.
 
 The nativeMessaging permission is for an optional companion program (free, open source). Without it, everything above works.
