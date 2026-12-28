@@ -54,6 +54,11 @@ const CHAT = `<!doctype html><meta charset=utf-8><title>Lisbon</title><style>${c
 <div id=thread><div class=me>Can you help me plan our days in Lisbon?</div><div data-is-streaming=false><div class=font-claude-response><p>Of course. When are you going, who is coming along,<br>and is there any food I should avoid?</p></div></div></div>
 <form onsubmit="return false"><div class=ProseMirror contenteditable=true></div><button type=button aria-label="Send message">Send</button></form>`;
 
+const DAYS = '<p>Fly on 8 May and stay seven nights in Alfama. For two adults and a child the trip comes to about €2,400 with a small family hotel, two day trips and dinners out.</p><p>Sintra on the second day, the tiles museum when it rains, and Cascais by train at the end of the week, with free mornings for the child in between.</p>';
+const ANSWER = (html) => `<div data-is-streaming=false data-testid=assistant-message><div class=font-claude-response>${html}</div></div>`;
+const PLAN = CHAT.replace(/<div id=thread>[\s\S]*?<form/, `<div id=thread><div class=me data-testid=user-message>Plan our days in Lisbon</div>${ANSWER(DAYS + '<h3>Food to avoid</h3><p>Peanuts, for the allergy. Ask before pastries, and see <a href="https://example.com/allergy-card">the allergy card</a> to show in restaurants.</p>')}
+<div class=me data-testid=user-message style="margin-top:22px">Make it sound warmer</div>${ANSWER('<p>What a week it will be!</p>' + DAYS.replace('€2,400', '€2,900'))}</div><form`).replace('</style>', '#thread{padding:8px 0 90px}#thread h3{font-size:16px;margin:0}#thread p{margin:6px 0}.me{margin-bottom:10px}a{color:inherit}</style>');
+
 const SCRIPT = `<p><b>30-second script: "First cup"</b></p><p><b>Scene 1 (0-6 s):</b> Dawn. The shutter goes up. Steam rises from the first cup.</p><p><b>Scene 2 (6-14 s):</b> Beans pour, milk swirls, a name is written on a cup.</p><p><b>Scene 3 (14-23 s):</b> Friends laugh at the corner table.</p><p><b>Scene 4 (23-30 s):</b> The sign at sunset. "See you tomorrow."</p>`;
 const WRITER = `<!doctype html><meta charset=utf-8><title>Coffee shop video</title><style>${css}.said p{margin:0 0 10px;max-width:560px}</style><div class=top>The AI chat you started in</div>
 <div id=thread><div class=me data-message-author-role=user>Write a 30-second video script for my coffee shop</div><div class=said data-message-author-role=assistant><div class=markdown>${SCRIPT}</div></div></div>
@@ -135,7 +140,7 @@ async function alone(ext, raw) {
   const alonePictures = alone(ext, raw);
   const ctx = await chromium.launchPersistentContext(udd, { headless: true, channel: 'chromium', env, viewport: { width: 1120, height: 640 }, deviceScaleFactor: 2, reducedMotion: 'reduce',
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
-  await ctx.route(/^https:\/\/claude\.ai\//, (r) => r.fulfill({ contentType: 'text/html', body: CHAT }));
+  await ctx.route(/^https:\/\/claude\.ai\//, (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().includes('plan') ? PLAN : CHAT }));
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
   const page = await ctx.newPage();
 
@@ -177,6 +182,12 @@ async function alone(ext, raw) {
   await page.waitForTimeout(400);
   await page.evaluate(() => document.querySelector('keptello-ui').shadowRoot.activeElement?.blur());
   await page.screenshot(site('panel'));
+  await page.goto('https://claude.ai/chat/plan');
+  await page.locator('keptello-ui .lost').click();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { document.querySelector('keptello-ui').shadowRoot.activeElement?.blur(); scrollTo(0, 1e6); });
+  await page.waitForTimeout(400);
+  await page.screenshot(site('lost'));
 
   await alonePictures;
   const art = await chromium.launch();

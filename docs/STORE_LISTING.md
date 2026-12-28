@@ -22,7 +22,10 @@ HOW IT WORKS
 • Continue this chat in another AI: the whole chat on the page, or only the last answer. Very long chats lose their oldest messages, and it says how many.
 • Back to the chat you came from: one click brings the new answer to the same chat, and you can go to and fro.
 • Memory button by the message box: finds what you said before, with its source and date. Tick what you want and it goes into your message.
-• Saves the messages you send in ChatGPT, Claude and Gemini, and the replies if you want them.
+• Saves the messages you send in your AI chats, and the replies if you want them.
+• What went missing: when a new version of an answer drops a number, a date, a link or a section, it tells you, and you can ask for it back.
+• Old info: you moved or a date changed? It shows which old chats still have the old detail, and writes the correction for you to send.
+• Other AI sites: add them yourself, and your browser asks you for each one. Keptello learns the page from your first message.
 • Brings in your old chats: drop in the export file from any of the three.
 • Keeps history: when something changes, the new fact replaces the old one, and you can see both. Correct or delete any of it.
 
@@ -33,7 +36,7 @@ YOURS, ON YOUR COMPUTER
 • Pause it, switch off a site, or tell it not to remember a chat.
 
 WANT IT IN MORE APPS?
-Nothing else is needed for the three chat sites. The free, open-source Keptello program for macOS, Windows and Linux adds Claude Code, Cursor and other apps, search by meaning, encryption and sync. If you install it later, your memory moves into it.
+Nothing else is needed for AI chats in the browser. The free, open-source Keptello program for macOS, Windows and Linux adds Claude Code, Cursor and other apps, search by meaning, encryption and sync. If you install it later, your memory moves into it.
 
 GOOD TO KNOW
 Files, pictures and reports in a frame of their own don't go along when you continue a chat. Your memory is kept in this browser. Removing the extension deletes it, so download a backup now and then. Search is by words, and facts are found in plain English sentences.
@@ -65,6 +68,9 @@ Keep the user's own AI chats on their computer, so the user can bring what was s
 | `storage` | Keeps the user's settings and consent, and messages waiting to be saved. Holds a chat in memory for up to ten minutes while the user moves it to another tab. |
 | `unlimitedStorage` | The user's saved chats are kept in the browser (IndexedDB). Without this, the browser may delete them when disk space is low. |
 | `alarms` | Tries again once a minute to save waiting messages. |
+| `scripting` | Runs the extension's own packaged content script on the AI chat sites the user adds, after the browser has asked for that site. |
+| `activeTab` | When the user clicks the toolbar icon on an AI chat page, shows "Turn on for this site" with the site's name. |
+| Optional host access (`https://*/*`, localhost) | Never asked for as a whole. The user can add another AI chat site, and the browser asks for that one origin. There are too many AI chat sites, and self-hosted ones, to list. Turning the site off gives the permission back. |
 | Host access (content scripts on chatgpt.com, chat.openai.com, claude.ai, gemini.google.com) | Reads the message box and the replies on these chat sites only, after the user agrees, to save the chat, suggest related memories, and insert the memories or the chat the user picks. Never sends a message. |
 
 **Remote code:** No, I am not using remote code.

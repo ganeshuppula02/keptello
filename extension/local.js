@@ -259,12 +259,16 @@ const Local = (() => {
   let opening = null;
   function open() {
     opening ??= new Promise((resolve, reject) => {
-      const r = indexedDB.open("keptello", 2);
+      const r = indexedDB.open("keptello", 3);
       r.onupgradeneeded = (ev) => {
         if (ev.oldVersion < 2) r.result.createObjectStore("gone", { keyPath: "id" }); // IDs of imported messages you deleted
-        if (ev.oldVersion >= 1) return;
+        if (ev.oldVersion >= 1) {
+          if (ev.oldVersion < 3) r.transaction.objectStore("episodes").createIndex("chat", "chat");
+          return;
+        }
         const e = r.result.createObjectStore("episodes", { keyPath: "id" });
         e.createIndex("at", "at");
+        e.createIndex("chat", "chat");
         e.createIndex("terms", "terms", { multiEntry: true });
         r.result.createObjectStore("facts", { keyPath: "id" }).createIndex("episode", "episode_id");
       };
@@ -490,7 +494,7 @@ const Local = (() => {
           const c = go.result;
           if (!c || rows.length >= 60 || !left--) return done();
           const e = c.value;
-          if (e.role === "user" && !e.flagged && APPS[e.app] && e.app !== appOf(p.site)) rows.push(e);
+          if (e.role === "user" && !e.flagged && isChat(e.app) && e.app !== appOf(p.site)) rows.push(e);
           c.continue();
         };
       });
@@ -575,7 +579,7 @@ const Local = (() => {
     });
   }
 
-  const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini" };
+  const isChat = (app) => /-web$/.test(app || "") && !/^(keptello|browser|popup)-web$/.test(app);
   const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   async function why(p) {
     return tx("readonly", async (episodes, facts) => {
@@ -585,10 +589,93 @@ const Local = (() => {
       const e = await wait(episodes.get(f.episode_id));
       const { previously } = factItem(f, all);
       return {
-        why: [f.app === "chatgpt-memory" ? `ChatGPT had it in its saved memories (${day(f.since)}).` : APPS[f.app] ? `You said it in ${APPS[f.app]} on ${day(f.since)}.` : `You added it yourself on ${day(f.since)}.`,
+        why: [f.app === "chatgpt-memory" ? `ChatGPT had it in its saved memories (${day(f.since)}).` : isChat(f.app) ? `You said it in ${keptelloAppName(f.app)} on ${day(f.since)}.` : `You added it yourself on ${day(f.since)}.`,
               ...(previously ? [`It replaced: ${previously}.`] : []), ...(f.edited ? ["You corrected it since."] : [])],
         quote: e ? excerpt(e.content, new Set(termsOf(f.value))) : null,
       };
+    });
+  }
+
+  // ---------------------------------------------------------------- old info in your chats (keptello/stale.py has the same rules)
+  // An AI goes by what its own chat says. This finds the chats where you wrote the old words before the change, and never the new ones after.
+
+  // Few and sure: "Google Sheets" says nothing about working at Google.
+  const tidy = (s) => s.normalize("NFC").replace(/(?<=\p{N}),(?=\p{N})/gu, "").split(/\s+/).filter(Boolean).join(" ");
+  const flat = (s) => tidy(s).toLowerCase();
+  const IN_WORD = /[\p{L}\p{M}\p{N}]/u;
+  const MONTH = /^(?:may|march)$/i; // also ordinary words
+  /** A pattern for whole words only: "Pune" is not in "Puneet", "$5" not in "$5.50". */
+  function pattern(words) {
+    const w = tidy(words), chars = [...w];
+    if (!w) return /(?!)/;
+    const before = IN_WORD.test(chars[0]) ? `(?<![\\p{L}\\p{M}\\p{N}])${/\p{N}/u.test(chars[0]) ? "(?<!\\p{N}[.:])" : ""}` : "";
+    const after = IN_WORD.test(chars.at(-1)) ? `(?![\\p{L}\\p{M}\\p{N}])${/\p{N}/u.test(chars.at(-1)) ? "(?![.:]\\p{N})" : ""}` : "";
+    return new RegExp(before + w.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&") + after + (MONTH.test(w) ? "(?!\\s(?:I|i|we|you)\\s)" : ""), MONTH.test(w) ? "u" : "iu");
+  }
+  const mentions = (text, words) => pattern(words).test(tidy(text));
+  const PLACE = /^(?:(?:user )?lives? in|living in|moved to|based in|(?:home |current )?(?:city|town)|home|location|address)$/i;
+  const YOURS = /^(?:works? (?:at|for|as|in)|working (?:at|for|as)|employer|company|workplace|job(?: title)?|occupation|profession|role|(?:full |first |last |sur)?name|phone(?: number)?|mobile(?: number)?|e-?mail(?: address)?|stud(?:ies|ying) (?:at|in)|school|college|university)$/i;
+  const WORK = /^(?:works? (?:at|for)|working (?:at|for)|employer|company|workplace)$/i;
+  const ME = /(?<![\p{L}\p{M}])(?:i|i['’]m|me|my|mine|we|our|us|main|mai|mera|meri|mere|hum|मैं|मेरा|मेरी|मेरे|हम|हमारा|हमारी)(?![\p{L}\p{M}])/iu;
+  const AWAY = /(?<![\p{L}\p{M}])(?:trips?|travel\w*|visit\w*|hotels?|flights?|trains?|holidays?|vacation|tours?|tourists?|history|essay|article|from)(?![\p{L}\p{M}])/iu;
+  /** Did you write the old value here as something about you? own: you named the words yourself, so any mention counts. */
+  function holds(c, text) {
+    const t = tidy(text), re = pattern(c.old);
+    if (!re.test(t)) return false;
+    if (c.own) return true;
+    if (text.length > 1500) return false; // a pasted text
+    return text.normalize("NFC").split(/[\n.!?।]+(?=\s|$)|\n/).some((s) => {
+      const x = tidy(s), m = re.exec(x);
+      if (!m) return false;
+      const rest = x.slice(m.index + m[0].length);
+      if (PLACE.test(c.what)) return !AWAY.test(x) && (/(?:^|[^\p{L}])(?:in|near|around|at)\s$/iu.test(x.slice(0, m.index)) || /^\s(?:me|mein|mai|में)(?![\p{L}\p{M}])/iu.test(rest) || (ME.test(x) && /(?:live|living|home|address)/i.test(x)));
+      if (!ME.test(x) || /^\s\p{Lu}/u.test(rest)) return false; // "my Google Maps list"
+      return !WORK.test(c.what) || /(?:^|[^\p{L}])(?:at|for|with|join(?:ed|ing)?)\s$/iu.test(x.slice(0, m.index)) || /work|job|team|colleague|manager|compan|office|employ|boss/i.test(x);
+    });
+  }
+  function usable(old, now) {
+    const n = [...old].filter((c) => IN_WORD.test(c)).length;
+    return (n >= 3 || (n >= 2 && /[\p{Sc}%]/u.test(old))) && old.length <= 80 && old.trim().split(/\s+/).length <= 6 && now.length > 0 && now.length <= 120
+      && !(old + now).includes("[REDACTED") && !mentions(now, old);
+  }
+  /** given: changes you told Keptello yourself. chat: look in this one only. */
+  async function old_info({ given = [], site = null, chat = null }) {
+    return tx("readonly", async (episodes, facts) => {
+      const all = new Map((await wait(facts.getAll())).map((f) => [f.id, f]));
+      const known = [];
+      for (const f of all.values()) {
+        let now = f;
+        for (let i = 0; now?.until && i < 100; i++) now = all.get(now.by);
+        if (!now || now.until) continue;
+        if (now !== f && (PLACE.test(f.predicate) || YOURS.test(f.predicate) || f.edited)) known.push({ old: f.value, new: now.value, at: f.until, what: f.predicate });
+        for (const w of f.was || []) known.push({ old: w.value, new: now.value, at: w.at, what: f.predicate });
+      }
+      known.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+      const seen = new Set();
+      const list = [...given.map((g) => ({ ...g, own: true })), ...known].filter((c) => {
+        const key = `${flat(c.old)}\n${flat(c.new)}`;
+        return usable(c.old, c.new) && !seen.has(key) && seen.add(key);
+      }).slice(0, 40);
+      if (!list.length) return [];
+      const chats = new Map(); // what you wrote in each chat, oldest first
+      const rows = chat ? await wait(episodes.index("chat").getAll(chat)) : await wait(episodes.getAll());
+      for (const e of rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+        if (e.role !== "user" || !e.chat || !isChat(e.app) || (chat && e.app !== appOf(site))) continue;
+        const key = `${e.app}:${e.chat}`;
+        if (!chats.has(key)) chats.set(key, []);
+        chats.get(key).push(e);
+      }
+      return list.map((c) => {
+        const found = [];
+        for (const said of chats.values()) {
+          const first = said.findIndex((e) => holds(c, e.content));
+          if (first < 0 || Date.parse(said[first].at) >= Date.parse(c.at) || said.some((e) => Date.parse(e.at) >= Date.parse(said[first].at) && mentions(e.content, c.new))) continue;
+          const { app, chat, at } = said[first];
+          found.push({ app, chat, title: said.findLast((e) => e.title)?.title || null, at });
+        }
+        found.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+        return { old: c.old, new: c.new, at: c.at, own: !!c.own, chats: found.slice(0, 30), more: Math.max(0, found.length - 30) };
+      }).filter((c) => c.chats.length || (c.own && !chat));
     });
   }
 
@@ -639,7 +726,9 @@ const Local = (() => {
     return tx("readwrite", async (_, facts) => {
       const f = await wait(facts.get(p.fact_id));
       if (!f) throw new Error("That fact is no longer in your memory.");
-      await wait(facts.put({ ...f, value, edited: true }));
+      // What it said before, so the chats that still say it can be found.
+      const was = same(f.value, value) ? f.was : [{ value: f.value, at: new Date().toISOString() }, ...(f.was || [])].slice(0, 5);
+      await wait(facts.put({ ...f, value, edited: true, ...(was && { was }) }));
       return { text: factText({ ...f, value }) };
     });
   }
@@ -708,7 +797,8 @@ const Local = (() => {
         if (!f.id?.startsWith("fa_") || !f.predicate || !f.value || !f.since || !known.has(f.episode_id)) throw new Error("This backup is damaged. Nothing was changed.");
         if (await wait(facts.getKey(f.id))) continue;
         await wait(facts.put({ ...f, value: redact(f.value), exclusive: !!x.exclusive, mine: !!x.mine, edited: !!x.edited, app: text(x.app, 60) || "browser-web",
-                               until: time(x.until), by: text(x.by, 100), helpful: Number(x.helpful) || 0 }));
+                               until: time(x.until), by: text(x.by, 100), helpful: Number(x.helpful) || 0,
+                               ...(Array.isArray(x.was) && { was: x.was.slice(0, 5).map((w) => ({ value: redact(text(w?.value, 1000) || ""), at: time(w?.at) })).filter((w) => w.value && w.at) }) }));
       }
       return { added };
     });
@@ -752,5 +842,5 @@ const Local = (() => {
     });
   }
 
-  return { remember, message, saveMany, savedLive, recall, status, why, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
+  return { remember, message, saveMany, savedLive, recall, status, why, old_info, usable, holds, mentions, feedback, forget, correct, add, listFacts, listMessages, exportAll, importAll, clear, oldest, handedOver };
 })();

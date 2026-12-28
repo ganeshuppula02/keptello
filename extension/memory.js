@@ -2,7 +2,6 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "keptello-web": "Added by you", "chatgpt-memory": "ChatGPT's saved memory" };
 const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const make = (tag, props = {}, ...kids) => {
   const el = Object.assign(document.createElement(tag), props);
@@ -45,7 +44,7 @@ function sure(text) {
 function factRow(f) {
   const text = make("div", { className: "t", textContent: f.text });
   const more = make("div", { className: "whybox", hidden: true });
-  const meta = make("div", { className: "m", textContent: [f.previously && `was: ${f.previously}`, APPS[f.source.app] || f.source.app, fmtDate(f.since)].filter(Boolean).join(" · ") + " · " });
+  const meta = make("div", { className: "m", textContent: [f.previously && `was: ${f.previously}`, keptelloAppName(f.source.app), fmtDate(f.since)].filter(Boolean).join(" · ") + " · " });
   const why = button("Why?", f.text, async () => {
     if (!more.childNodes.length) {
       const r = await chrome.runtime.sendMessage({ type: "why", fact_id: f.fact_id });
@@ -87,7 +86,7 @@ function messageRow(e) {
     text.title = "Click to show all or less";
     text.addEventListener("click", () => getSelection().isCollapsed && text.classList.toggle("long"));
   }
-  const meta = [e.said_by === "assistant" ? "AI reply" : "You", APPS[e.app] || e.app, e.title || e.conversation, fmtDate(e.at)].filter(Boolean).join(" · ");
+  const meta = [e.said_by === "assistant" ? "AI reply" : "You", keptelloAppName(e.app), e.title || e.conversation, fmtDate(e.at)].filter(Boolean).join(" · ");
   const drop = button("Delete", e.excerpt, async () => {
     await memory("forget", { ids: [e.episode_id], confirm: true });
     await load();

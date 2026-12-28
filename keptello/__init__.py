@@ -1,6 +1,6 @@
 """Keptello: a portable, user-owned memory layer for AI apps."""
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 import os as _os
 

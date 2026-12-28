@@ -7,10 +7,12 @@ Cursor or Claude Code can use it. Keptello saves your chats word for word, learn
 
 ![The Memory panel next to a message box, with three facts from earlier chats ready to insert](https://raw.githubusercontent.com/ganeshuppula02/keptello/main/docs/images/store-3-panel.png)
 
-- **Works across apps.** ChatGPT, Claude and Gemini in the browser, and Claude Code, Codex, Claude Desktop, Cursor, Windsurf,
+- **Works across apps.** ChatGPT, Claude, Gemini and [other AI sites you add](https://github.com/ganeshuppula02/keptello/blob/main/docs/GUIDE.md#other-ai-sites) in the browser, and Claude Code, Codex, Claude Desktop, Cursor, Windsurf,
   VS Code or any other [MCP](https://modelcontextprotocol.io) app.
 - **Yours.** One file on your computer, which you can encrypt. No account, no Keptello server, no tracking.
 - **Knows what changed.** "I moved to Bangalore" replaces "I live in Pune" and keeps it as history.
+- **Notices when your AIs are out of step.** An old chat still says Pune? It offers the correction. A new version of an answer lost a date or a
+  link? It lists what went missing.
 - **Shows its reasons.** Every fact links to the message behind it. Undo, correct or delete it in one place.
 - **Hard to trick.** Text from a web page can't become a fact about you, and doubtful facts wait for your yes.
 - **English, Hindi and Hinglish.** Ask "when is my sister's wedding?" and it finds "meri behen ki shaadi february me hai".
@@ -22,7 +24,7 @@ Keptello is new. It installs on Windows, Mac and Linux test machines, but few pe
 
 ### Just your browser
 
-The extension works by itself in ChatGPT, Claude and Gemini, with nothing else to install. It isn't in the Chrome Web Store yet, so:
+The extension works by itself in ChatGPT, Claude, Gemini and other AI sites you add, with nothing else to install. It isn't in the Chrome Web Store yet, so:
 
 1. [Download it](https://ganeshuppula02.github.io/keptello/keptello-extension.zip) and extract the zip into a folder you will keep.
 2. In Chrome, Edge or Brave, open `chrome://extensions` and turn on **Developer mode**.

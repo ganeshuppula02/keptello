@@ -755,7 +755,8 @@ class MemoryStore:
     def latest_from_others(self, app: str, limit: int = 6) -> list[dict[str, Any]]:
         """What you did last in your other AI chats, one row for each chat: the question that got the longest answer."""
         rows = self.db.execute(
-            "SELECT * FROM episodes WHERE role='user' AND origin='user' AND flagged=0 AND source_app IN ('chatgpt-web','claude-web','gemini-web')"
+            "SELECT * FROM episodes WHERE role='user' AND origin='user' AND flagged=0 AND source_app LIKE '%-web'"
+            " AND source_app NOT IN ('keptello-web','browser-web','popup-web')"
             " AND source_app<>? ORDER BY occurred_at DESC, rowid DESC LIMIT 60", (app,)).fetchall()
         first: dict[str, dict[str, Any]] = {}
         for e in self._with_answers([self._episode_item(r, None) for r in rows]):
@@ -782,7 +783,7 @@ class MemoryStore:
                 c = self.db.execute("SELECT conversation_id FROM episodes WHERE role='user' AND conversation_id IS NOT NULL AND source_app=? AND content="
                                     "(SELECT content FROM episodes WHERE id=?) ORDER BY occurred_at DESC LIMIT 1", (item["app"], item["episode_id"])).fetchone()
                 if c:
-                    item["chat"] = c[0].partition(":")[2]
+                    item["chat"] = c[0].removeprefix(f"{item['app']}:")
                 continue
             a = max(replies, key=lambda r: len(r["content"]))
             used.add(a["id"])

@@ -1,7 +1,7 @@
 // Answers the chat pages, the popup and the memory page. Memory lives in one of two places on this computer:
 // in the Keptello program (reached over native messaging) or, without it, in this browser (local.js).
 "use strict";
-importScripts("markdown.js", "local.js");
+importScripts("sites.js", "markdown.js", "local.js");
 
 const HOST = "com.keptello.host";
 const DEFAULTS = {
@@ -9,6 +9,7 @@ const DEFAULTS = {
   sites: { chatgpt: true, claude: true, gemini: true },
   saveReplies: true,
   suggest: true,
+  check: true, // say when a new version of an answer has lost details
   scope: "personal",
 };
 const QUEUE_MAX = 5000;
@@ -236,7 +237,26 @@ async function updateBadge() {
 
 let claimed = 0;
 // Chats that an answer can go back to: "claude:<chat>" -> the chat it came from. IDs only, no words and no titles.
-const SITE_URL = { chatgpt: ["https://chatgpt.com/", "c/"], claude: ["https://claude.ai/", "chat/"], gemini: ["https://gemini.google.com/app", "/"] };
+/** Where a chat on this site is, or a new one. Null for a site that isn't known, or that you turned off. */
+async function addressOf(site, chat, url) {
+  if (url && (await settings()).sites[site]) return url;
+  const s = KEPTELLO_SITES[site];
+  if (s) return !s.extra || (await settings()).sites[site] ? (chat ? (s.home || s.open) + s.chat + chat : s.open) : null;
+  const own = ((await chrome.storage.local.get("customSites")).customSites || {})[site];
+  if (!own || !(await settings()).sites[site]) return null;
+  return chat ? own.chat && own.origin + own.chat + chat : own.open;
+}
+/** The last answer of the chat that goes along. Too long for the browser's memory, and it is left out. */
+const baseOf = (msg) => (typeof msg.base === "string" && msg.base.length <= 100000 ? redact(msg.base) : "");
+/** A chat's address on a site you added, where it can't be worked out from its ID. Never one of another site. */
+async function chatUrl(site, chat, url) {
+  if (!KEPTELLO_SITES[site]?.extra && KEPTELLO_SITES[site]) return null;
+  const own = ((await chrome.storage.local.get("customSites")).customSites || {})[site];
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  return chat && u.pathname.endsWith(chat) && patternsOf(site, own).includes(`${u.origin}/*`) ? u.origin + u.pathname : null;
+}
+// "WEB": a first, short-lived address that was once taken for the chat's.
 const chatId = (c) => (/^[\w-]{1,100}$/.test(c || "") && c !== "WEB" ? c : null);
 let changing = Promise.resolve();
 function changeLinks(change) {
@@ -248,8 +268,87 @@ function changeLinks(change) {
   return changing;
 }
 
+// ---------------------------------------------------------------- sites you add
+// ChatGPT, Claude and Gemini are in the manifest. For any other site the browser asks you first, for that site alone. What you
+// allowed is kept by the browser; here is only which of them is on. Turned off, Keptello gives the permission back.
+
+const patternsOf = (site, own) => (KEPTELLO_SITES[site] ? KEPTELLO_SITES[site].hosts.map((h) => `https://${h}/*`) : own ? [`${own.origin}/*`] : []);
+let syncing = Promise.resolve();
+function syncSites() {
+  syncing = syncing.catch(() => {}).then(async () => {
+    const { sites } = await settings();
+    const { customSites = {} } = await chrome.storage.local.get("customSites");
+    const there = new Set((await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
+    for (const site of new Set([...Object.keys(KEPTELLO_SITES).filter((s) => KEPTELLO_SITES[s].extra), ...Object.keys(customSites)])) {
+      const id = `site-${site}`, matches = patternsOf(site, customSites[site]);
+      const may = await chrome.permissions.contains({ origins: matches });
+      if (sites[site] && may) {
+        if (!there.has(id)) await chrome.scripting.registerContentScripts([{ id, matches, js: CONTENT, runAt: "document_idle" }]);
+      } else {
+        if (there.has(id)) await chrome.scripting.unregisterContentScripts({ ids: [id] });
+        if (may && sites[site] === false) await chrome.permissions.remove({ origins: matches }).catch(() => {});
+      }
+    }
+  });
+  return syncing;
+}
+const CONTENT = ["sites.js", "adapters.js", "markdown.js", "learn.js", "missing.js", "content.js"];
+chrome.runtime.onInstalled.addListener(() => syncSites());
+chrome.runtime.onStartup.addListener(() => syncSites());
+/** The browser said yes to a site: turn it on, also in the tab you are looking at. The popup may be closed by now. */
+async function turnOn() {
+  const { adding } = await chrome.storage.session.get("adding");
+  if (!adding || Date.now() - adding.at > 3600000) return { on: false };
+  const { site, own, tab } = adding;
+  if (!(await chrome.permissions.contains({ origins: patternsOf(site, own) }))) return { on: false };
+  await chrome.storage.session.remove("adding");
+  if (own) {
+    const { customSites = {} } = await chrome.storage.local.get("customSites");
+    await chrome.storage.local.set({ customSites: { ...customSites, [site]: { ...customSites[site], ...own } } });
+  }
+  await handlers.setSettings({ settings: { sites: { ...(await settings()).sites, [site]: true } } });
+  if (typeof tab === "number") await chrome.scripting.executeScript({ target: { tabId: tab }, files: CONTENT }).catch(() => {});
+  return { on: true };
+}
+chrome.permissions.onAdded.addListener(() => turnOn());
+// Taken back in the browser's own settings: then it is off here too.
+chrome.permissions.onRemoved.addListener(async () => {
+  const { sites } = await settings();
+  const { customSites = {} } = await chrome.storage.local.get("customSites");
+  const now = { ...sites };
+  for (const site of Object.keys(sites)) {
+    const p = KEPTELLO_SITES[site] && !KEPTELLO_SITES[site].extra ? [] : patternsOf(site, customSites[site]);
+    if (sites[site] && p.length && !(await chrome.permissions.contains({ origins: p }))) now[site] = false;
+  }
+  if (Object.keys(now).some((k) => now[k] !== sites[k])) await handlers.setSettings({ settings: { sites: now } });
+});
+
 const handlers = {
   remember,
+  // Called right before the browser asks you. url: the page you are on, for a site that Keptello doesn't know by name.
+  async addSite(msg) {
+    if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    let site = msg.site, own = null;
+    const { customSites = {} } = await chrome.storage.local.get("customSites");
+    if (!msg.url && customSites[site]) own = customSites[site]; // on again
+    else if (!KEPTELLO_SITES[site]?.extra) {
+      const u = new URL(msg.url);
+      if (!/^https?:$/.test(u.protocol) || keptelloSiteOf(u.hostname)) throw new Error("This page can't be added.");
+      site = u.host;
+      own = { name: site.replace(/^www\./, ""), origin: u.origin, open: u.origin + "/" };
+    }
+    await chrome.storage.session.set({ adding: { site, own, tab: msg.tab ?? null, at: Date.now() } });
+    return turnOn(); // it may be allowed already
+  },
+  turnOn,
+  // Where the chats of a site you added are, such as "/chat/": learned when its first chat gets an address.
+  async chatPath(msg) {
+    const { customSites = {} } = await chrome.storage.local.get("customSites");
+    if (!customSites[msg.site] || !/^(?:\/[a-z]{1,13}){0,3}\/$/.test(msg.before || "")) return {};
+    customSites[msg.site].chat = msg.before;
+    await chrome.storage.local.set({ customSites });
+    return {};
+  },
   async recall(msg) {
     const s = await settings();
     if (!(await agreed()) || s.paused || !s.sites[msg.site]) return { facts: [], evidence: [], off: true };
@@ -262,6 +361,53 @@ const handlers = {
     const s = await settings();
     if (!(await agreed()) || s.paused) return null;
     return ask("message", { id: msg.id });
+  },
+  // Old info: what changed since, and which of your chats still have it. chatId: only this chat, and not what you said to ignore there.
+  async oldInfo(msg) {
+    const s = await settings();
+    if (!(await agreed()) || s.paused) return [];
+    const { changes = [], oldIgnored = {} } = await chrome.storage.local.get(["changes", "oldIgnored"]);
+    if (!msg.chatId) {
+      const no = await ignoredChats();
+      return (await ask("old_info", { given: changes })).map((c) => ({ ...c, chats: c.chats.filter((x) => !no[`${x.app.replace(/-web$/, "")}:${x.chat}`]) }));
+    }
+    if (!s.check || !s.sites[msg.site] || (await ignoredChats())[`${msg.site}:${msg.chatId}`]) return [];
+    const found = await ask("old_info", { given: changes, site: msg.site, chat: msg.chatId });
+    const left = [];
+    for (const { old, new: now } of found) if (!oldIgnored[await hashText(`${msg.site}:${msg.chatId}|${old}|${now}`)]) left.push({ old, new: now });
+    return left;
+  },
+  // Lines from an AI's answer that go into your message as quotes: without secrets, and without what reads like an order to an AI.
+  async quotable(msg) {
+    return (Array.isArray(msg.lines) ? msg.lines : []).slice(0, 40).map((l) => redact(String(l).slice(0, 300))).filter((l) => !INJECTION.test(l));
+  },
+  async ignoreOld(msg) {
+    const { oldIgnored = {} } = await chrome.storage.local.get("oldIgnored");
+    for (const c of msg.items) oldIgnored[await hashText(`${msg.site}:${msg.chatId}|${c.old}|${c.new}`)] = Date.now();
+    await chrome.storage.local.set({ oldIgnored: Object.fromEntries(Object.entries(oldIgnored).sort((a, b) => b[1] - a[1]).slice(0, 1000)) });
+    return {};
+  },
+  // "Something changed": you say what it was and what it is now.
+  async addChange(msg) {
+    if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
+    const [old, now] = [msg.old, msg.new].map((x) => String(x || "").trim().replace(/\s+/g, " "));
+    if (!old || !now) throw new Error("Write both: what it was, and what it is now.");
+    if (redact(old) !== old || redact(now) !== now) throw new Error("This looks like a password or a key. Keptello doesn't keep those.");
+    if (!Local.usable(old, now)) throw new Error("Use a few words of at least 3 letters, such as a name, a place, a price or a date, that the new one doesn't contain.");
+    const { changes = [] } = await chrome.storage.local.get("changes");
+    await chrome.storage.local.set({ changes: [{ old, new: now, at: new Date().toISOString() }, ...changes.filter((c) => c.old.toLowerCase() !== old.toLowerCase())].slice(0, 50) });
+    return {};
+  },
+  async dropChange(msg) {
+    const { changes = [] } = await chrome.storage.local.get("changes");
+    await chrome.storage.local.set({ changes: changes.filter((c) => c.old !== msg.old || c.new !== msg.new) });
+    return {};
+  },
+  async openChat(msg) {
+    const url = await addressOf(msg.site, chatId(msg.chat));
+    if (!url) throw new Error("That AI is turned off in Keptello. Turn it on below to open its chats from here.");
+    await chrome.tabs.create({ url });
+    return {};
   },
   async why(msg) {
     return ask("why", { fact_id: msg.fact_id });
@@ -292,7 +438,7 @@ const handlers = {
   // alone, never on disk, and for ten minutes at most. Nothing is sent: you read it there and send it yourself.
   async continueIn(msg, sender) {
     if (!(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
-    const url = { chatgpt: "https://chatgpt.com/", claude: "https://claude.ai/new", gemini: "https://gemini.google.com/app" }[msg.to];
+    const url = await addressOf(msg.to);
     if (!url || typeof msg.block !== "string") throw new Error("unknown site");
     // New in 0.8: the privacy page promises to ask before text goes anywhere new.
     if (!(await chrome.storage.local.get("agreedCarry")).agreedCarry) {
@@ -300,8 +446,8 @@ const handlers = {
       await chrome.storage.local.set({ agreedCarry: new Date().toISOString() });
     }
     const tab = await chrome.tabs.create({ url: "about:blank" });
-    await chrome.storage.session.set({ [`carry-${tab.id}`]: { to: msg.to, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block),
-      origin: { site: msg.site, chat: chatId(msg.chat), tab: sender?.tab?.id ?? null, last: String(msg.last || "").slice(0, 20) } } });
+    await chrome.storage.session.set({ [`carry-${tab.id}`]: { to: msg.to, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block), base: baseOf(msg),
+      origin: { site: msg.site, chat: chatId(msg.chat), url: await chatUrl(msg.site, msg.chat, msg.url), tab: sender?.tab?.id ?? null, last: String(msg.last || "").slice(0, 20) } } });
     await chrome.tabs.update(tab.id, { url });
     return { opened: true };
   },
@@ -311,10 +457,11 @@ const handlers = {
     const from = (await chrome.storage.session.get(key))[key];
     await chrome.storage.session.remove(key);
     const chat = chatId(msg.chat);
-    if (!from?.chat || !chat || !SITE_URL[msg.site]) return { linked: false };
+    if (!from?.chat || !chat || !(await addressOf(msg.site))) return { linked: false };
+    const url = await chatUrl(msg.site, chat, msg.url);
     await changeLinks((links) => {
-      links[`${msg.site}:${chat}`] = { site: from.site, chat: from.chat, tab: from.tab, last: "", at: Date.now() };
-      links[`${from.site}:${from.chat}`] = { site: msg.site, chat, tab: sender.tab.id, last: from.last, at: Date.now() };
+      links[`${msg.site}:${chat}`] = { site: from.site, chat: from.chat, url: from.url, tab: from.tab, last: "", at: Date.now() };
+      links[`${from.site}:${from.chat}`] = { site: msg.site, chat, url, tab: sender.tab.id, last: from.last, at: Date.now() };
     });
     return { linked: true };
   },
@@ -330,23 +477,25 @@ const handlers = {
       await chrome.storage.local.set({ agreedBack: new Date().toISOString() });
     }
     // The tab it is open in, if it still shows that chat. Otherwise a new one.
+    const url = await addressOf(to.site, to.chat, to.url);
+    if (!url) throw new Error("That AI is turned off in Keptello now. Click the Keptello icon to turn it on.");
     const open = typeof to.tab === "number" ? await chrome.tabs.sendMessage(to.tab, { type: "whichChat" }).catch(() => null) : null;
     const there = open?.site === to.site && open.chat === to.chat;
     const id = there ? to.tab : (await chrome.tabs.create({ url: "about:blank" })).id;
-    await chrome.storage.session.set({ [`carry-${id}`]: { to: to.site, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block), back: to.chat } });
+    await chrome.storage.session.set({ [`carry-${id}`]: { to: to.site, from: String(msg.from || "").slice(0, 20), at: Date.now(), block: redact(msg.block), base: baseOf(msg), back: to.chat } });
     if (there) {
       const tab = await chrome.tabs.update(id, { active: true });
       await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
       await chrome.tabs.sendMessage(id, { type: "carried" });
     } else {
-      const [base, path] = SITE_URL[to.site];
-      await chrome.tabs.update(id, { url: base + path + to.chat });
+      await chrome.tabs.update(id, { url });
     }
+    const back = await chatUrl(msg.site, msg.chat, msg.url);
     await changeLinks((links) => {
       links[here] = { ...links[here], tab: id, last: String(msg.last || "").slice(0, 20), at: Date.now() };
       const other = links[`${to.site}:${to.chat}`];
       if (other?.site === msg.site && other.chat === msg.chat) other.tab = sender?.tab?.id ?? null;
-      else links[`${to.site}:${to.chat}`] = { site: msg.site, chat: msg.chat, tab: sender?.tab?.id ?? null, last: String(open?.last || "").slice(0, 20), at: Date.now() };
+      else links[`${to.site}:${to.chat}`] = { site: msg.site, chat: msg.chat, url: back, tab: sender?.tab?.id ?? null, last: String(open?.last || "").slice(0, 20), at: Date.now() };
     });
     return { opened: true };
   },
@@ -358,16 +507,16 @@ const handlers = {
     const late = Date.now() - c.at > 600000;
     if (late || !msg.look) await chrome.storage.session.remove(key);
     if (!late && !msg.look && c.origin) await chrome.storage.session.set({ [`origin-${sender.tab.id}`]: c.origin });
-    return late ? null : msg.look ? { waiting: true, back: c.back || null } : { block: c.block, from: c.from, back: c.back || null };
+    return late ? null : msg.look ? { waiting: true, back: c.back || null } : { block: c.block, base: c.base, from: c.from, back: c.back || null };
   },
   // "Get the answer": opens the chat your question was asked in. The page there saves itself (fetchAnswer in content.js).
   async getAnswer(msg, sender) {
-    const at = { ChatGPT: ["chatgpt", "https://chatgpt.com/", "c/"], Claude: ["claude", "https://claude.ai/", "chat/"], Gemini: ["gemini", "https://gemini.google.com/app", "/"] }[msg.from];
-    if (!at) throw new Error("unknown site");
-    const chat = /^[\w-]{1,100}$/.test(msg.chat || "") && msg.chat !== "WEB" ? msg.chat : null; // "WEB": a first, short-lived address that was once taken for the chat's
-    await chrome.storage.local.set({ fetch: { site: at[0], chat, said: String(msg.said || "").slice(0, 300), at: Date.now() } });
+    const chat = chatId(msg.chat);
+    const url = (await addressOf(msg.from, chat)) || (await addressOf(msg.from));
+    if (!url) throw new Error("that AI is turned off in Keptello. Click the Keptello icon to turn it on.");
+    await chrome.storage.local.set({ fetch: { site: msg.from, chat, said: String(msg.said || "").slice(0, 300), at: Date.now() } });
     await chrome.storage.session.set({ askedFrom: sender?.tab?.id ?? null });
-    await chrome.tabs.create({ url: at[1] + (chat ? at[2] + chat : "") });
+    await chrome.tabs.create({ url });
     return { opened: true };
   },
   // It is saved: back to the chat you asked for it in, which shows it.
@@ -414,18 +563,22 @@ const handlers = {
     if (["add", "saveMany"].includes(msg.what) && !(await agreed())) throw new Error("Keptello is off. Click its icon to turn it on.");
     if (msg.what === "saveMany" && program) throw new Error("Your memory is in the Keptello program now. Open it there and use “Start here” to bring in chats.");
     const result = await Local[msg.what](msg.with || {});
-    if (msg.what === "clear") await chrome.storage.local.remove("links");
+    if (msg.what === "clear") await chrome.storage.local.remove(["links", "changes", "oldIgnored", ...Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("learned-"))]);
     if (program && msg.what === "importAll") moveIn(); // an old backup goes where the rest is
     return { program, result };
   },
   async getSettings(msg) {
     const s = await settings();
     const chats = await ignoredChats();
-    return { agreed: await agreed(), settings: s, chatIgnored: !!(msg.chatKey && chats[msg.chatKey]) };
+    const on = [...Object.keys(KEPTELLO_SITES), ...Object.keys(s.sites).filter((x) => !KEPTELLO_SITES[x])].filter((x) => s.sites[x]);
+    const { customSites = {} } = await chrome.storage.local.get("customSites");
+    const origins = Object.fromEntries(Object.keys(s.sites).map((x) => [x, KEPTELLO_SITES[x] && !KEPTELLO_SITES[x].extra ? [] : patternsOf(x, customSites[x])]));
+    return { agreed: await agreed(), settings: s, on, origins, chatIgnored: !!(msg.chatKey && chats[msg.chatKey]) };
   },
   async setSettings(msg) {
     const s = { ...(await settings()), ...msg.settings };
     await chrome.storage.local.set({ settings: s });
+    await syncSites();
     await updateBadge();
     return s;
   },

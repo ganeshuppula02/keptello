@@ -6,7 +6,7 @@ and the Keptello browser extension.
 ## What Keptello stores, and where
 
 - **Your chat messages and the facts drawn from them**, saved by the AI apps you connect and by the browser
-  extension on ChatGPT, Claude and Gemini. By default the extension saves the messages you send and the
+  extension on ChatGPT, Claude and Gemini, and on other AI sites you add yourself. By default the extension saves the messages you send and the
   AI's replies; you can turn reply saving off, switch each site off, pause everything, or mark a chat
   "Don't remember this chat". **The extension is off until you agree**: when you install it, a page says what it saves and
   where, and before you click *Agree and turn on* it doesn't read the chat pages at all.
@@ -32,16 +32,26 @@ Keptello also downloads its search models once, from Hugging Face. That sends no
 
 ## The browser extension
 
-- It runs only on chatgpt.com, chat.openai.com, claude.ai and gemini.google.com.
+- It runs only on chatgpt.com, chat.openai.com, claude.ai and gemini.google.com, and on sites you add. When you add one, your browser asks you
+  first, for that site alone. Turn the site off, and Keptello stops running there and gives the permission back; refresh a tab of it that is still open. Add only AI chat sites: Keptello
+  saves what you send from the message box there and the answers to it.
+- On a site it doesn't know, it learns from your first message how the page is built. It keeps the names of page parts (such as `.message`) and
+  the site's address, not your words.
 - It handles **website content**: the messages you send there, the AI's replies, and each chat's title, ID and time. To
   suggest memories it also reads the message you are typing, which is looked up on your computer and not saved until you send it.
 - If you click **Save this chat**, it saves the messages that are already on that page, yours and the AI's.
 - If you click **Continue this chat in** another AI, it opens that AI and puts the chat on your page in its message box, without the secrets it
   recognises. Until then the text is held in the browser's memory, for ten minutes at most, and isn't written to disk. From then on the other AI's page can read it, as if you had
   pasted it, under that AI's own privacy policy. It asks you to agree the first time.
-  Once you have sent it, Keptello notes in the browser's own storage which two chats belong together: their IDs, tab numbers, the time and a short code that tells
+  Once you have sent it, Keptello notes in the browser's own storage which two chats belong together: their IDs and addresses (some sites put words of your question in them), tab numbers, the time and a short code that tells
   one answer from another, not their words. It keeps the newest 200, and *Delete everything* on the memory page removes them.
 - If you click **Back to** the AI you came from, it puts the last answer in the message box of that chat, in the same way. It asks you to agree the first time.
+- It compares a new version of an answer with the one before it, to tell you which numbers, dates, links or parts are gone. This happens on the
+  page, and nothing of it is saved. When you continue or go back, the last answer travels with the chat for this, in the browser's memory.
+- When something about you changed, it looks in your saved chats for the ones that still have the old detail, and says so when you open one.
+  What you enter under *Something changed?* is kept in the browser's own storage, up to 50 changes. When you correct a fact there, the earlier
+  value is kept with it, and for a chat where you click *Ignore here* it keeps a code made from the chat's ID and the change, not the words. You can forget each one, and *Delete everything* on
+  the extension's memory page removes them. A correction goes into the message box only when you click, and only you send it.
 - If you choose an export file of your old chats, it reads the messages in it on your computer, shows you what it found, and saves them only
   when you say so. The file isn't uploaded.
 - It keeps these in the browser's own storage on your computer. If the Keptello program is installed, it passes them to the program
@@ -53,7 +63,8 @@ Keptello also downloads its search models once, from Hugging Face. That sends no
   [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies), including the
   Limited Use requirements.
 - Its permissions: `storage` and `unlimitedStorage` (your settings and your memory, without the browser clearing it to save space),
-  `nativeMessaging` (to talk to the Keptello program, if you install it) and `alarms` (to retry saving).
+  `nativeMessaging` (to talk to the Keptello program, if you install it), `alarms` (to retry saving), `scripting` (to run on the sites you add) and
+  `activeTab` (when you click its icon, to see which site you are on, so you can add it). Access to other sites is optional, and the browser asks for each.
 
 ## Your control
 

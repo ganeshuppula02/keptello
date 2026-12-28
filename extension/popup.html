@@ -17,6 +17,11 @@
   <button id="welcome" type="button" class="primary wide">See what it saves</button>
 </section>
 
+<section id="here" hidden>
+  <p><b id="here-title"></b> <span id="here-text"></span></p>
+  <button id="add-here" type="button" class="primary wide"></button>
+</section>
+
 <section id="connect" hidden>
   <p><b>The Keptello program isn't answering.</b> It keeps your memory on this computer.</p>
   <p>To connect it again, run this in a terminal:</p>
@@ -42,22 +47,38 @@
 </form>
 <div id="results" aria-live="polite"></div>
 
+<details id="changed" hidden>
+  <summary>Something changed?</summary>
+  <p class="small">A new city, price or date? See which old chats still have the old one, in any of your AIs.</p>
+  <form id="change">
+    <input id="old" type="text" maxlength="80" placeholder="It was: Pune" aria-label="What it was" autocomplete="off">
+    <input id="new" type="text" maxlength="120" placeholder="Now: Bangalore" aria-label="What it is now" autocomplete="off">
+    <button type="submit" class="ghost">Find old chats</button>
+  </form>
+  <p class="small bad" id="change-error" role="alert"></p>
+  <div id="changes" aria-live="polite"></div>
+</details>
+
 <section class="settings" id="settings" aria-label="Settings">
   <label class="row"><span>Pause memory everywhere</span><input type="checkbox" id="paused"></label>
   <div class="row sites">
     <span>Remember chats on</span>
-    <span class="chips">
-      <label><input type="checkbox" data-site="chatgpt"> ChatGPT</label>
-      <label><input type="checkbox" data-site="claude"> Claude</label>
-      <label><input type="checkbox" data-site="gemini"> Gemini</label>
-    </span>
+    <span class="chips" id="sites"></span>
   </div>
+  <details id="more">
+    <summary>Add another AI</summary>
+    <p class="chips" id="extra"></p>
+    <p class="small">Your browser asks you first, for that site alone. Not in the list, or an AI on your own computer? Open it, then click the Keptello icon there.</p>
+    <p class="small bad" id="add-error" role="alert"></p>
+  </details>
   <label class="row"><span>Also save AI replies</span><input type="checkbox" id="saveReplies"></label>
   <label class="row"><span>Suggest memories while I type</span><input type="checkbox" id="suggest"></label>
+  <label class="row"><span>Warn me about lost details and old info</span><input type="checkbox" id="check"></label>
 </section>
 
 <footer class="small"><span id="where">Stored only on your computer<span id="enc"></span>. Facts are extracted from your messages by an AI app connected to Keptello, or by an extractor you turn on.</span>
 <span id="where-browser" hidden>Stored only in this browser, on your computer. Removing the extension deletes it, so download a backup now and then.</span></footer>
+<script src="sites.js"></script>
 <script src="markdown.js"></script>
 <script src="popup.js"></script>
 </body>

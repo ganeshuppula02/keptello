@@ -81,6 +81,16 @@ jobs:
         run: PYTHON=.venv/bin/python node tests/browser/local.e2e.js
       - name: End-to-end test of continuing a chat in another AI
         run: node tests/browser/carry.e2e.js
+      - name: What must not be saved, and what a page can't do
+        run: node tests/browser/safe.e2e.js
+      - name: What a new version of an answer lost
+        run: node tests/browser/missing.test.js
+      - name: End-to-end test of lost details
+        run: node tests/browser/lost.e2e.js
+      - name: End-to-end test of old info in your chats
+        run: node tests/browser/old.e2e.js
+      - name: End-to-end test of AI sites it has never seen
+        run: node tests/browser/anysite.e2e.js
       - name: End-to-end test of bringing the answer back
         run: node tests/browser/back.e2e.js
       - name: End-to-end test of the memory inbox page

@@ -52,6 +52,7 @@ def _db_checks() -> list[Check]:
 def _chat_checks() -> list[Check]:
     """Per site: are the AI's answers saved, or only what you ask? And does the browser run this version?"""
     from . import dbcrypt
+    from .why import app_name
 
     out = []
     try:
@@ -61,7 +62,7 @@ def _chat_checks() -> list[Check]:
         try:
             v = db.execute("SELECT v FROM sync_meta WHERE k='extension'").fetchone()
             rows = db.execute("SELECT source_app, sum(role='user'), sum(role='assistant'), max(CASE WHEN role='assistant' THEN length(content) END)"
-                              " FROM episodes WHERE source_app IN ('chatgpt-web','claude-web','gemini-web') GROUP BY 1 ORDER BY 1").fetchall()
+                              " FROM episodes WHERE source_app LIKE '%-web' AND source_app NOT IN ('keptello-web','browser-web','popup-web') GROUP BY 1 ORDER BY 1").fetchall()
         finally:
             db.close()
     except Exception as e:
@@ -71,7 +72,7 @@ def _chat_checks() -> list[Check]:
         out.append(Check("extension in use", now or (False if v else None), ("an old version" if v[0] == "0" else f"version {v[0]}") if v else "not seen since this update",
                          "" if now else f"Open chrome://extensions, click Load unpacked, choose {config.home() / 'extension'}, then press F5 in ChatGPT and Claude"))
     for app, mine, theirs, longest in rows:
-        name = {"chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini"}[app]
+        name = app_name(app)
         out.append(Check(f"{name} chats", bool(theirs), f"{mine} messages from you, {theirs} answers" + (f", the longest {longest:,} letters" if theirs else ""),
                          "" if theirs else f"Open a chat in {name}, click Memory, then Save this chat, and read what it says"))
     return out

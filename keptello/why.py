@@ -17,7 +17,8 @@ from .words import words as words_of
 if TYPE_CHECKING:
     from .store import MemoryStore
 
-APPS = {"chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "claude-code": "Claude Code",
+APPS = {"chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "grok-web": "Grok", "perplexity-web": "Perplexity",
+        "deepseek-web": "DeepSeek", "copilot-web": "Copilot", "mistral-web": "Mistral", "qwen-web": "Qwen", "kimi-web": "Kimi", "meta-web": "Meta AI", "claude-code": "Claude Code",
         "chatgpt-memory": "ChatGPT's saved memory", "cursor": "Cursor", "claude-desktop": "Claude Desktop",
         "windsurf": "Windsurf", "vscode": "VS Code", "codex": "Codex",
         "inbox": "your memory inbox", "keptello-web": "Keptello in your browser"}
@@ -25,7 +26,7 @@ UNDONE = "undone; "
 
 
 def app_name(app: str | None) -> str:
-    return APPS.get(app or "", app if app and app != "unknown" else "an app that didn't give its name")
+    return APPS.get(app or "", app.removesuffix("-web") if app and app != "unknown" else "an app that didn't give its name")
 
 
 def day(iso: str) -> str:

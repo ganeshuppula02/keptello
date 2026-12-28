@@ -23,6 +23,8 @@ function load(host) {
     action: { async setBadgeText() {}, async setBadgeBackgroundColor() {} },
     alarms: { create() {}, onAlarm: ev },
     tabs: { async create() {}, async query() { return []; }, onUpdated: ev, onRemoved: ev },
+    permissions: { onAdded: ev, onRemoved: ev, async contains() { return false; } },
+    scripting: { async getRegisteredContentScripts() { return []; } },
     runtime: {
       getManifest: () => ({ version: "0" }),
       onMessage: ev, onInstalled: ev, onStartup: ev, lastError: null,
@@ -37,7 +39,7 @@ function load(host) {
     },
   };
   const ctx = vm.createContext({ chrome, crypto, TextEncoder, setTimeout, clearTimeout, console, structuredClone, importScripts() {} });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../extension/background.js'), 'utf8'), ctx);
+  for (const f of ['sites.js', 'background.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../../extension', f), 'utf8'), ctx);
   return { ctx, local };
 }
 

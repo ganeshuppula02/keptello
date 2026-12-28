@@ -159,10 +159,11 @@ th { color: var(--mute); font-weight: 600; font-size: 13px; }
     for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
     return n;
   };
-  const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "claude-code": "Claude Code",
+  const APPS = { "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "grok-web": "Grok", "perplexity-web": "Perplexity", "deepseek-web": "DeepSeek",
+    "copilot-web": "Copilot", "mistral-web": "Mistral", "qwen-web": "Qwen", "kimi-web": "Kimi", "meta-web": "Meta AI", "claude-code": "Claude Code",
     "chatgpt-memory": "ChatGPT saved memory", "cursor": "Cursor", "claude-desktop": "Claude Desktop", "inbox": "you, here",
     "windsurf": "Windsurf", "vscode": "VS Code", "codex": "Codex", "unknown": "an app that didn't give its name" };
-  const appName = (a) => APPS[a] || a || "unknown app";
+  const appName = (a) => APPS[a] || (a || "").replace(/-web$/, "") || "unknown app";
   const day = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   const toast = (t) => { const x = $("toast"); x.textContent = t; x.classList.add("show"); setTimeout(() => x.classList.remove("show"), 2600); };
 

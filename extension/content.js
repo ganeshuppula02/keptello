@@ -1,4 +1,4 @@
-// Runs inside ChatGPT, Claude and Gemini pages.
+// Runs inside the pages of ChatGPT, Claude, Gemini and the AI sites you added.
 //  - Saves what you send, read from the message box at the moment you send it.
 //  - Saves the assistant's replies once they have finished appearing (if turned on).
 //  - Shows a memory button by the message box: relevant memories for what you're typing,
@@ -6,12 +6,17 @@
 // Until you agree on the welcome page, none of this starts: the page isn't read at all.
 "use strict";
 
-(() => {
-  const A = globalThis.keptelloAdapterFor(location.hostname);
-  if (!A || globalThis.__keptelloLoaded) return;
+(async () => {
+  if (globalThis.__keptelloLoaded) return;
   globalThis.__keptelloLoaded = true;
-
   const store = chrome.storage.local;
+  let A = globalThis.keptelloAdapterFor(location.hostname);
+  if (!A) { // a site you added yourself
+    const own = ((await store.get("customSites")).customSites || {})[location.host];
+    if (!own) return;
+    A = { site: location.host, label: own.name, any: true, asked: [], reply: [], streaming: [], chatId: () => keptelloLearn.chatAt()?.id || null };
+  }
+
   // Agreed to what it does now, or to an earlier version whose promise still holds because the program is there.
   const yes = async () => {
     const s = await store.get(["agreed", "agreedTo", "program"]);
@@ -54,11 +59,13 @@ function start(A) {
   }
 
   // The chat's title from the browser tab, without the site's name ("Trip ideas - ChatGPT" -> "Trip ideas").
+  const SITE_NAME = new RegExp(`^(?:${[...Object.values(KEPTELLO_SITES).map((s) => s.name), A.label].map((n) => n.replace(/[^\w ]/g, "\\$&")).join("|")}|Google Gemini|Microsoft Copilot|Le Chat|Vibe|Qwen Studio|New chat)$`, "i");
   const chatTitle = () => {
-    const t = document.title.replace(/\s*[-|–]\s*(ChatGPT|Claude|Gemini|Google Gemini)\s*$/i, "").trim();
-    return t && !/^(ChatGPT|Claude|Gemini|Google Gemini|New chat)$/i.test(t) ? t.slice(0, 200) : null;
+    const t = document.title.split(/\s+[-|–—]\s+/).filter((x) => x.trim() && !SITE_NAME.test(x.trim())).join(" - ").trim();
+    return t ? t.slice(0, 200) : null;
   };
 
+  const here = () => location.origin + location.pathname;
   const chatKey = () => {
     const id = A.chatId();
     return id ? `${A.site}:${id}` : null;
@@ -66,13 +73,15 @@ function start(A) {
 
   // ---------------------------------------------------------------- finding things
 
+  const L = globalThis.keptelloLearn;
+  const own = A.any || A.extra; // sites where Keptello goes by what happens on the page, not only by known marks
   const composer = () => {
-    for (const s of A.composer) {
+    for (const s of A.composer || []) {
       for (const el of document.querySelectorAll(s)) {
         if (el.offsetParent !== null || el.getClientRects().length) return el;
       }
     }
-    return null;
+    return own ? L.composer() : null;
   };
   const readText = (el) => (el ? (el.value !== undefined && el.tagName === "TEXTAREA" ? el.value : el.innerText) : "");
   const clean = (t) => t.replace(BLOCK_RE, "").replace(/ /g, " ").trim();
@@ -81,9 +90,40 @@ function start(A) {
 
   let lastSent = { text: "", at: 0 };
 
+  let enabled = true; // this site is on, and nothing is paused
   function captureSend() {
-    const text = clean(readText(composer()));
-    if (arrived && readText(composer()).trim()) linkUp();
+    if (!enabled) return;
+    const raw = readText(composer());
+    if (!raw.trim()) return;
+    const old = new WeakSet(document.querySelectorAll("*")); // what is there before the answer
+    if (!own) {
+      sent(raw);
+      learn(raw, old);
+      return;
+    }
+    // Was it really sent? Then the message box is empty a moment later, and your words are on the page.
+    const box = composer(), id = {};
+    const before = L.having(wanted(raw), box);
+    trying = id;
+    const start = L.lettersOf(raw).slice(0, 40);
+    // Some sites load a new page when you send: then this one is over before your words are on it.
+    addEventListener("pagehide", () => {
+      if (id.there || trying !== id || (box.isConnected && L.lettersOf(readText(box)).includes(start))) return;
+      const text = clean(raw);
+      waitingFor(text);
+      if (text.length > 1) ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle(), at: new Date().toISOString() });
+    }, { once: true });
+    (async () => {
+      const gone = () => !box.isConnected || !L.lettersOf(readText(box)).includes(start);
+      for (let i = 0; i < 60 && !gone(); i++) await wait(50);
+      if (!gone() || trying !== id) return;
+      learn(raw, old, () => { id.there = true; sent(raw); }, before);
+    })();
+  }
+  let trying = null;
+  function sent(raw) {
+    const text = clean(raw);
+    if (arrived) linkUp();
     if (!text) return;
     const now = Date.now();
     if (text === lastSent.text && now - lastSent.at < 3000) return; // Enter and click both fired
@@ -92,7 +132,7 @@ function start(A) {
     closePanel();
     if (text.length < 2) return; // "2" isn't worth keeping, but its answer may be
     const at = new Date(now).toISOString();
-    withAddress(() => ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle(), at }));
+    withAddress(() => ask("remember", { site: A.site, role: "user", content: text, chatId: A.chatId(), title: chatTitle(), at }).then(checkOld));
   }
   /** A new chat gets its address a moment after you send. Waiting for it keeps question and answer in one chat. */
   function withAddress(send) {
@@ -123,9 +163,8 @@ function start(A) {
     try { sessionStorage.setItem("keptello-sent", waiting); } catch {}
   }
   /** Does this reply answer what you sent? Null when your messages can't be found on the page. */
-  function answersYou(el) {
+  function answersYou(el, asked = mineOnPage()) {
     if (yours.has(el)) return true; // your message may have been taken off the page since: long chats do that
-    const asked = every(A.asked);
     if (!asked.length) return null;
     const last = asked.at(-1);
     const is = !!waiting && onlyLetters(last.innerText).includes(waiting)
@@ -137,7 +176,7 @@ function start(A) {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.altKey) return;
+      if (!e.isTrusted || e.key !== "Enter" || e.shiftKey || e.isComposing || e.altKey) return;
       const c = composer();
       if (c && (e.target === c || c.contains(e.target))) captureSend();
     },
@@ -146,7 +185,9 @@ function start(A) {
   document.addEventListener(
     "click",
     (e) => {
-      const btn = e.target instanceof Element ? e.target.closest(A.send.join(",")) : null;
+      if (!e.isTrusted) return; // the page's own script, not you
+      const btn = !(e.target instanceof Element) ? null : own ? (L.around(composer())?.contains(e.target) && !composer().contains(e.target)) || (A.send && e.target.closest(A.send.join(",")))
+        : e.target.closest(A.send.join(","));
       if (btn && !btn.disabled) captureSend();
     },
     true,
@@ -157,13 +198,77 @@ function start(A) {
   const seenReplies = new WeakMap(); // reply -> true for history, or how long it was when it was saved
   const watching = new Map(); // element -> {text, timer}
 
-  const replies = () => every(A.reply);
+  // Marks learned on this site come last: they count when none of the known ones is there. Found: what no mark tells apart.
+  let learned = {};
+  const found = { asked: [], reply: [] };
+  const mineOnPage = () => find("asked");
+  const replies = () => find("reply");
+  function find(what) {
+    const by = every(learned[what] ? [...A[what], learned[what]] : A[what]);
+    return by.length ? by : found[what].filter((el) => el.isConnected && el.getClientRects().length);
+  }
+  const readLearned = async () => {
+    learned = (await chrome.storage.local.get(`learned-${A.site}`))[`learned-${A.site}`] || {};
+  };
+
+  /** You just sent this. When the marks known for this site don't show it, or not its answer, find both by your words and learn their marks. */
+  let lesson = 0;
+  const wanted = (raw) => L.lettersOf(raw.replace(BLOCK_RE, "")).slice(0, 150) || L.lettersOf(raw).slice(0, 150);
+  async function learn(raw, old, onThere, before) {
+    const want = wanted(raw);
+    if (!want) return;
+    const me = ++lesson;
+    before ||= L.having(want, composer());
+    const mine = () => mineOnPage().filter((el) => !old.has(el) && L.lettersOf(el.innerText).includes(want)).at(-1);
+    const answered = (q) => replies().filter((el) => !old.has(el) && isBefore(q, el)).at(-1);
+    let q = null;
+    for (let i = 0; i < 100 && !q; i++) {
+      q = mine() || (own || i > 30 ? L.yours(want, composer(), before, old) || (i > 30 && want.length > 40 ? L.yours(want.slice(0, 40), composer(), L.having(want.slice(0, 40), composer()).filter((el) => old.has(el)), old) : null) : null); // a long message may be shortened on the page
+      if (!q) await wait(100);
+      if (me !== lesson && !q) return;
+    }
+    if (!q) return;
+    onThere?.();
+    if (want.length < 6) return; // too little to learn from
+    if (A.any && L.chatAt()) ask("chatPath", { site: A.site, before: L.chatAt().before });
+    let size = -1, still = 0;
+    for (let i = 0; i < 600; i++) {
+      await wait(500);
+      if (me !== lesson || cutOff()) return;
+      if (!q.isConnected || (own && i < 20 && !mine())) q = mine() || L.yours(want, composer(), before, old) || q;
+      if (!q.isConnected) continue;
+      const known = mine() && answered(q);
+      const a = L.answer(q, composer(), old);
+      if (!a) continue;
+      const now = a.textContent.length;
+      still = now === size ? still + 1 : 0;
+      size = now;
+      if (still > 60) return; // nothing new for half a minute: it is finished
+      if (still === 5 && A.streaming.some((s) => [...document.querySelectorAll(s)].some((b) => b.getClientRects().length))) { still = 4; continue; } // it says it is still writing
+      if (still !== 5) continue; // a pause may be the end, or a note such as "Searching…": learn, and look again if it goes on
+      // Marks that show little of the answer, or many more things than answers, were for something else.
+      const good = known && L.words(known) >= 0.6 * L.words(a) && (!learned.reply || L.balanced(mineOnPage().length, replies().length));
+      if (good && (!learned.reply || learned.text)) continue;
+      const got = good ? { reply: learned.reply } : L.pair(q, a, mine() && !learned.asked ? { asked: A.asked.find((s) => every([s]).length) } : {});
+      if (got) {
+        learned = { ...learned, ...got, text: L.inside(a, got.reply), at: new Date().toISOString() };
+        await chrome.storage.local.set({ [`learned-${A.site}`]: learned });
+      } else {
+        if (!mine()) found.asked.push(q);
+        if (!found.reply.includes(a)) found.reply.push(a);
+      }
+      const shown = answered(q) || a;
+      yours.add(shown);
+      settle(shown);
+      scanReplies(false);
+    }
+  }
   function every(selectors) {
     const found = [];
     for (const s of selectors) {
       for (const el of document.querySelectorAll(s)) {
         if (!el.getClientRects().length) continue; // chats you looked at before stay on the page, hidden
-        if (!found.some((f) => f.contains(el) || el.contains(f))) found.push(el);
+        if (!found.at(-1)?.contains(el)) found.push(el); // in the order of the page, so what holds it comes just before it
       }
       if (found.length) break;
     }
@@ -171,30 +276,51 @@ function start(A) {
   }
 
   // A site may keep its stop button on the page, hidden, so only one you can see counts.
+  // On a site without a known sign: while an AI writes, the buttons by the message box look different (stop in place of send).
+  let idle = null;
+  const buttons = () => {
+    const box = composer();
+    if (!box || readText(box).trim()) return null; // you are typing: they differ for that
+    return [...(L.around(box)?.querySelectorAll("button, [role='button']") || [])].filter((b) => b.getClientRects().length)
+      .map((b) => `${b.disabled}${b.getAttribute("aria-label")}${b.innerHTML.length}`).join();
+  };
+  const busy = () => { const now = buttons(); return idle !== null && now !== null && now !== idle; };
   const streaming = (el) => el.closest("[data-is-streaming='true']") !== null
+    || Date.now() - (changed.get(el) || 0) < (own || learned.reply ? 4000 : 0) // no known sign: still changing
+    || (own && busy())
     || A.streaming.some((s) => [...document.querySelectorAll(s)].some((b) => b.getClientRects().length));
 
+  function partsOf(el) {
+    for (const by of [A.text, learned.text]) {
+      const parts = by ? [...el.querySelectorAll(by)].filter((x) => { const up = x.parentElement.closest(by); return !up || !el.contains(up); }) : [];
+      // Learned from one answer: in another one the text may be somewhere else.
+      if (parts.length && (by === A.text || parts.reduce((n, x) => n + L.words(x), 0) >= 0.6 * L.words(el))) return parts;
+    }
+    return [];
+  }
   /** The words of a reply, without the buttons and notes the site puts around them. */
   const joined = new WeakMap(); // guessed answers that are many paragraphs side by side: the first one -> all their words
   function replyText(el) {
     if (joined.has(el)) return joined.get(el);
-    const parts = A.text ? [...el.querySelectorAll(A.text)].filter((x) => !x.parentElement.closest(A.text) || !el.contains(x.parentElement.closest(A.text))) : [];
+    const parts = partsOf(el);
     return parts.length ? parts.map((x) => x.innerText.trim()).filter(Boolean).join("\n\n") : el.innerText.trim();
   }
 
   /** The same with its code, tables, lists and links. */
   function replyMarkdown(el) {
     if (joined.has(el)) return joined.get(el);
-    const parts = A.text ? [...el.querySelectorAll(A.text)].filter((x) => !x.parentElement.closest(A.text) || !el.contains(x.parentElement.closest(A.text))) : [];
+    const parts = partsOf(el);
     return (parts.length ? parts : [el]).map(keptelloMarkdown).filter(Boolean).join("\n\n");
   }
 
   // Saved once its text has stopped changing and the site has stopped writing. A site that never says it has stopped
   // is believed for a minute. If the text goes on after that, the longer version is saved too.
+  const changed = new WeakMap();
   function settle(el) {
     const text = replyText(el);
     const w = watching.get(el);
     if (w && w.text === text) return;
+    changed.set(el, Date.now());
     if (w) clearTimeout(w.timer);
     const since = Date.now();
     const check = () => {
@@ -215,6 +341,7 @@ function start(A) {
     clearTimeout(w.timer);
     watching.delete(el);
     seenReplies.set(el, w.text.length);
+    if (own) idle = buttons() ?? idle; // the site may have got more buttons with the first message
     const reply = clean(replyText(el) === w.text ? replyMarkdown(el) : w.text); // a reply that quotes an inserted memory block mustn't store it again
     if (reply.length < 2) return;
     const send = async () => {
@@ -230,11 +357,13 @@ function start(A) {
   });
 
   function scanReplies(initial) {
+    const asked = mineOnPage();
     for (const el of replies()) {
       const saved = seenReplies.get(el);
       if (saved === true || (saved && replyText(el).length <= saved * 1.02 + 10)) continue;
-      const yours = answersYou(el);
-      if (yours || (yours === null && !initial)) settle(el);
+      const yours = answersYou(el, asked);
+      // On a site you added, a page without a message of yours may be an article.
+      if (yours || (yours === null && !initial && !own)) settle(el);
       else if (initial) seenReplies.set(el, true); // replies already on the page when it loaded are not new
     }
   }
@@ -249,14 +378,20 @@ function start(A) {
       place();
     }, 50);
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-  scanReplies(true);
+  readLearned().then(() => scanReplies(true));
 
   // When you move to another chat, its existing replies are history, not new.
   let lastPath = location.pathname;
   setInterval(() => {
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
-      for (const el of replies()) if (!answersYou(el)) seenReplies.set(el, true);
+      old = [];
+      lost = null;
+      looked = "";
+      showNotice();
+      checkOld();
+      const asked = mineOnPage();
+      for (const el of replies()) if (!answersYou(el, asked)) seenReplies.set(el, true);
       closePanel();
       fetchAnswer().catch(() => {});
     }
@@ -265,18 +400,20 @@ function start(A) {
   // ---------------------------------------------------------------- memory button and panel
 
   const host = document.createElement("keptello-ui");
-  host.style.cssText = "position:fixed;z-index:2147483646;top:0;left:0;width:0;height:0;";
+  host.style.cssText = "position:fixed!important;z-index:2147483646!important;top:0!important;left:0!important;width:0!important;height:0!important;"
+    // The page can't hide it, or put it somewhere else, to have you click something you don't see.
+    + "display:block!important;visibility:visible!important;opacity:1!important;transform:none!important;filter:none!important;clip-path:none!important;mask:none!important;zoom:1!important;overflow:visible!important;";
   // Closed, so the chat site's own scripts can't read your memories out of the panel.
   const root = host.attachShadow({ mode: globalThis.__KEPTELLO_TEST__ ? "open" : "closed" });
   root.innerHTML = `<style>
     :host { all: initial; }
     * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .back[hidden] { display: none !important; } .back { color: var(--accent) !important; }
-    .chip, .back { position: fixed; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 7px;
+    .back[hidden], .lost[hidden] { display: none !important; } .back { color: var(--accent) !important; }
+    .chip, .back, .lost { position: fixed; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 7px;
       border-radius: 15px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px;
       font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
-    .back { padding: 0 11px; white-space: nowrap; }
-    .chip:hover, .back:hover { border-color: var(--accent); }
+    .back, .lost { padding: 0 11px; white-space: nowrap; } .gone { padding: 7px 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; line-height: 1.4; }
+    .chip:hover, .back:hover, .lost:hover { border-color: var(--accent); }
     .chip:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .logo { width: 18px; height: 18px; }
     .chip.off .logo { filter: grayscale(1); opacity: .6; }
@@ -328,6 +465,7 @@ function start(A) {
     <svg class="logo" aria-hidden="true" viewBox="415 148.5 705 705"><rect x="415" y="148.5" width="705" height="705" rx="157" fill="#6d02df"/><path fill="#fff" d="M574 326q0-25 25-25h75q25 0 25 25v81L574 523ZM574 566 843 310q10-9 23-9h134L818 485l182 194H866q-13 0-23-10L737 560q-11-9-22 0l-8 8q-6 6-6 16v157l-59-57-64 57h-4Z"/></svg><span class="name">Memory</span><span class="count"></span>
   </button>
   <button class="back" type="button" hidden></button>
+  <button class="lost" type="button" hidden></button>
   <div class="panel" role="dialog" aria-label="Keptello memories">
     <header><b>Memories</b><span class="version"></span><button class="close" type="button" aria-label="Close">×</button></header>
     <form class="q"><input type="search" placeholder="Search your memory" aria-label="Search your memory" /></form>
@@ -347,6 +485,7 @@ function start(A) {
   const chip = $(".chip");
   $(".version").textContent = chrome.runtime.getManifest().version;
   const back = $(".back");
+  const lostBtn = $(".lost");
   const panel = $(".panel");
   const list = $(".list");
   const input = $(".q input");
@@ -363,7 +502,7 @@ function start(A) {
     const c = composer();
     if (!c) {
       chip.style.display = "none";
-      back.hidden = true;
+      back.hidden = lostBtn.hidden = true;
       return;
     }
     const r = (c.closest("form") || c.parentElement || c).getBoundingClientRect();
@@ -375,6 +514,11 @@ function start(A) {
     if (!back.hidden) {
       back.style.left = `${Math.max(8, chip.getBoundingClientRect().left - back.offsetWidth - 8)}px`;
       back.style.top = chip.style.top;
+    }
+    if (!lostBtn.hidden) {
+      const next = (back.hidden ? chip : back).getBoundingClientRect(), left = next.left - lostBtn.offsetWidth - 8;
+      lostBtn.style.left = `${Math.max(8, left < 8 ? box.right - lostBtn.offsetWidth : left)}px`;
+      lostBtn.style.top = left < 8 ? `${next.top - 36}px` : chip.style.top; // a narrow window: above the others
     }
     if (panel.classList.contains("open")) {
       const pw = panel.offsetWidth || 380;
@@ -389,7 +533,8 @@ function start(A) {
   addEventListener("scroll", place, true);
 
   const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
-  const appName = (a) => ({ "chatgpt-web": "ChatGPT", "claude-web": "Claude", "gemini-web": "Gemini", "keptello-web": "Added by you", "chatgpt-memory": "ChatGPT's saved memory" })[a] || a || "";
+  const appName = keptelloAppName;
+  const isChat = (app) => /-web$/.test(app || "") && !/^(keptello|browser|popup)-web$/.test(app);
 
   function render(state) {
     list.replaceChildren();
@@ -431,7 +576,7 @@ function start(A) {
       for (const it of items) {
         const row = document.createElement("label");
         row.className = it.answer ? "item answer" : "item";
-        const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: checked && !it.untrusted });
+        const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: checked && !it.untrusted && !A.any }); // on a site you added, every one is your own choice
         // A question is rarely useful without the answer it got, so they are ticked together.
         cb.addEventListener("change", () => {
           const next = row.nextElementSibling;
@@ -473,7 +618,8 @@ function start(A) {
     section(results.latest ? "Latest from your other AIs" : "From your conversations", talks.map((e) => ({
       id: e.episode_id,
       asked: !!e.answer,
-      alone: e.said_by === "user" && !e.answer && ["ChatGPT", "Claude", "Gemini"].includes(appName(e.app)) ? appName(e.app) : null,
+      alone: e.said_by === "user" && !e.answer && isChat(e.app) ? appName(e.app) : null,
+      site: (e.app || "").replace(/-web$/, ""),
       chat: e.chat || null,
       said: letters(unmark(e.excerpt).split(/…|\[REDACTED:\w+\]/).sort((a, b) => b.length - a.length)[0]), // words that are on the page too
       whole: e.said_by === "assistant", // an answer is inserted whole, not just the part shown
@@ -515,7 +661,7 @@ function start(A) {
   async function getAnswer(row) {
     const it = row._mem;
     const ticked = [...new Set([...chosen(), it])].map((i) => i.line);
-    const r = await ask("getAnswer", { from: it.alone, chat: it.chat, said: it.said });
+    const r = await ask("getAnswer", { from: it.site, chat: it.chat, said: it.said });
     fetching = r.ok ? { ticked, line: it.line, query: input.value } : null;
     row.querySelector(".alone").textContent = r.ok ? `${it.alone} is opening. ${it.chat && it.chat !== "WEB" ? "" : "Keptello doesn't know which chat this was, so open the chat with this question there. "}When the answer is saved, it appears here.` : `That didn't work: ${r.error}`;
   }
@@ -577,7 +723,8 @@ function start(A) {
     const s = await ask("getSettings", { chatKey: key });
     ignoreBox.checked = !!(s.ok && s.result.chatIgnored);
     ignoreBox.disabled = !key;
-    saveBtn.hidden = !(A.chatId() || every(A.asked).length) || cutOff();
+    if (s.ok) carryTo(s.result.on);
+    saveBtn.hidden = !(A.chatId() || mineOnPage().length) || cutOff();
     saveBtn.disabled = false;
     $(".details").hidden = true;
     $(".saved").textContent = "";
@@ -678,7 +825,7 @@ function start(A) {
 
   /** When not even your messages are recognised: the smallest part of the page that holds the question you want answered. */
   function askedOnPage(want = "") {
-    const mine = every(A.asked);
+    const mine = mineOnPage();
     if (mine.length || want.length < 20) return mine;
     const has = (el) => el.getClientRects().length && !el.matches("nav, aside, form, script, style, dialog") && onlyLetters(el.innerText || "").includes(want);
     let el = document.querySelector("main") || document.body;
@@ -712,7 +859,7 @@ function start(A) {
     let time = Date.now() - all.length; // when something here was saved before, what follows it belongs to that time
     const walled = A.walled && [...document.querySelectorAll(A.walled)].some((f) => f.getClientRects().length);
     let saved = 0, here = 0, why = walled ? "The research report is in a frame that Keptello can't read. Copy it with the site's own copy button."
-      : !all.length ? "Keptello can't find the messages on this page. The site may have changed: please report it."
+      : !all.length ? own ? "Keptello doesn't know this page yet. Send one message here and wait for its answer: that is how it learns to read this site." : "Keptello can't find the messages on this page. Send one message here and wait for its answer, then try again. If that doesn't help, please report it."
         : all.length === mine.size ? "No AI answer was found on this page. If it is still being written, wait and try again." : "";
     for (const [i, el] of all.entries()) {
       const content = clean(mine.has(el) ? el.innerText : replyMarkdown(el));
@@ -894,10 +1041,10 @@ function start(A) {
   // ---------------------------------------------------------------- continue this chat in another AI
 
   const CARRY_MAX = 60000;
-  const SITES = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+  const nameOf = (site) => KEPTELLO_SITES[site]?.name || site;
   /** The chat on this page as text. The last question and answer are always whole; of the rest, the oldest are left out first. */
   function thisChat(onlyLast) { // what you brought here from a third AI stays in: this is where the work is now
-    const mine = every(A.asked), answers = replies();
+    const mine = mineOnPage(), answers = replies();
     let all = [...mine, ...answers].sort((a, b) => (isBefore(a, b) ? -1 : 1));
     const last = answers.at(-1);
     if (onlyLast) all = [mine.filter((m) => isBefore(m, last)).at(-1), last].filter(Boolean);
@@ -911,8 +1058,14 @@ function start(A) {
     }
     return { text: keep.join("\n\n"), left: said.length - keep.length };
   }
-  for (const [site, name] of Object.entries(SITES)) {
-    if (site === A.site) continue;
+  function carryTo(sites) {
+    const now = sites.filter((s) => s !== A.site);
+    if ($(".to").dataset.sites === now.join()) return;
+    $(".to").dataset.sites = now.join();
+    $(".to").replaceChildren(...now.map(carryButton));
+  }
+  function carryButton(site) {
+    const name = nameOf(site);
     const b = Object.assign(document.createElement("button"), { type: "button", className: "plain", textContent: name });
     let asked = false;
     b.addEventListener("click", async () => {
@@ -922,13 +1075,13 @@ function start(A) {
       if (!text) return (note.textContent = "Keptello can't find the messages on this page.");
       const title = chatTitle();
       const head = `My chat with ${A.label}${title ? `, "${title.replace(/[[\]]/g, "")}"` : ""}${left ? ` (${left} earlier messages left out)` : ""}:`;
-      const r = await ask("continueIn", { to: site, from: A.label, agree: asked, site: A.site, chat: A.chatId(), last: mark(replies().at(-1)), block: `${BLOCK_START}\n${head}\n\n${text}\n${BLOCK_END}\n\n` });
+      const r = await ask("continueIn", { to: site, from: A.label, agree: asked, site: A.site, chat: A.chatId(), url: here(), last: mark(replies().at(-1)), base: replies().length ? clean(replyMarkdown(replies().at(-1))) : "", block: `${BLOCK_START}\n${head}\n\n${text}\n${BLOCK_END}\n\n` });
       asked = !!r.result?.ask;
       b.textContent = asked ? `Agree and open ${name}` : name;
       note.textContent = asked ? `This opens ${name} and puts the text of this chat in its message box, as if you had pasted it. ${name} can read it there. You are asked this once.`
         : r.ok ? `${name} is opening. Files and pictures don't go along.` : r.error;
     });
-    $(".to").append(b);
+    return b;
   }
 
   // The other chat this one is linked with, once you went from one to the other. Both ways, so work can go to and fro.
@@ -949,18 +1102,127 @@ function start(A) {
     arrived = false;
     if (A.chatId()) return; // not the new chat any more
     for (let i = 0; i < 240 && !A.chatId(); i++) await wait(250);
-    if (A.chatId()) ask("linkChats", { site: A.site, chat: A.chatId() });
+    if (A.chatId()) ask("linkChats", { site: A.site, chat: A.chatId(), url: here() });
   }
+  // ---------------------------------------------------------------- what a new version of an answer left out
+
+  let checkOn = true, looked = "", lost = null;
+  const fine = new Set(); // new versions you said "It's fine" to
+  let base = null; // the answer you brought here: for the first answer after it
+  /** Once for each finished answer: is it a new version of the one before it, or of what you brought here, and what is no longer in it? */
+  function checkVersion() {
+    const all = checkOn && !cutOff() ? replies() : [];
+    const last = all.at(-1);
+    const id = last ? `${location.pathname} ${mark(last)} ${last.textContent.length}` : "";
+    if (id === looked || (last && (watching.has(last) || streaming(last)))) return;
+    looked = id;
+    lost = null;
+    // Only for what you just asked: an old chat you open is as it is.
+    if (last && (answersYou(last) !== true || fine.has(mark(last)))) return showNotice();
+    const q = !last ? "" : clean(mineOnPage().filter((m) => isBefore(m, last)).at(-1)?.innerText || "");
+    if (last && replyText(last).length < 100000) {
+      const now = clean(replyMarkdown(last));
+      const before = [all.length > 1 && [clean(replyMarkdown(all.at(-2))), "the answer before it"], base && mark(last) !== base.since && [base.text, `the answer from ${base.from}`]].filter(Boolean);
+      for (const [text, from] of before) {
+        const r = keptelloMissing(text, now, q);
+        if (!r) continue;
+        const keeps = keptelloKeeps(q);
+        if (!keeps) r.gone = r.changed = [];
+        if (keeps === "more") r.changed = []; // a total goes up with what you added
+        // Far shorter: it probably shows only the part it changed. Then nothing is lost.
+        if (L.lettersOf(now).length < 0.5 * L.lettersOf(text).length && !r.cut.length) break;
+        const n = r.changed.length + r.gone.length + r.cut.length;
+        if (n) lost = { ...r, n, from, id: mark(last) };
+        break;
+      }
+    }
+    if (base && last && mark(last) !== base.since && q !== base.for) base.for === undefined ? (base.for = q) : (base = null);
+    showNotice();
+  }
+  let old = []; // what this chat still has that changed since
+  async function checkOld() {
+    const chat = A.chatId();
+    const r = checkOn && chat ? await ask("oldInfo", { site: A.site, chatId: chat }) : { result: [] };
+    if (chat !== A.chatId()) return;
+    old = r.result || [];
+    showNotice();
+  }
+  function showNotice() {
+    lostBtn.hidden = !lost && !old.length;
+    if (!lost && old.length) {
+      lostBtn.textContent = "Old info in this chat";
+      lostBtn.title = old.map((c) => `${c.old} → ${c.new}`).join("\n");
+    }
+    if (lost) {
+      const missing = lost.gone.length + lost.cut.length, changes = lost.changed.length;
+      lostBtn.textContent = [missing && `${missing} missing`, changes && `${changes} changed`].filter(Boolean).join(", ");
+      lostBtn.title = `Compared with ${lost.from}`;
+    }
+    place();
+  }
+  const KIND = { number: "", date: "", link: "link: ", email: "", heading: "section: ", row: "table row: ", code: "code: " };
+  const lostLines = () => [...lost.changed.map((c) => `changed: ${c.from} → ${c.to}`), ...lost.gone.map((g) => `${KIND[g.kind] || ""}${g.text}`), ...lost.cut.map((c) => `left out with a note: ${c}`)];
+  function showOld() {
+    const make = (tag, className, textContent) => Object.assign(document.createElement(tag), { className, textContent });
+    const actions = make("div", "gone", "");
+    const put = make("button", "plain", "Put correction in message box"), fine = make("button", "plain", "Ignore here");
+    put.type = fine.type = "button";
+    const items = old, chat = A.chatId();
+    put.addEventListener("click", async () => {
+      const text = items.length === 1 ? `Correction: it is ${items[0].new} now, not ${items[0].old}. Please use this from here on.\n`
+        : `Corrections. Please use these from here on:\n${items.map((c) => `- it is ${c.new} now, not ${c.old}`).join("\n")}\n`;
+      if (await insertIntoComposer(text)) closePanel();
+    });
+    fine.addEventListener("click", async () => {
+      old = [];
+      showNotice();
+      closePanel();
+      await ask("ignoreOld", { site: A.site, chatId: chat, items });
+    });
+    actions.append(put, " ", fine);
+    list.replaceChildren(make("div", "sec", "You wrote this here, and it changed since"), ...items.map((c) => make("div", "gone", `${c.old} → ${c.new}`)), actions,
+      make("div", "m", `${A.label} goes by what this chat says, so it may still use the old one. Nothing is sent until you send it.`));
+    input.value = "";
+    insertBtn.disabled = true;
+    $(".carry").hidden = true;
+    panel.classList.add("open");
+    place();
+  }
+  lostBtn.addEventListener("click", () => {
+    if (!lost) return old.length ? showOld() : undefined;
+    const l = lost; // the next answer may come while this is open
+    const make = (tag, className, textContent) => Object.assign(document.createElement(tag), { className, textContent });
+    const actions = make("div", "gone", "");
+    const put = make("button", "plain", "Ask to put them back"), ok = make("button", "plain", "It's fine");
+    put.type = ok.type = "button";
+    put.addEventListener("click", async () => {
+      // An answer may have been told what to say by a web page: its words go as quotes, and what reads like an order stays out.
+      const all = [...l.gone.map((g) => `- ${KIND[g.kind] || ""}“${g.text}”`), ...l.cut.map((c) => `- the part left out here: “${c}”`), ...l.changed.map((c) => `- “${c.from}” (now it says “${c.to}”)`)];
+      const lines = (await ask("quotable", { lines: all })).result || [];
+      if (lines.length && await insertIntoComposer(`Compared with ${l.from}, these are missing or changed (quotes from it). Please put them back, or tell me why not:\n${lines.join("\n")}\n`)) closePanel();
+    });
+    ok.addEventListener("click", () => { fine.add(l.id); lost = null; showNotice(); closePanel(); });
+    actions.append(put, " ", ok);
+    const lines = lostLines();
+    list.replaceChildren(make("div", "sec", `Not the same as in ${l.from}`), ...lines.map((l) => make("div", "gone", l)), actions,
+      make("div", "m", "This may be on purpose. Keptello compares numbers, dates, links, headings and names in code, on your computer. It can't judge what matters."));
+    input.value = "";
+    insertBtn.disabled = true;
+    $(".carry").hidden = true;
+    panel.classList.add("open");
+    place();
+  });
+
   let going = false, agreeBack = false;
   function showBack() {
     const to = !cutOff() && !going && linked();
     const last = to && replies().at(-1);
     const show = !!last && !!composer() && !streaming(last) && mark(last) !== to.last;
     if (show) {
-      const name = `${agreeBack ? "Agree and go back" : "Back"} to ${SITES[to.site]}`;
+      const name = `${agreeBack ? "Agree and go back" : "Back"} to ${nameOf(to.site)}`;
       if (back.textContent !== name) {
         back.textContent = name;
-        back.title = `Put this answer in the message box of the ${SITES[to.site]} chat you came from. You send it yourself.`;
+        back.title = `Put this answer in the message box of the ${nameOf(to.site)} chat you came from. You send it yourself.`;
       }
     }
     if (back.hidden === show) {
@@ -973,16 +1235,16 @@ function start(A) {
     if (!to || !last || going) return;
     going = true;
     back.hidden = true;
-    const question = clean(every(A.asked).filter((m) => isBefore(m, last)).at(-1)?.innerText || "").replace(/\s+/g, " ").replace(/^Continue this work: |^Go on from this: /, "");
+    const question = clean(mineOnPage().filter((m) => isBefore(m, last)).at(-1)?.innerText || "").replace(/\s+/g, " ").replace(/^Continue this work: |^Go on from this: /, "");
     const answer = clean(replyMarkdown(last)).replace(/\[(\/?memory context)/g, "($1");
     const asked = question ? `\nI asked: ${question.slice(0, 300).replace(/\[(\/?memory context)/g, "($1")}${question.length > 300 ? "…" : ""}` : "";
-    const r = await ask("bringBack", { agree: agreeBack, site: A.site, chat: A.chatId(), from: A.label, last: mark(last), block: `${BLOCK_START}\nThe answer from ${A.label}.${asked}\n\n${answer}\n${BLOCK_END}\n\n` });
+    const r = await ask("bringBack", { agree: agreeBack, site: A.site, chat: A.chatId(), url: here(), from: A.label, last: mark(last), base: answer, block: `${BLOCK_START}\nThe answer from ${A.label}.${asked}\n\n${answer}\n${BLOCK_END}\n\n` });
     if (r.ok) await readLinks();
     going = false;
     agreeBack = !!r.result?.ask;
     if (!r.ok || agreeBack) {
       panel.classList.add("open");
-      const name = SITES[to.site];
+      const name = nameOf(to.site);
       if (r.ok) list.replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: `This goes to your ${name} chat and puts the last answer from ${A.label} in its message box, as if you had pasted it. ${name} can read it there. You send it yourself. To agree, click “Agree and go back to ${name}”. You are asked this once.` }));
       else render({ error: r.error });
       showBack();
@@ -1003,6 +1265,7 @@ function start(A) {
     await wait(1200); // the page is still setting its box up
     const c = (await ask("takeCarried", { site: A.site })).result;
     if (!c) return;
+    base = c.base ? { text: c.base, from: c.from, since: mark(replies().at(-1)) } : null;
     let done = false;
     arrived = !c.back;
     for (let i = 0; i < 2 && !done; i++) {
@@ -1037,12 +1300,15 @@ function start(A) {
     const s = await ask("getSettings", { chatKey: chatKey() });
     if (s.ok) {
       const st = s.result.settings;
+      enabled = !st.paused && !!st.sites[A.site];
+      checkOn = st.check !== false && !st.paused && st.sites[A.site];
       suggestOn = st.suggest && !st.paused && st.sites[A.site];
       chip.classList.toggle("off", st.paused || !st.sites[A.site]);
     }
   }
-  refreshSettings();
-  chrome.storage?.onChanged?.addListener(refreshSettings);
+  refreshSettings().then(checkOld);
+  chrome.storage?.onChanged?.addListener((c) => refreshSettings().then(() => { if (c.settings || c.changes) checkOld(); }));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkOld(); }); // you may have corrected it elsewhere
 
   arrive().catch(() => {});
 
@@ -1075,20 +1341,24 @@ function start(A) {
   // Sites re-render the message box: keep the button next to it, off the site's own buttons, and drop an old count.
   function tidy() {
     lift = 0;
+    if (own && !lastSent.at) idle = buttons() ?? idle;
     showBack();
+    checkVersion();
     if (cutOff()) { // say so before a message goes unsaved
       $(".name").textContent = "Refresh page";
       chip.classList.remove("has");
       chip.title = "Keptello was updated or restarted. Refresh this page to use it again.";
     }
     place();
-    const r = chip.getBoundingClientRect();
-    const under = [r.left + 6, (r.left + r.right) / 2, r.right - 6]
-      .flatMap((x) => document.elementsFromPoint(x, (r.top + r.bottom) / 2))
-      .map((el) => el.closest("button, [role=button]"))
-      .find((el) => el && el.getBoundingClientRect().height < 80);
-    if (under) {
-      lift = Math.max(0, r.bottom - under.getBoundingClientRect().top + 6);
+    for (const b of [chip, back, lostBtn]) {
+      if (b.hidden) continue;
+      const r = b.getBoundingClientRect();
+      const under = [r.left + 6, (r.left + r.right) / 2, r.right - 6]
+        .flatMap((x) => document.elementsFromPoint(x, (r.top + r.bottom) / 2))
+        .map((el) => el.closest("button, [role=button]"))
+        .find((el) => el && el.getBoundingClientRect().height < 80);
+      if (!under) continue;
+      lift += Math.max(0, r.bottom - under.getBoundingClientRect().top + 6);
       place();
     }
     if (lastDraft && !clean(readText(composer()))) {

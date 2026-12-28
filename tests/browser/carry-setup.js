@@ -12,10 +12,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let n = 0;
 const step = async (name, fn) => { await fn(); n++; console.log('ok - ' + name); };
 
-module.exports = async () => {
+module.exports = async ({ allow = [] } = {}) => { // allow: sites whose permission counts as given, for a test can't click the browser's own question
   const ext = path.join(tmp, 'ext');
   fs.cpSync(process.env.EXTENSION_DIR || path.join(ROOT, 'extension'), ext, { recursive: true });
   fs.appendFileSync(path.join(ext, 'adapters.js'), '\nglobalThis.__KEPTELLO_TEST__ = true;\n');
+  if (allow.length) {
+    const f = path.join(ext, 'manifest.json'), m = JSON.parse(fs.readFileSync(f));
+    fs.writeFileSync(f, JSON.stringify({ ...m, host_permissions: allow }));
+  }
   const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
     headless: true, channel: 'chromium', viewport: { width: 1100, height: 760 }, env: { ...process.env, HOME: tmp },
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });

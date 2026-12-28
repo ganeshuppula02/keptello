@@ -53,7 +53,7 @@ def _str(p: dict[str, Any], key: str, default: str | None = None, limit: int = 1
 
 
 def _app(p: dict[str, Any]) -> str:
-    site = _str(p, "site", "browser", 40) or "browser"
+    site = _str(p, "site", "browser", 100) or "browser"
     return SITES.get(site, f"{site}-web")
 
 
@@ -192,6 +192,16 @@ class Handler:
         from . import why
 
         return why.card(self.store(), _str(p, "fact_id", "", 40) or "")
+
+    def m_old_info(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        """Chats that still have something that changed since. See keptello/stale.py."""
+        from . import stale
+
+        given = [{"old": g["old"].strip()[:100], "new": g["new"].strip()[:200], "at": g["at"][:40]}
+                 for g in (p.get("given") if isinstance(p.get("given"), list) else [])[:50]
+                 if isinstance(g, dict) and all(isinstance(g.get(k), str) for k in ("old", "new", "at"))]
+        chat = _str(p, "chat", None, 200)
+        return stale.old_info(self.store(), given, f"{_app(p)}:{chat}" if chat else None)
 
     def m_feedback(self, p: dict[str, Any]) -> dict[str, Any]:
         items = p.get("items")

@@ -350,7 +350,7 @@ everything below about saving, suggesting and controls is the same. The differen
 
 | | Extension only | With the program |
 |---|---|---|
-| Works in | ChatGPT, Claude, Gemini | those, and Claude Code, Cursor and other MCP apps |
+| Works in | ChatGPT, Claude, Gemini and [AI sites you add](#other-ai-sites) | those, and Claude Code, Cursor and other MCP apps |
 | Search | by words | by words and meaning, with a ranking model |
 | Facts | plain English sentences about you, found by fixed rules | drawn out by an AI, in any language |
 | Old chats from ChatGPT, Claude and Gemini | yes, from the export file | yes, and past Claude Code sessions |
@@ -392,6 +392,34 @@ The browser starts Keptello by itself when needed, without your app settings, so
   many) and are saved once, with their original time, when it is back. The queue holds about 5,000 messages;
   if it ever fills up, the oldest are dropped and the popup says how many.
 
+### Other AI sites
+
+Click the Keptello icon, then **Add another AI**: Grok, Perplexity, DeepSeek, Mistral, Qwen, Kimi, Meta AI and Copilot are in the list. For any other
+AI chat, also one on your own computer (`localhost`), open it, click the Keptello icon there and choose **Turn on for** that site. The browser asks you
+first, for that site alone.
+
+On a site it doesn't know, Keptello learns from your first message where your words and the answers are on the page. When a site changes its page,
+it learns again the same way, also on ChatGPT, Claude and Gemini. This was tested on saved copies of eight real chat pages and on made-up ones, not
+on the live sites. If it doesn't work on a site, [tell us](https://github.com/ganeshuppula02/keptello/issues) (**Copy page details** has no word of
+your chat).
+
+On a new site, a very short first answer ("Paris.") may be missed, and a notice next to it saved instead: ask something longer first. It can't read a chat inside a frame or a closed part of a page, and where a site gives its chats no address of their own, **Back to** can't return to them.
+
+### When your AIs are out of step
+
+- **What went missing.** When you ask for another form ("make it friendlier", "as a table") or for something to be added, the answer should keep what the one before
+  it had, or the one you brought from another AI. Keptello compares the two. If numbers,
+  dates, links, sections or table rows are gone or different, a button such as *2 missing, 1 changed* appears next to **Memory**. Click it for the list, and
+  **Ask to put them back** writes that into the message box. It compares words and numbers by fixed rules: it can miss things, and a change may be on purpose.
+  When you asked for other content ("what if it is 15 years?") or something shorter, or the answer shows only a part, it says nothing. It knows such requests in
+  English and a few words of Hindi; for others it stays quiet.
+- **Old info in this chat.** You moved from Pune to Bangalore, but an old chat still goes by Pune. When you open it, Keptello says so and offers to put a
+  correction in the message box. It does this by itself for where you live, where you work, your job, name, phone, email and school, and for facts you corrected, where you wrote the
+  old one as something about you ("near me in Pune", not "the history of Pune"). For anything else, such as a new date or price, click the
+  Keptello icon, then **Something changed?**, and it lists the chats in all your AIs that still have the old words. It looks only at what *you* wrote in saved
+  chats, and leaves out those where you wrote the new value later. **Ignore here** ends it for that chat.
+- Nothing is sent for you, and no AI is asked: both checks run on your computer. Turn them off with *Warn me about lost details and old info* in the popup.
+
 **How it connects.** The extension uses the browser's native messaging: the browser starts
 `keptello.native_host` and talks to it over a pipe. There is no network port, and the browser only lets
 the extension ID listed by `keptello-browser install` connect. The unpacked extension always has the ID
@@ -400,14 +428,14 @@ the extension ID listed by `keptello-browser install` connect. The unpacked exte
 **Limits**
 
 - With the program, the extension saves messages only; facts are extracted from them afterwards (see below).
-- Chat sites change their page structure often. Everything site-specific is in
-  [`extension/adapters.js`](../extension/adapters.js); if saving stops on one site, that's the file to update.
+- Chat sites change their page structure often. What Keptello knows about each is in
+  [`extension/adapters.js`](../extension/adapters.js); where that no longer fits, it learns the page again ([`extension/learn.js`](../extension/learn.js)).
   The automated test checks the extension against stand-in pages built to match those selectors, not
   against the live sites.
 - Firefox and Safari aren't supported yet.
 - Only answers to messages you send from the message box are saved by themselves. For a chat from before Keptello, an edited message or a
   regenerated answer, click **Memory**, then **Save this chat**: it adds what is on the page and leaves out what is already saved.
-- **Continue this chat in** ChatGPT, Claude or Gemini (in the panel, once a chat has an answer) opens the other AI with this chat in its
+- **Continue this chat in** another AI that is on (in the panel, once a chat has an answer) opens the other AI with this chat in its
   message box, or only the last answer. You read it, write what to do next and send it yourself. It takes the messages that are loaded on
   the page, up to about 60,000 characters, the newest first; files and pictures don't go along.
 - After you continued in another AI and sent the message, a **Back to ChatGPT** (or Claude, Gemini) button appears next to **Memory** when there is
