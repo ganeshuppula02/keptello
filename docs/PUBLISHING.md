@@ -65,7 +65,7 @@ README's install section.
 
 3. Upload `dist/keptello-extension-<version>.zip` as a new item, **and don't submit it yet**. The store gives it an ID, shown
    in the dashboard's address and on the item's page (32 letters).
-4. Put that ID in `STORE_EXTENSION_ID` in `keptello/browser.py` and push to `main`. **Do this before you submit.** The browser
+4. Put that ID in `STORE_EXTENSION_IDS` in `keptello/browser.py` and push to `main`. **Do this before you submit.** The browser
    lets only listed extensions talk to Keptello, so without it the store's reviewer sees an extension that can't connect.
 5. Fill in the tabs from [STORE_LISTING.md](STORE_LISTING.md), and submit. The repository must be public by then: the privacy
    policy, the source and the reviewer's install command are all there.
@@ -74,6 +74,12 @@ README's install section.
    Keptello without the program, first download a backup on its memory page and restore it in the store version: removing an
    extension deletes the memory it keeps.
 7. Once it is approved, link to it from README.md, `docs/index.html` and the setup messages in `keptello/installer.py`.
+
+### Microsoft Edge Add-ons
+
+Registration in [Partner Center](https://partner.microsoft.com/dashboard/microsoftedge) is free. Upload the same zip: its ID there is
+`fpngadnoohoflipjkebgplajgdkoehlo`, already in `STORE_EXTENSION_IDS`. The texts in STORE_LISTING.md fit, the logo should be
+300×300, and a review takes up to seven business days. Chrome can't install extensions from there.
 
 Chrome's rules since August 2026 ask every extension to show what it collects and get a clear yes first. That is
 `extension/welcome.html`. If the extension ever collects something new, change that page and ask again.

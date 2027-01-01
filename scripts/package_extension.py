@@ -2,7 +2,7 @@
 download from the website until then, docs/keptello-extension.zip.
 
 The store assigns its own extension ID, so the fixed public key used for the unpacked extension is removed.
-After the store approves the listing, put its ID in keptello/browser.py (STORE_EXTENSION_ID) so
+Put the ID each store gives in keptello/browser.py (STORE_EXTENSION_IDS) before submitting, so
 `keptello setup` lets the store version connect too.
 """
 

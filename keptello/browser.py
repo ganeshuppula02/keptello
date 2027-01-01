@@ -1,7 +1,8 @@
 """Connect the Keptello browser extension to this computer: keptello-browser install | uninstall | status
 
 Installing writes a small launcher script and a native messaging "host manifest" for each Chromium
-browser. The manifest names the only extension allowed to talk to Keptello.
+browser. The manifest names the only extensions allowed to talk to Keptello:
+the one loaded by hand, and Keptello in the browser stores.
 """
 
 from __future__ import annotations
@@ -19,9 +20,11 @@ HOST_NAME = "com.keptello.host"
 OLD_HOST_NAME = "com.memlayer.host"  # an extension loaded before the project was renamed asks for this one
 # The extension's manifest carries a fixed public key, so the unpacked extension always has this ID.
 EXTENSION_ID = "emnmimdcgdggdjfeneibcmdkkpfkkcap"
-# The Chrome Web Store assigns its own ID. Put it here once the listing is approved.
-STORE_EXTENSION_ID: str | None = None
-DEFAULT_IDS = [EXTENSION_ID] + ([STORE_EXTENSION_ID] if STORE_EXTENSION_ID else [])
+# Each store assigns its own ID. Put it here before the listing is submitted.
+STORE_EXTENSION_IDS = [
+    "fpngadnoohoflipjkebgplajgdkoehlo",  # Microsoft Edge Add-ons
+]
+DEFAULT_IDS = [EXTENSION_ID, *STORE_EXTENSION_IDS]
 
 _MAC = "~/Library/Application Support"
 _DIRS = {
@@ -166,7 +169,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--browser", action="append", choices=["chrome", "chromium", "edge", "brave", "arc"],
                     help="only these browsers (default: every installed one)")
     ap.add_argument("--extension-id", action="append",
-                    help=f"allow this extension ID (default: {EXTENSION_ID}, the unpacked extension)")
+                    help=f"allow this extension ID (default: {EXTENSION_ID}, the unpacked extension, and the store versions)")
     ap.add_argument("--manifest-dir", action="append", help=argparse.SUPPRESS)  # extra dirs, for tests
     a = ap.parse_args(argv)
     if a.command == "install":

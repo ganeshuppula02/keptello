@@ -118,7 +118,7 @@ def test_browser_install_writes_manifest_and_launcher(tmp_path, monkeypatch):
     assert set(out["installed"]) == {"chrome", "brave", str(tmp_path / "custom")}
     m = json.loads(open(out["installed"]["chrome"]).read())
     assert m["name"] == "com.keptello.host" and m["type"] == "stdio"
-    assert m["allowed_origins"] == [f"chrome-extension://{browser.EXTENSION_ID}/"]
+    assert m["allowed_origins"] == [f"chrome-extension://{i}/" for i in [browser.EXTENSION_ID, *browser.STORE_EXTENSION_IDS]]
     launcher = m["path"]
     assert os.access(launcher, os.X_OK) and "keptello.native_host" in open(launcher).read()
     assert browser.status()["browsers"]["chrome"]["launcher_exists"]
